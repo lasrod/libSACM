@@ -53,7 +53,7 @@ pub struct Href(String);
 const TYPE_PREFIX: &str = "sacm:";
 
 /// XML white space (XML 1.0 production 3).
-fn is_xml_space(c: char) -> bool {
+pub(super) fn is_xml_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r')
 }
 

@@ -1,0 +1,68 @@
+---
+slice: 0093
+name: fragment-scopes
+state: in-progress
+step: tests
+rows: [LIB-COMPAT-022, LIB-COMPAT-023, LIB-SEC-004]
+mode: pr
+---
+
+# Slice 0093 — A preserved fragment reads back with the bindings its written place declares
+
+Base: `main` (after PR #126 merged).
+
+## Scope
+
+The tolerant round-trip defect the fuzz smoke run of slice 0092 found (LIB-COMPAT-022): a
+preserved fragment's outermost element records the bindings in scope where it was read, but
+the writer may declare more around it (a renamed prefix on its holder, or a holder a same-file
+proxy moves a root into), so the second read differs. Then LIB-SEC-004 is re-verified on a
+clean `fuzz (smoke)` run. Edits that move fragments are left out (proposed LIB-COMPAT-023).
+
+## Basis
+
+D-RT; ADR 0033 (top fragment bindings); ADR 0035; SACM23-XMI-030; XMI 2.5.1 §7.3.3 (p. 7).
+
+## Design
+
+No public API change. The read completes each fragment's outermost start with, for each prefix
+it does not bind, the binding the innermost written start tag around it declares for kept
+content (`declared_bindings`, `Fragment::complete_scope`, crate-private), counted against the
+size limit. ADR 0033 amendment 3.
+
+## Log
+
+- 2026-11-28 design: the designer's brief; row LIB-COMPAT-022 `analyzed`.
+- 2026-11-28 tests (builder step 1): `fragment_scopes.rs` tests 1 to 6 and four regression
+  inputs (the two fuzz crashes 1aa1ae6a and cc2fde73, the minimal input, the proxy input).
+  Red confirmed by the lead: tests 1, 2, 3, 5 and 6 fail on the defect, and so does
+  `lib_sec_004_every_regression_input_passes_the_oracles`. Test 4 passes today: it guards
+  against the fix replacing a fragment's own binding. Test 6's nested half holds today.
+  Changes from the design: in test 2 (c) the unknown element beside the roots is
+  `<xmi:Thing/>`, because the reader refuses a non-SACM root even in tolerant mode; test 5
+  finds 89 fixture variants (77 fail), not 82. LIB-COMPAT-022 is `tests-failing`.
+- 2026-11-28 lead: the maintainer decided that an edited tolerant document must also read back
+  equal: new row LIB-COMPAT-023 (MoveElement, CopyElements), added to this slice.
+
+- 2026-11-28 design (LIB-COMPAT-023): the designer's brief; row `analyzed`. Its findings: F1
+  (a declaration inside a fragment that its written scope repeats is dropped by a later read;
+  read side, so it joins LIB-COMPAT-022's fix with a new test written before the code); F2 (a
+  copy keeps the binding only a dropped `xmi:uuid` used) and F3 (a strict move under a metadata
+  binding), both folded into LIB-COMPAT-023. Lead decision: the cost of a move or copy under
+  many bindings is documented, with no refusal (no application needs one). ADR 0033
+  amendments 3 and 4, ADR 0036 amendment 1, ADR 0042 amendment 4 written by the lead.
+- 2026-11-28 implementation (LIB-COMPAT-022, builder step 2): the fix, with F1's test written
+  and shown red first; `implemented`. Two hand mutants survive (a name's or value's metadata
+  scope without its own bindings), which the builder argues are unreachable because metadata
+  attributes are never renamed. Two integration tests added afterwards (innermost renamed
+  binding; text and value metadata), each shown red on HEAD.
+- 2026-11-28 tests (LIB-COMPAT-023, builder step 1): tests 1 to 6 in `fragment_scopes.rs` and
+  property 7 in `properties.rs`. Red confirmed by the lead: tests 1, 2, 5, 6 and property 7
+  fail; tests 3 and 4 pass today as guards (nothing removed; a fragment's own binding kept).
+  Goldens the design gave in outline were written out by the builder and checked by the lead.
+  `tests-failing`.
+- 2026-11-28 implementation (LIB-COMPAT-023, builder step 2): shared scope helpers in
+  model/preserved.rs, `Document::complete_scopes`, the move and copy commits, F2; the edit docs
+  state the cost. Two hand mutants survive as equivalent (completion is idempotent; a return
+  value that only feeds a `debug_assert`). Two unit tests added for mutants the step-1 tests
+  missed. `implemented`.

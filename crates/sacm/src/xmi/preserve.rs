@@ -26,10 +26,16 @@ use super::namespaces::{SACM_NS, SACM_PREFIX, XMI_NS, XMI_PREFIX};
 use crate::model::{Attr, Event, Fragment, QName};
 
 /// `node`, an element, with its subtree, as a fragment written where the
-/// holder is: its start tag declares every binding in scope except those
-/// the written document has there anyway (`xml`, and `sacm` and `xmi` bound
-/// to SACM 2.3 and XMI 2.5.1), and each element inside declares the
-/// bindings it declares itself. Character data is kept exactly, adjacent
+/// holder is: its start tag declares every binding in scope where it is
+/// read except those the written document has there anyway (`xml`, and
+/// `sacm` and `xmi` bound to SACM 2.3 and XMI 2.5.1), and each element
+/// inside declares the bindings it declares itself. Once the holder's
+/// place in the written document is known, the reader completes that start
+/// tag with the bindings the start tags written around it declare for kept
+/// content, for each prefix it does not bind
+/// ([`Fragment::complete_scope`], LIB-COMPAT-022), counts them against the
+/// size limit there, and drops each declaration inside that the scope
+/// written around it then repeats. Character data is kept exactly, adjacent
 /// pieces joined, CDATA sections and references giving their characters;
 /// comments and processing instructions are dropped. The namespace text of
 /// each element is counted into `budget` at its start tag as it is kept.

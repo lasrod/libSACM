@@ -15,9 +15,15 @@ use crate::model::{Document, ElementId, Preserved, SacmElement, admits};
 ///   ArgumentPackage, say, or an `artifactElement` of an ArtifactPackage.
 /// - **Preserved children.** One of either parent keeps its place after the typed child
 ///   it followed.
-/// - **The [`Mutation`](super::Mutation)** lists the element when its parent changes, and
-///   each parent whose child order or preserved placement changes
-///   ([module docs](super#moving-and-copying-elements)).
+/// - **Namespace bindings.** Preserved content and XMI metadata gain the namespace
+///   bindings declared around their new place that they lack, as a read of the written
+///   file records them (LIB-COMPAT-023); none is removed.
+/// - **Cost.** Proportional to the preserved and metadata elements moved times the
+///   bindings declared around the new place.
+/// - **The [`Mutation`](super::Mutation)** lists the element when its parent changes,
+///   each element it contains whose preserved content or XMI metadata gains a namespace
+///   binding where it now stands, and each parent whose child order or preserved
+///   placement changes ([module docs](super#moving-and-copying-elements)).
 /// - **A root moved among the roots** lists no id: the order of the roots belongs to no
 ///   element ([`Mutation::is_empty`](super::Mutation::is_empty)).
 /// - **Refusals.** [`apply`](super::apply#moves) lists the checks, in order.

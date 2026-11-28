@@ -221,8 +221,9 @@
 //! - **Changes** the element's parent, its role and the order. A preserved child of
 //!   either parent keeps its place after the typed child it followed.
 //! - **Reports what `semantic_compare` reports** in [`Mutation::changed_ids`]: the
-//!   element when its parent changes, and a parent whose child order or preserved
-//!   placement changes, in pre-order after.
+//!   element when its parent changes, each element it contains whose preserved content
+//!   or XMI metadata gains a namespace binding where it now stands, and each parent
+//!   whose child order or preserved placement changes, in pre-order after.
 //! - **Changes nothing** when it moves the element to the place it holds.
 //!
 //! A copy:
@@ -236,6 +237,15 @@
 //! - **Reports** [`Mutation::created_ids`], which pair with
 //!   [`CopyElements::source_ids`]. It changes and deletes nothing.
 //! - **Copies nothing** for an empty list, once the parent is found.
+//!
+//! Both:
+//!
+//! - **Complete the namespace bindings.** Preserved content and XMI metadata gain the
+//!   namespace bindings declared around their new place that they lack, as a read of the
+//!   written file records them (LIB-COMPAT-023); none is removed. So the edited document
+//!   writes and reads back `==`.
+//! - **Cost.** Proportional to the preserved and metadata elements moved times the
+//!   bindings declared around the new place.
 //!
 //! [`apply`](apply#moves) lists the checks of a move, and [`apply`](apply#copies)
 //! those of a copy, in order.
@@ -1731,7 +1741,7 @@ impl Mutation {
     /// | [`ReorderElements::new`] | the parent, or none when the order is the one held |
     /// | [`ReorderElements::roots`] | none: the order of the roots belongs to no element |
     /// | [`DeleteElement`] | each surviving element that lost an id of a deleted element, and each whose preserved child moved to a lower index (ADR 0033) |
-    /// | [`MoveElement`] | the element when its parent changes, and each parent whose child order or preserved placement changes; none for a root moved among the roots |
+    /// | [`MoveElement`] | the element when its parent changes, each element it contains whose preserved content or XMI metadata gains a namespace binding where it now stands, and each parent whose child order or preserved placement changes; none for a root moved among the roots |
     ///
     /// # Examples
     ///

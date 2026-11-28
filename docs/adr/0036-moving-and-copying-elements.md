@@ -105,3 +105,12 @@ The C++ library has no move and no copy.
   reports `Parent` on the element.
 - **Referrers by a full scan:** the cost would grow with the document's size, which is too
   slow for an editor on large cases.
+
+## Amendment 1 (2026-11-28): the elements a move completes (LIB-COMPAT-023)
+
+D1's `changed_ids` also list, after the element, each element it contains whose preserved
+content or XMI metadata gains a namespace binding where it now stands (ADR 0033 amendment 4),
+in document order; `semantic_compare` reports those elements too.
+
+*Amendment 1 status: accepted (the lead, 2026-11-28, on the maintainer's decision of that day).*
+

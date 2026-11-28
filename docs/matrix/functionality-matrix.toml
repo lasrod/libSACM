@@ -9147,13 +9147,80 @@ notes = "No corpus file needs it; was a follow-up of slice 0075a."
 id = "LIB-COMPAT-022"
 area = "COMPAT"
 milestone = "M7"
-title = "A tolerant write of a renamed xmi prefix reads back equal"
-requirement = "A document a tolerant read accepts, written tolerantly and read again in tolerant mode, is equal (`==`) to the first read, also when the file binds the `xmi` prefix to another namespace. Today the writer declares a fresh prefix (`ns1`) on the root for the renamed attribute, and the outermost preserved child then records that binding on the second read, so the two documents differ in preserved content."
-source = "Found by the fuzz smoke run of slice 0092 (CI run 46107833317, crash-1aa1ae6a); D-RT; LIB-COMPAT-003; minimal input `<sacm:ArgumentPackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" xmlns:xmi=\"urn:x\" xmi:id=\"p\"><argumentElement xmi:type=\"sacm:Claim\"/></sacm:ArgumentPackage>`"
+title = "A preserved fragment reads back with the bindings its written place declares"
+requirement = "A document a tolerant read accepts, written tolerantly and read again tolerantly, is equal (`==`) to the first read and writes the same bytes again, also when a start tag the writer writes around a preserved fragment (a preserved or kept child element, a kept same-file proxy, or an XMI metadata child) declares a binding that was not in scope where the fragment was read: a prefix `nsN` the read gave a renamed attribute, type value or subclass on the fragment's holder, an enclosing element or the document (ADR 0035), or a binding of an element a same-file proxy moves a root into (SACM23-XMI-030). The read records each such binding on the fragment's outermost element, as a read of the written document would, and counts it against the size limit; a binding the fragment has of its own for that prefix is kept."
+source = "Fuzz smoke runs of slice 0092 (CI runs 46107833317 and 46139496422; crash-1aa1ae6a, crash-cc2fde73); D-RT; ADR 0033 (top fragment bindings); ADR 0035; SACM23-XMI-030; XMI 2.5.1 §7.3.3 (p. 7): \"Tools that rely on XMI are expected to store the extension information and export it again to enable round trip engineering\""
 kind = "xmi"
-status = "planned"
-depends_on = ["LIB-COMPAT-003"]
-notes = "Fixed with the crash input as a regression input under crates/sacm/tests/data/fuzz/xmi/ (no `.xmi` extension); LIB-SEC-004 waits for it."
+status = "implemented"
+depends_on = ["LIB-COMPAT-003", "LIB-COMPAT-019", "LIB-COMPAT-017", "SACM23-XMI-019", "SACM23-XMI-030", "LIB-SEC-003"]
+acceptance = [
+  "The fuzz crash inputs and the row's minimal input pass the shared XMI oracle, and a tolerant write of their read gives exactly the designed text; they are regression inputs under crates/sacm/tests/data/fuzz/xmi/ (no `.xmi` extension).",
+  "A renamed prefix reaches every fragment below its holder: a kept child, a renamed `xmi` or `sacm` prefix on `xmi:XMI`, a default namespace with `xsi:type`, an `xmi:Extension` metadata child of an element and of its name, and a LIB-COMPAT-017 subclass prefix; each reads back `==` and writes the same bytes, and the fragment's start tag declares the binding.",
+  "A root moved by a same-file proxy into a holder with kept bindings reads back `==`, writing exactly the designed text; a fragment's own binding of a prefix is kept, not replaced.",
+  "Every `.xmi` fixture of both crates with a default namespace and `xsi:type` added to its document element passes the XMI oracle (at least 60 variants read tolerantly).",
+  "The added bindings count against the size limit (SACM-SEC-003, kept namespaces) in the proxy and nested forms.",
+  "No existing test, golden or expected text changes; strict output is byte-identical. ADR 0033 amendment 3 records the rule; no new diagnostic; no public API change.",
+]
+tests = [
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_the_fuzz_crash_and_minimal_inputs_read_back_equal",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_renamed_prefix_reaches_every_fragment_below_its_holder",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_root_moved_by_a_same_file_proxy_reads_back_equal",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_fragment_keeps_its_own_binding_of_a_prefix",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_every_fixture_with_a_renamed_default_namespace_passes_the_xmi_oracle",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_completed_bindings_count_against_the_size_limit",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_declaration_inside_a_fragment_that_its_written_place_repeats_is_dropped",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_fragment_takes_the_innermost_renamed_binding",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_the_metadata_children_of_a_text_and_its_values_read_back_equal",
+]
+code = [
+  "crates/sacm/src/model/preserved.rs",
+  "crates/sacm/src/xmi/roots.rs",
+  "crates/sacm/src/xmi/output.rs",
+  "crates/sacm/src/xmi/preserve.rs",
+  "docs/adr/0033-preserved-content.md",
+]
+notes = "Designed 2026-11-28 (design brief in slice 0093). The fix is on the read side: the writer cannot undeclare a prefix. Edits that move a fragment (MoveElement, CopyElements) into such a holder are out of scope here."
+
+[[row]]
+id = "LIB-COMPAT-023"
+area = "COMPAT"
+milestone = "M7"
+title = "An edited document writes and reads back equal, preserved content and XMI metadata included"
+requirement = "A document `xmi::read` accepted, after edits `edit::apply` accepted, written in the read's mode and read again in it, is `==` to the edited document and writes the same bytes again, also when MoveElement or CopyElements puts a preserved or XMI metadata child (of an element, its name, a `content`, `key` or `location`, or a value) under a start tag declaring a binding it lacks: a kept binding of a new ancestor or of the target's `xmi:XMI`. The edit records each such binding on the fragment's outermost element, as a read of the written document would, and drops each declaration inside it that its written place repeats; a binding the fragment has of its own is kept and none is removed. A move reports, after the element, each element it contains whose fragments change, as `compare::changes` does; a copy reports created ids only. A copy's XMI metadata without its `xmi:uuid` keeps only the bindings its other attributes use."
+source = "Maintainer's decision of 2026-11-28 (an edited document reads back equal); D-RT; XMI 2.5.1 §7.3.3 (p. 7), §7.6.1; ADR 0033 amendments 3 and 4; ADR 0036 D1; ADR 0042 D6; found by the designer of slice 0093 (MoveElement of a Claim holding `<foo/>` into a package holding `v:a`)"
+kind = "editing"
+status = "implemented"
+depends_on = ["LIB-COMPAT-022", "LIB-EDIT-017", "LIB-EDIT-018", "LIB-RT-005", "SACM23-XMI-019"]
+acceptance = [
+  "A move into a holder with a kept binding writes the designed text and reads back `==`, including a contained Note and a repeated inner declaration.",
+  "Copies into the holder and as a root of a document with a kept `xmi:XMI` binding write the designed texts and report only created ids.",
+  "Moved away, a fragment keeps its bindings; moved back, the document is `==` to the read; a fragment's own binding is kept.",
+  "`changed_ids` is `preview`'s and `compare::changes`'s, including a batch away and back.",
+  "The strict move under a metadata binding and the uuid copy (both modes) read back `==`.",
+  "A seventh property (fixed seeds, a tolerant and a strict document with kept bindings) passes and accepts every operation.",
+  "No refusal, limit, diagnostic or public API change; the cost of a move or copy is documented; ADR 0033 amendment 4.",
+]
+code = [
+  "crates/sacm/src/model/preserved.rs",
+  "crates/sacm/src/model/document.rs",
+  "crates/sacm/src/edit/plan.rs",
+  "crates/sacm/src/edit/move_element.rs",
+  "crates/sacm/src/edit/copy.rs",
+  "crates/sacm/src/edit.rs",
+  "docs/adr/0033-preserved-content.md",
+  "docs/adr/0036-moving-and-copying-elements.md",
+  "docs/adr/0042-xmi-metadata-and-same-file-proxies.md",
+]
+tests = [
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_a_moved_element_and_what_it_contains_read_back_equal",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_a_copy_into_a_holder_or_as_a_root_reads_back_equal",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_a_fragment_moved_away_keeps_its_bindings_and_reads_back_equal",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_a_fragment_keeps_its_own_binding_when_moved",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_the_changed_ids_are_those_compare_reports",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_a_strict_document_after_a_move_or_copy_reads_back_equal",
+  "crates/sacm/tests/properties.rs::lib_compat_023_a_read_document_after_accepted_edits_writes_and_reads_back_equal_in_its_mode",
+]
+notes = "The cost of a move or copy grows with the preserved and metadata elements moved times the bindings declared around the new place; edits have no size limit (the read limits are the guard). Lead decision 2026-11-28: documented, no refusal unless an application meets it."
 
 # ---------------------------------------------------------------------------
 # M7 additions, 2026-11-26: Assurance Forge feedback (lasrod/libSACM#113) and

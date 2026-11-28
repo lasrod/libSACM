@@ -1,0 +1,1 @@
+<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:sacm="http://www.omg.org/spec/SACM/20220301"><sacm:AssuranceCasePackage xmi:id="case" xmlns:v="urn:v" v:a="1"><argumentPackage xmi:idref="args"/></sacm:AssuranceCasePackage><sacm:ArgumentPackage xmi:id="args"><foo/></sacm:ArgumentPackage></xmi:XMI>

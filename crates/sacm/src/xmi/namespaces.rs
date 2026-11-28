@@ -23,7 +23,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// The pinned SACM 2.3 namespace (D-NS-PIN).
-pub(super) const SACM_NS: &str = "http://www.omg.org/spec/SACM/20220301";
+pub(super) const SACM_NS: &str = crate::model::SACM_NS;
 /// The XMI 2.5.1 namespace.
 pub(super) const XMI_NS: &str = crate::model::XMI_NS;
 /// The XMI namespace EMF writes (`ExtendedMetaData.XMI_URI`), which is no

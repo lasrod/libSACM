@@ -1,13 +1,17 @@
 //! The document and its read-only element views.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::convert::Infallible;
 use std::fmt;
+use std::rc::Rc;
 
 use super::containment::{Role, role};
 use super::lang_string::has_key;
 use super::{
-    AbstractClass, AssertionDeclaration, Attr, ElementId, ElementKind, Flag, Href, LangString,
-    MultiLangString, Preserved, Proxy, ReferenceEnd, Revision, Subclass,
+    AbstractClass, AssertionDeclaration, Attr, Bindings, ElementId, ElementKind, Flag, Href,
+    LangString, MultiLangString, Preserved, Proxy, ReferenceEnd, Revision, Subclass, changes_scope,
+    declared_bindings, overlay, scope_with,
 };
 
 /// A SACM 2.3 document: one interchange unit (what one SACM XMI file holds), owning its root
@@ -1913,8 +1917,10 @@ impl Document {
     /// (LIB-EDIT-003): `None` when it is the place the element holds;
     /// otherwise the ids changed, in pre-order after the move. Under the same
     /// parent, that is the parent (the roots' order is the document's);
-    /// under another, the element, and a parent whose preserved content is
-    /// placed after the typed child removed or inserted.
+    /// under another, the element, each element it contains whose preserved
+    /// content or XMI metadata gains a namespace binding where it then stands
+    /// (LIB-COMPAT-023), and a parent whose preserved content is placed after
+    /// the typed child removed or inserted.
     ///
     /// The caller has checked the move (ADR 0036 D1): every id names an
     /// element, the parent may hold the element and is not in its subtree,
@@ -1957,6 +1963,14 @@ impl Document {
         let mut changed: Vec<usize> = Vec::with_capacity(3);
         changed.extend(new);
         changed.push(moved);
+        // Then each element it contains whose fragments gain a binding where
+        // they now stand (LIB-COMPAT-023): the moved subtree stays together
+        // in pre-order, so the old parent's place below is still right.
+        changed.extend(
+            self.incomplete_nodes(moved, new_parent)
+                .into_iter()
+                .filter(|&node| node != moved),
+        );
         if let Some(old) = old {
             // Where the old parent stands after the move: outside the new
             // parent, where it stood relative to that parent; inside it (or
@@ -2076,6 +2090,94 @@ impl Document {
             }
             None => [self.preserved.as_deref_mut(), self.metadata.as_deref_mut()],
         }
+    }
+}
+
+/// Where kept content is written (LIB-COMPAT-023).
+///
+/// A preserved fragment, or an XMI metadata child, declares on its outermost element every
+/// binding in scope where it is written, as a read of the written document records it
+/// (LIB-COMPAT-022). A move or a copy puts fragments under other start tags, so it
+/// completes them where they now stand; it removes no binding.
+impl Document {
+    /// The bindings in scope for kept content in the content of `holder`, or among the
+    /// roots for `None`: those the document declares on `xmi:XMI`, with those of each
+    /// element from the root down to `holder` laid over them, innermost wins
+    /// ([`declared_bindings`]). Sorted by prefix, one per prefix.
+    fn content_scope(&self, holder: Option<usize>) -> Vec<(String, String)> {
+        let mut chain = Vec::new();
+        let mut current = holder;
+        while let Some(node) = current {
+            chain.push(node);
+            current = self.nodes[node].parent;
+        }
+        let mut scope: Vec<(String, String)> =
+            declared_bindings(self.metadata.as_deref(), self.preserved.as_deref())
+                .into_iter()
+                .cloned()
+                .collect();
+        for &node in chain.iter().rev() {
+            let held = &self.nodes[node];
+            let declared = declared_bindings(held.metadata.as_deref(), held.preserved.as_deref());
+            if changes_scope(&scope, &declared) {
+                scope = overlay(&scope, &declared);
+            }
+        }
+        scope
+    }
+
+    /// Each element of the subtree of `top`, in pre-order, with the scope its content is
+    /// written in, `top` standing in the content of `parent` (among the roots for `None`).
+    ///
+    /// Without recursion. A scope is shared by an element's children, and a new one is
+    /// made only where an element's start tag changes it.
+    fn scoped_subtree(&self, top: usize, parent: Option<usize>) -> Vec<(usize, Bindings)> {
+        let outer: Bindings = Rc::from(self.content_scope(parent));
+        let mut found = Vec::new();
+        let mut pending = vec![(top, outer)];
+        while let Some((node, outer)) = pending.pop() {
+            let held = &self.nodes[node];
+            let declared = declared_bindings(held.metadata.as_deref(), held.preserved.as_deref());
+            let scope = if changes_scope(&outer, &declared) {
+                Rc::from(overlay(&outer, &declared))
+            } else {
+                outer
+            };
+            for &child in held.children.iter().rev() {
+                pending.push((child, Rc::clone(&scope)));
+            }
+            found.push((node, scope));
+        }
+        found
+    }
+
+    /// The elements of the subtree of `top`, in pre-order, that hold a fragment lacking a
+    /// binding in scope where it would be written with `top` in the content of `parent`
+    /// (among the roots for `None`): those a move of `top` there changes.
+    fn incomplete_nodes(&self, top: usize, parent: Option<usize>) -> Vec<usize> {
+        self.scoped_subtree(top, parent)
+            .into_iter()
+            .filter(|(node, scope)| self.nodes[*node].lacks_scope(scope))
+            .map(|(node, _)| node)
+            .collect()
+    }
+
+    /// Completes every fragment of the subtree of `top` where it now stands
+    /// ([`Preserved::complete_scope`]), and returns the ids of the elements whose
+    /// fragments gained a binding, in pre-order. Nothing for an id that names no
+    /// element.
+    pub(crate) fn complete_scopes(&mut self, top: &ElementId) -> Vec<ElementId> {
+        let Some(&top) = self.index.get(top) else {
+            return Vec::new();
+        };
+        let scoped = self.scoped_subtree(top, self.nodes[top].parent);
+        let mut changed = Vec::new();
+        for (node, scope) in scoped {
+            if self.nodes[node].complete_scope(&scope) {
+                changed.push(self.nodes[node].id.clone());
+            }
+        }
+        changed
     }
 }
 
@@ -4695,6 +4797,64 @@ impl Text {
         &self.value_metadata
     }
 
+    /// Whether a fragment of its XMI metadata lacks a binding in scope where
+    /// it is written, the role element being written where `scope` is
+    /// ([`Preserved::lacks_scope`], LIB-COMPAT-023).
+    pub(crate) fn lacks_scope(&self, scope: &[(String, String)]) -> bool {
+        let role = self.metadata.as_deref();
+        let role_scope = match role {
+            Some(role) => scope_with(scope, &declared_bindings(Some(role), None)),
+            None => Cow::Borrowed(scope),
+        };
+        role.is_some_and(|role| role.lacks_scope(&role_scope))
+            || self
+                .value_metadata
+                .iter()
+                .filter_map(Option::as_deref)
+                .any(|value| {
+                    value.lacks_scope(&scope_with(
+                        &role_scope,
+                        &declared_bindings(Some(value), None),
+                    ))
+                })
+    }
+
+    /// Calls `complete` with the XMI metadata of the role element, written
+    /// where `scope` is, and of each value's element, each with the scope
+    /// its children are written in: the role element's, then each value's,
+    /// with the bindings its own start tag declares laid over it
+    /// (LIB-COMPAT-022, LIB-COMPAT-023). Returns whether a call returned
+    /// `true`.
+    ///
+    /// # Errors
+    ///
+    /// The first error `complete` returns; the metadata after it is left as
+    /// it is.
+    pub(crate) fn complete_scope_with<E>(
+        &mut self,
+        scope: &[(String, String)],
+        mut complete: impl FnMut(&mut Preserved, &[(String, String)]) -> Result<bool, E>,
+    ) -> Result<bool, E> {
+        let mut changed = false;
+        let role_scope = match self.metadata.as_deref_mut() {
+            Some(role) => {
+                let role_scope = scope_with(scope, &declared_bindings(Some(role), None));
+                changed |= complete(role, &role_scope)?;
+                role_scope
+            }
+            None => Cow::Borrowed(scope),
+        };
+        for value in self
+            .value_metadata
+            .iter_mut()
+            .filter_map(Option::as_deref_mut)
+        {
+            let value_scope = scope_with(&role_scope, &declared_bindings(Some(value), None));
+            changed |= complete(value, &value_scope)?;
+        }
+        Ok(changed)
+    }
+
     /// Every XMI metadata it holds: the role element's, then the values', in
     /// order.
     pub(crate) fn metadata(&self) -> impl Iterator<Item = &Preserved> {
@@ -4749,6 +4909,49 @@ impl Text {
 }
 
 impl Node {
+    /// Whether a fragment of its preserved content or XMI metadata, its name's and its
+    /// texts' included, lacks a binding in scope where it is written, its content being
+    /// written where `scope` is (LIB-COMPAT-023).
+    fn lacks_scope(&self, scope: &[(String, String)]) -> bool {
+        [self.metadata.as_deref(), self.preserved.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|kept| kept.lacks_scope(scope))
+            || self.name_metadata.as_deref().is_some_and(|name| {
+                name.lacks_scope(&scope_with(scope, &declared_bindings(Some(name), None)))
+            })
+            || [&self.content, &self.key, &self.location]
+                .into_iter()
+                .flatten()
+                .any(|text| text.lacks_scope(scope))
+    }
+
+    /// Completes each fragment [`lacks_scope`](Self::lacks_scope) looks at where it is
+    /// written, and returns whether one gained a binding (LIB-COMPAT-023).
+    fn complete_scope(&mut self, scope: &[(String, String)]) -> bool {
+        let mut changed = false;
+        for kept in [self.metadata.as_deref_mut(), self.preserved.as_deref_mut()]
+            .into_iter()
+            .flatten()
+        {
+            changed |= kept.complete_scope(scope);
+        }
+        if let Some(name) = self.name_metadata.as_deref_mut() {
+            let name_scope = scope_with(scope, &declared_bindings(Some(name), None));
+            changed |= name.complete_scope(&name_scope);
+        }
+        for text in [&mut self.content, &mut self.key, &mut self.location]
+            .into_iter()
+            .flatten()
+        {
+            let completed = text.complete_scope_with(scope, |held, scope| {
+                Ok::<bool, Infallible>(held.complete_scope(scope))
+            });
+            changed |= completed.unwrap_or_else(|never| match never {});
+        }
+        changed
+    }
+
     /// The value of the flag `flag`.
     fn flag(&self, flag: Flag) -> bool {
         match flag {
@@ -5581,6 +5784,111 @@ mod tests {
         assert_eq!(
             read.next_generated_id(ElementKind::AssuranceCasePackage),
             (ElementId::new("assurance_case_package_1"), 1)
+        );
+    }
+
+    #[test]
+    fn a_move_completes_fragments_with_the_innermost_binding_of_the_new_place() {
+        use crate::edit::{self, MoveElement};
+        use crate::xmi::{self, Mode, ReadOptions, WriteOptions};
+
+        // The case binds v to urn:a, its package p binds v to urn:b; the Claim
+        // c, keeping foo, moves from q into p, where v is urn:b.
+        let input = "<xmi:XMI xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" \
+                     xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\">\
+                     <sacm:AssuranceCasePackage xmi:id=\"acp\" xmlns:v=\"urn:a\" v:a=\"1\">\
+                     <argumentPackage xmi:id=\"p\" xmlns:v=\"urn:b\" v:b=\"1\"/>\
+                     </sacm:AssuranceCasePackage><sacm:ArgumentPackage xmi:id=\"q\">\
+                     <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c\"><foo/></argumentElement>\
+                     </sacm:ArgumentPackage></xmi:XMI>";
+        let options = ReadOptions::default().with_mode(Mode::Tolerant);
+        let read = |text: &str| match xmi::read(text.as_bytes(), &options) {
+            Ok(output) => output.into_document(),
+            Err(error) => panic!("LIB-COMPAT-023: the read refuses it: {error}"),
+        };
+        let mut doc = read(input);
+        let moved = match edit::apply(&mut doc, MoveElement::new("c", "p")) {
+            Ok(mutation) => mutation,
+            Err(error) => panic!("LIB-COMPAT-023: the move is refused: {error}"),
+        };
+        assert_eq!(moved.changed_ids(), [ElementId::from("c")]);
+        let text = match xmi::write(&doc, &WriteOptions::default().with_mode(Mode::Tolerant)) {
+            Ok(text) => text,
+            Err(error) => panic!("LIB-COMPAT-023: the write refuses it: {error}"),
+        };
+        assert!(
+            text.contains("<foo xmlns:v=\"urn:b\" />"),
+            "LIB-COMPAT-023: foo takes p's binding of v, not the case's:\n{text}"
+        );
+        assert!(
+            read(&text) == doc,
+            "LIB-COMPAT-023: the moved document reads back equal:\n{text}"
+        );
+    }
+
+    #[test]
+    fn a_move_lists_each_contained_element_with_a_fragment_that_gains_a_binding() {
+        use crate::edit::{self, MoveElement};
+        use crate::xmi::{self, Mode, ReadOptions, WriteOptions};
+
+        // The package p holds one element per place a fragment stands: a
+        // name's metadata (c1), preserved content (n1), a content's role
+        // metadata (d1) and a value's metadata (d2), and one with none (c2).
+        // It moves into the case b, which binds v.
+        let input = "<xmi:XMI xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" \
+                     xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\">\
+                     <sacm:AssuranceCasePackage xmi:id=\"a\"><argumentPackage xmi:id=\"p\">\
+                     <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c1\"><name lang=\"en\" \
+                     content=\"C1\"><xmi:Extension extender=\"name\"/></name></argumentElement>\
+                     <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c2\"/>\
+                     <note xmi:id=\"n1\"><content><value lang=\"en\" content=\"N\"/></content><m/>\
+                     </note><description xmi:id=\"d1\"><content><xmi:Extension extender=\"role\"/>\
+                     <value lang=\"en\" content=\"D1\"/></content></description>\
+                     <description xmi:id=\"d2\"><content><value lang=\"en\" content=\"D2\">\
+                     <xmi:Extension extender=\"value\"/></value></content></description>\
+                     </argumentPackage></sacm:AssuranceCasePackage>\
+                     <sacm:AssuranceCasePackage xmi:id=\"b\" xmlns:v=\"urn:v\" v:a=\"1\"/></xmi:XMI>";
+        let options = ReadOptions::default().with_mode(Mode::Tolerant);
+        let read = |text: &str| match xmi::read(text.as_bytes(), &options) {
+            Ok(output) => output.into_document(),
+            Err(error) => panic!("LIB-COMPAT-023: the read refuses it: {error}"),
+        };
+        let mut doc = read(input);
+        let moved = match edit::apply(&mut doc, MoveElement::new("p", "b")) {
+            Ok(mutation) => mutation,
+            Err(error) => panic!("LIB-COMPAT-023: the move is refused: {error}"),
+        };
+        let listed = ["p", "c1", "n1", "d1", "d2"];
+        let expected: Vec<ElementId> = doc
+            .elements()
+            .map(|element| element.id().clone())
+            .filter(|id| listed.contains(&id.as_str()))
+            .collect();
+        assert_eq!(expected.len(), listed.len());
+        assert_eq!(
+            moved.changed_ids(),
+            expected.as_slice(),
+            "LIB-COMPAT-023: the moved package and each element whose fragments gain v"
+        );
+        let text = match xmi::write(&doc, &WriteOptions::default().with_mode(Mode::Tolerant)) {
+            Ok(text) => text,
+            Err(error) => panic!("LIB-COMPAT-023: the write refuses it: {error}"),
+        };
+        for extender in ["name", "role", "value"] {
+            assert!(
+                text.contains(&format!(
+                    "<xmi:Extension xmlns:v=\"urn:v\" extender=\"{extender}\" />"
+                )),
+                "LIB-COMPAT-023: the {extender} Extension gains v:\n{text}"
+            );
+        }
+        assert!(
+            text.contains("<m xmlns:v=\"urn:v\" />"),
+            "LIB-COMPAT-023: m gains v:\n{text}"
+        );
+        assert!(
+            read(&text) == doc,
+            "LIB-COMPAT-023: the moved document reads back equal:\n{text}"
         );
     }
 }

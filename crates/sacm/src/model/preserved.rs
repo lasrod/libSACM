@@ -17,7 +17,15 @@
 //! - **No recursion.** A fragment is a flat list of pre-order events, so cloning,
 //!   comparing, dropping and writing one never recurses, however deep it is.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use super::href::is_xml_space;
 use super::{ElementId, ReferenceEnd};
+
+/// The pinned SACM 2.3 namespace (D-NS-PIN), which the writer binds to `sacm`.
+pub(crate) const SACM_NS: &str = "http://www.omg.org/spec/SACM/20220301";
 
 /// The XMI 2.5.1 namespace, of `xmi:uuid`, `xmi:label` and the XMI elements.
 pub(crate) const XMI_NS: &str = "http://www.omg.org/spec/XMI/20131001";
@@ -174,8 +182,10 @@ pub(crate) enum Event {
         name: QName,
         /// The namespace bindings it declares, the default one (`None`) first, then by prefix.
         ///
-        /// The outermost element declares every binding in scope that the written document
-        /// might not.
+        /// The outermost element declares every binding in scope where it is written, other
+        /// than `xml` and `sacm` and `xmi` bound to SACM 2.3 and XMI 2.5.1: those in scope
+        /// where it was read, and those the start tags around it declare for kept content
+        /// (LIB-COMPAT-022).
         namespaces: Vec<(Option<String>, String)>,
         /// Its attributes, in input order.
         attributes: Vec<Attr>,
@@ -291,13 +301,65 @@ impl Preserved {
     /// a copy of an element keeps of its XMI metadata (XMI 2.5.1 §7.6.1:
     /// elements with one `xmi:uuid` "are all deemed to reference the same MOF
     /// element"; ADR 0042). A `uuid` holds no id and names none, so the derived fields stay
-    /// right.
+    /// right. A binding only the `uuid` used goes with it: the copy keeps the bindings its
+    /// subclass and its other attributes use (LIB-COMPAT-023).
     pub(crate) fn without_uuid(&self) -> Option<Box<Self>> {
         let mut copy = self.clone();
         copy.attributes.retain(|attr| {
             !(attr.name.namespace.as_deref() == Some(XMI_NS) && attr.name.local == "uuid")
         });
+        let used: Vec<bool> = copy
+            .namespaces
+            .iter()
+            .map(|(prefix, _)| copy.uses_prefix(prefix))
+            .collect();
+        let mut used = used.into_iter();
+        copy.namespaces.retain(|_| used.next().unwrap_or(true));
         (!copy.is_empty()).then(|| Box::new(copy))
+    }
+
+    /// Whether its start tag needs a binding of `prefix`: its subclass's prefix, the prefix
+    /// of an attribute's name, or the prefix a type attribute's value names (`type` in XMI
+    /// 2.5.1's or EMF's XMI namespace, or `xsi:type`; LIB-COMPAT-019), before the first
+    /// `:` of the value trimmed of XML white space.
+    fn uses_prefix(&self, prefix: &str) -> bool {
+        let named = |name: &QName| name.prefix.as_deref() == Some(prefix);
+        self.subclass.as_ref().is_some_and(named)
+            || self.attributes.iter().any(|attr| {
+                named(&attr.name)
+                    || (attr.name.local == "type"
+                        && matches!(
+                            attr.name.namespace.as_deref(),
+                            Some(XMI_NS | EMF_XMI_NS | XSI_NS)
+                        )
+                        && attr
+                            .value
+                            .trim_matches(is_xml_space)
+                            .split_once(':')
+                            .is_some_and(|(value_prefix, _)| value_prefix == prefix))
+            })
+    }
+
+    /// Whether a fragment among its children lacks a binding of `scope`, those in scope
+    /// where they are written ([`Fragment::lacks_scope`], LIB-COMPAT-023).
+    pub(crate) fn lacks_scope(&self, scope: &[(String, String)]) -> bool {
+        self.children.iter().any(|placed| match &placed.item {
+            Item::Element(fragment) => fragment.lacks_scope(scope),
+            Item::Text(_) => false,
+        })
+    }
+
+    /// Completes each fragment among its children with `scope`, those in scope where they
+    /// are written ([`Fragment::complete_scope`]), and returns whether one gained a binding
+    /// (LIB-COMPAT-023).
+    pub(crate) fn complete_scope(&mut self, scope: &[(String, String)]) -> bool {
+        let mut changed = false;
+        for placed in &mut self.children {
+            if let Item::Element(fragment) = &mut placed.item {
+                changed |= !fragment.complete_scope(scope).is_empty();
+            }
+        }
+        changed
     }
 
     /// The number of preserved child elements: text and attributes do not
@@ -364,6 +426,212 @@ impl Preserved {
     }
 }
 
+/// The namespace bindings the start tag of a holder declares for its XMI
+/// metadata `metadata` and its preserved content `preserved`: those both
+/// need, sorted by prefix, once per prefix, the first by URI where two
+/// share one. The writer declares exactly these, and the reader completes
+/// the fragments written inside the holder with them (LIB-COMPAT-022).
+pub(crate) fn declared_bindings<'p>(
+    metadata: Option<&'p Preserved>,
+    preserved: Option<&'p Preserved>,
+) -> Vec<&'p (String, String)> {
+    let mut bindings: Vec<&(String, String)> = metadata
+        .into_iter()
+        .chain(preserved)
+        .flat_map(|kept| &kept.namespaces)
+        .collect();
+    bindings.sort();
+    bindings.dedup_by(|later, earlier| later.0 == earlier.0);
+    bindings
+}
+
+/// Namespace bindings in scope for kept content where content is written: those the start
+/// tags around it declare for XMI metadata and preserved content ([`declared_bindings`]),
+/// one per prefix, the innermost, sorted by prefix. Shared, so that the children of an
+/// element do not copy it (LIB-COMPAT-022, LIB-COMPAT-023).
+pub(crate) type Bindings = Rc<[(String, String)]>;
+
+/// Whether laying `declared` over `outer` changes it: `declared` binds a prefix that
+/// `outer` does not bind, or binds one to another URI. Both are sorted by prefix, one per
+/// prefix.
+pub(crate) fn changes_scope(outer: &[(String, String)], declared: &[&(String, String)]) -> bool {
+    declared.iter().any(|(prefix, uri)| {
+        outer
+            .binary_search_by(|(held, _)| held.cmp(prefix))
+            .ok()
+            .and_then(|index| outer.get(index))
+            .is_none_or(|(_, held)| held != uri)
+    })
+}
+
+/// `outer` with the bindings `declared` laid over it, innermost wins: each of `declared`,
+/// and each of `outer` whose prefix `declared` does not bind, sorted by prefix. Both are
+/// sorted by prefix, one per prefix: the scope of the content of an element whose start
+/// tag declares `declared` for kept content ([`declared_bindings`]), written where
+/// `outer` is in scope (LIB-COMPAT-022, LIB-COMPAT-023).
+pub(crate) fn overlay(
+    outer: &[(String, String)],
+    declared: &[&(String, String)],
+) -> Vec<(String, String)> {
+    let mut merged: Vec<(String, String)> = Vec::with_capacity(outer.len() + declared.len());
+    let mut outer = outer.iter().peekable();
+    for &binding in declared {
+        while let Some(held) = outer.next_if(|(held, _)| *held < binding.0) {
+            merged.push(held.clone());
+        }
+        // The outer binding of the same prefix is shadowed.
+        let _ = outer.next_if(|(held, _)| *held == binding.0);
+        merged.push(binding.clone());
+    }
+    merged.extend(outer.cloned());
+    merged
+}
+
+/// [`overlay`], borrowing `outer` when `declared` does not change it
+/// ([`changes_scope`]), so that an element that declares nothing new copies no scope.
+pub(crate) fn scope_with<'s>(
+    outer: &'s [(String, String)],
+    declared: &[&(String, String)],
+) -> Cow<'s, [(String, String)]> {
+    if changes_scope(outer, declared) {
+        Cow::Owned(overlay(outer, declared))
+    } else {
+        Cow::Borrowed(outer)
+    }
+}
+
+impl Fragment {
+    /// Whether its outermost element binds no prefix of `scope`, for some prefix: whether
+    /// [`complete_scope`](Self::complete_scope) with `scope` adds a binding. `false` for a
+    /// fragment whose first event is no start tag (LIB-COMPAT-023).
+    pub(crate) fn lacks_scope(&self, scope: &[(String, String)]) -> bool {
+        let Some(Event::Start { namespaces, .. }) = self.events.first() else {
+            return false;
+        };
+        scope.iter().any(|(prefix, _)| {
+            namespaces
+                .binary_search_by(|(own, _)| own.as_deref().cmp(&Some(prefix.as_str())))
+                .is_err()
+        })
+    }
+
+    /// Completes the bindings its outermost element declares with `scope`,
+    /// the bindings declared for kept content by the start tags written
+    /// around it, innermost first: one per prefix. For each prefix of
+    /// `scope` that the outermost element does not bind, it adds the first
+    /// binding `scope` gives it, so that it declares every binding in scope
+    /// where it is written, as a read of the written document records it
+    /// (LIB-COMPAT-022, ADR 0033 amendment 3). A binding it has of its own
+    /// for a prefix is kept, and its order stays the default first, then by
+    /// prefix.
+    ///
+    /// Then each declaration of a prefix inside it that repeats the binding
+    /// in scope at its parent where it is written is dropped, as a read of
+    /// the written document drops it: `sacm` and `xmi` bound to SACM 2.3 and
+    /// XMI 2.5.1, which the document element binds, and the outermost
+    /// element's bindings, those added included ([`drop_repeated`](Self::drop_repeated)).
+    ///
+    /// Returns the bindings added, by prefix, for the caller to count
+    /// against the read's size limit. A fragment whose first event is no
+    /// start tag is left as it is, and nothing is added.
+    pub(crate) fn complete_scope<'s>(
+        &mut self,
+        scope: &'s [(String, String)],
+    ) -> Vec<&'s (String, String)> {
+        let added = self.add_scope(scope);
+        self.drop_repeated();
+        added
+    }
+
+    /// The first half of [`complete_scope`](Self::complete_scope): adds to
+    /// the outermost element each binding of `scope` whose prefix it does
+    /// not bind, and returns those added.
+    fn add_scope<'s>(&mut self, scope: &'s [(String, String)]) -> Vec<&'s (String, String)> {
+        let Some(Event::Start { namespaces, .. }) = self.events.first_mut() else {
+            return Vec::new();
+        };
+        // The outermost element's bindings are sorted by prefix, each prefix
+        // once (no start tag declares one twice), so a search finds each.
+        let mut added: Vec<&'s (String, String)> = scope
+            .iter()
+            .filter(|(prefix, _)| {
+                namespaces
+                    .binary_search_by(|(own, _)| own.as_deref().cmp(&Some(prefix.as_str())))
+                    .is_err()
+            })
+            .collect();
+        // A stable sort, so that of a prefix `scope` gives twice the first
+        // stays.
+        added.sort_by(|a, b| a.0.cmp(&b.0));
+        added.dedup_by(|later, earlier| later.0 == earlier.0);
+        namespaces.extend(
+            added
+                .iter()
+                .map(|(prefix, uri)| (Some(prefix.clone()), uri.clone())),
+        );
+        namespaces.sort();
+        added
+    }
+
+    /// Drops each declaration of a prefix by an element inside the fragment
+    /// that binds it to the URI it has at that element's parent where the
+    /// fragment is written: the scope there is `sacm` and `xmi` bound to
+    /// SACM 2.3 and XMI 2.5.1, then the outermost element's own bindings of
+    /// a prefix, then those of the elements inside. A read of the written
+    /// fragment records only declarations that change the scope
+    /// (`preserve::declared`), so this keeps it equal to that read. A
+    /// default namespace declaration is left as it is.
+    ///
+    /// The walk is flat: a stack of URIs per prefix, and a frame per open
+    /// element of the prefixes it pushed, so it never recurses.
+    fn drop_repeated(&mut self) {
+        let mut events = self.events.iter_mut();
+        let Some(Event::Start { namespaces, .. }) = events.next() else {
+            return;
+        };
+        // The URIs bound to each prefix, the innermost last.
+        let mut bound: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (prefix, uri) in [("sacm", SACM_NS), ("xmi", XMI_NS)] {
+            bound.insert(prefix.to_owned(), vec![uri.to_owned()]);
+        }
+        for (prefix, uri) in namespaces.iter() {
+            if let Some(prefix) = prefix {
+                bound.entry(prefix.clone()).or_default().push(uri.clone());
+            }
+        }
+        // The prefixes each open element inside pushed, the innermost last.
+        let mut open: Vec<Vec<String>> = Vec::new();
+        for event in events {
+            match event {
+                Event::Start { namespaces, .. } => {
+                    namespaces.retain(|(prefix, uri)| {
+                        prefix.as_ref().is_none_or(|prefix| {
+                            bound.get(prefix).and_then(|uris| uris.last()) != Some(uri)
+                        })
+                    });
+                    let mut pushed = Vec::new();
+                    for (prefix, uri) in namespaces.iter() {
+                        if let Some(prefix) = prefix {
+                            bound.entry(prefix.clone()).or_default().push(uri.clone());
+                            pushed.push(prefix.clone());
+                        }
+                    }
+                    open.push(pushed);
+                }
+                Event::End => {
+                    // The outermost element's end has no frame.
+                    for prefix in open.pop().unwrap_or_default() {
+                        if let Some(uris) = bound.get_mut(&prefix) {
+                            uris.pop();
+                        }
+                    }
+                }
+                Event::Text(_) => {}
+            }
+        }
+    }
+}
+
 impl Attr {
     /// Whether it is a type attribute that only a root can carry: `type` in
     /// XMI 2.5.1's namespace or `xsi:type` (LIB-COMPAT-019, LIB-COMPAT-020,
@@ -387,13 +655,356 @@ impl QName {
 
 #[cfg(test)]
 mod tests {
-    use super::{Item, Placed, Preserved, Region, Scope, XMI_NS};
+    use super::{
+        Attr, Event, Fragment, Item, Placed, Preserved, QName, Region, Scope, XMI_NS, XSI_NS,
+        changes_scope, declared_bindings, overlay, scope_with,
+    };
 
     fn text(index: usize, text: &str) -> Placed {
         Placed {
             index,
             item: Item::Text(text.to_owned()),
         }
+    }
+
+    /// No bindings.
+    const NONE: [&(String, String); 0] = [];
+
+    /// A start tag `foo` declaring `namespaces`, then its end tag.
+    fn empty_element(namespaces: &[(Option<&str>, &str)]) -> Fragment {
+        Fragment {
+            events: vec![
+                Event::Start {
+                    name: QName {
+                        namespace: None,
+                        prefix: None,
+                        local: "foo".to_owned(),
+                    },
+                    namespaces: namespaces
+                        .iter()
+                        .map(|(prefix, uri)| (prefix.map(str::to_owned), (*uri).to_owned()))
+                        .collect(),
+                    attributes: Vec::new(),
+                },
+                Event::End,
+            ],
+        }
+    }
+
+    #[test]
+    fn a_completed_scope_adds_each_prefix_the_fragment_does_not_bind_and_keeps_its_own() {
+        let mut fragment = empty_element(&[(None, "urn:d"), (Some("b"), "urn:own")]);
+        let scope: Vec<(String, String)> = [("a", "urn:a"), ("b", "urn:b"), ("c", "urn:c")]
+            .iter()
+            .map(|(prefix, uri)| ((*prefix).to_owned(), (*uri).to_owned()))
+            .collect();
+        let added: Vec<(String, String)> = fragment
+            .complete_scope(&scope)
+            .into_iter()
+            .cloned()
+            .collect();
+        assert_eq!(
+            added,
+            [
+                ("a".to_owned(), "urn:a".to_owned()),
+                ("c".to_owned(), "urn:c".to_owned())
+            ],
+            "LIB-COMPAT-022: the bindings added"
+        );
+        assert_eq!(
+            fragment,
+            empty_element(&[
+                (None, "urn:d"),
+                (Some("a"), "urn:a"),
+                (Some("b"), "urn:own"),
+                (Some("c"), "urn:c"),
+            ]),
+            "LIB-COMPAT-022: the default first, then by prefix, its own b kept"
+        );
+        // Completed again, it has every prefix: nothing is added.
+        assert_eq!(fragment.complete_scope(&scope), NONE);
+
+        // Of a prefix given twice, the first binding is added.
+        let mut fragment = empty_element(&[]);
+        let twice = [
+            ("v".to_owned(), "urn:first".to_owned()),
+            ("v".to_owned(), "urn:second".to_owned()),
+        ];
+        assert_eq!(fragment.complete_scope(&twice).len(), 1);
+        assert_eq!(fragment, empty_element(&[(Some("v"), "urn:first")]));
+
+        // A fragment that starts with no start tag is left as it is.
+        let mut text = Fragment {
+            events: vec![Event::Text("t".to_owned())],
+        };
+        assert_eq!(text.complete_scope(&scope), NONE);
+        assert_eq!(text.events, [Event::Text("t".to_owned())]);
+    }
+
+    /// The start tag of `local`, declaring `namespaces`.
+    fn start(local: &str, namespaces: &[(Option<&str>, &str)]) -> Event {
+        let Some(Event::Start {
+            name, namespaces, ..
+        }) = empty_element(namespaces).events.into_iter().next()
+        else {
+            unreachable!("empty_element starts with a start tag");
+        };
+        Event::Start {
+            name: QName {
+                local: local.to_owned(),
+                ..name
+            },
+            namespaces,
+            attributes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_completed_scope_drops_each_inner_declaration_its_parent_already_has() {
+        // foo (v = urn:a) holds a (sacm, xmi and v repeated, w new, the
+        // default kept), which holds b (v = urn:b), which holds c (v = urn:a
+        // again: kept, b changed it); then d after a (w is no longer bound
+        // there: kept; v = urn:a is: dropped).
+        let sacm = "http://www.omg.org/spec/SACM/20220301";
+        let mut fragment = Fragment {
+            events: vec![
+                start("foo", &[(Some("v"), "urn:a")]),
+                start(
+                    "a",
+                    &[
+                        (None, "urn:d"),
+                        (Some("sacm"), sacm),
+                        (Some("v"), "urn:a"),
+                        (Some("w"), "urn:w"),
+                        (Some("xmi"), XMI_NS),
+                    ],
+                ),
+                start("b", &[(Some("v"), "urn:b"), (Some("w"), "urn:w")]),
+                start("c", &[(Some("v"), "urn:a")]),
+                Event::End,
+                Event::End,
+                Event::End,
+                start("d", &[(Some("v"), "urn:a"), (Some("w"), "urn:w")]),
+                Event::End,
+                Event::End,
+            ],
+        };
+        assert_eq!(fragment.complete_scope(&[]), NONE);
+        assert_eq!(
+            fragment.events,
+            [
+                start("foo", &[(Some("v"), "urn:a")]),
+                start("a", &[(None, "urn:d"), (Some("w"), "urn:w")]),
+                start("b", &[(Some("v"), "urn:b")]),
+                start("c", &[(Some("v"), "urn:a")]),
+                Event::End,
+                Event::End,
+                Event::End,
+                start("d", &[(Some("w"), "urn:w")]),
+                Event::End,
+                Event::End,
+            ],
+            "LIB-COMPAT-022: the declarations inside that repeat their parent's scope"
+        );
+
+        // A binding the outermost element gains makes the same declaration
+        // inside it repeated; its own binding of sacm makes a declaration of
+        // SACM 2.3 inside it a change.
+        let mut fragment = Fragment {
+            events: vec![
+                start("foo", &[(Some("sacm"), "urn:other")]),
+                start("a", &[(Some("ns1"), "urn:x"), (Some("sacm"), sacm)]),
+                Event::End,
+                Event::End,
+            ],
+        };
+        let scope = [("ns1".to_owned(), "urn:x".to_owned())];
+        assert_eq!(fragment.complete_scope(&scope).len(), 1);
+        assert_eq!(
+            fragment.events,
+            [
+                start(
+                    "foo",
+                    &[(Some("ns1"), "urn:x"), (Some("sacm"), "urn:other")]
+                ),
+                start("a", &[(Some("sacm"), sacm)]),
+                Event::End,
+                Event::End,
+            ],
+            "LIB-COMPAT-022: the gained binding repeated inside is dropped"
+        );
+    }
+
+    /// The bindings `pairs`, each `(prefix, uri)`.
+    fn pairs(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(prefix, uri)| ((*prefix).to_owned(), (*uri).to_owned()))
+            .collect()
+    }
+
+    /// An attribute `prefix:local` in `namespace` with `value`.
+    fn attr(namespace: &str, prefix: &str, local: &str, value: &str) -> Attr {
+        Attr {
+            name: QName {
+                namespace: Some(namespace.to_owned()),
+                prefix: Some(prefix.to_owned()),
+                local: local.to_owned(),
+            },
+            value: value.to_owned(),
+        }
+    }
+
+    #[test]
+    fn an_overlay_lets_the_declared_binding_of_a_prefix_win_and_borrows_an_unchanged_scope() {
+        let outer = pairs(&[("a", "1"), ("b", "1"), ("d", "1")]);
+        let declared = pairs(&[("b", "2"), ("c", "2"), ("e", "2")]);
+        let declared: Vec<&(String, String)> = declared.iter().collect();
+        assert!(changes_scope(&outer, &declared));
+        assert_eq!(
+            overlay(&outer, &declared),
+            pairs(&[("a", "1"), ("b", "2"), ("c", "2"), ("d", "1"), ("e", "2")]),
+            "LIB-COMPAT-023: the declared bindings win, merged by prefix"
+        );
+        let same = pairs(&[("b", "1")]);
+        let same: Vec<&(String, String)> = same.iter().collect();
+        assert!(!changes_scope(&outer, &same));
+        assert!(matches!(
+            scope_with(&outer, &same),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        assert!(matches!(
+            scope_with(&outer, &declared),
+            std::borrow::Cow::Owned(_)
+        ));
+    }
+
+    #[test]
+    fn the_prefixes_a_holder_uses_are_its_subclass_its_attribute_names_and_its_type_values() {
+        let held = Preserved {
+            subclass: Some(QName {
+                namespace: Some("urn:s".to_owned()),
+                prefix: Some("s".to_owned()),
+                local: "Proposition".to_owned(),
+            }),
+            attributes: vec![
+                attr("urn:a", "a", "x", "z:Foo"),
+                attr(XSI_NS, "xsi", "type", " t:Foo "),
+                attr(XMI_NS, "x2", "type", "u"),
+            ],
+            ..Preserved::default()
+        };
+        for (prefix, used) in [
+            ("s", true),
+            ("a", true),
+            ("xsi", true),
+            ("t", true),
+            ("x2", true),
+            ("z", false),
+            ("u", false),
+        ] {
+            assert_eq!(
+                held.uses_prefix(prefix),
+                used,
+                "LIB-COMPAT-023: whether the holder uses {prefix}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_copy_without_its_uuid_keeps_only_the_bindings_its_other_attributes_use() {
+        let held = Preserved {
+            namespaces: pairs(&[("x2", XMI_NS), ("x3", XMI_NS)]),
+            attributes: vec![
+                attr(XMI_NS, "x2", "uuid", "u1"),
+                attr(XMI_NS, "x3", "label", "l"),
+            ],
+            ..Preserved::default()
+        };
+        let copy = held.without_uuid();
+        assert_eq!(
+            copy.as_deref().map(|copy| copy.namespaces.clone()),
+            Some(pairs(&[("x3", XMI_NS)])),
+            "LIB-COMPAT-023: the uuid's binding goes with it"
+        );
+        let only_uuid = Preserved {
+            namespaces: pairs(&[("x2", XMI_NS)]),
+            attributes: vec![attr(XMI_NS, "x2", "uuid", "u1")],
+            ..Preserved::default()
+        };
+        assert!(only_uuid.without_uuid().is_none());
+    }
+
+    #[test]
+    fn a_holder_lacks_a_scope_when_a_child_fragment_does_and_completes_each() {
+        let mut held = Preserved {
+            children: vec![
+                Placed {
+                    index: 0,
+                    item: Item::Text("t".to_owned()),
+                },
+                Placed {
+                    index: 0,
+                    item: Item::Element(empty_element(&[(Some("v"), "urn:own")])),
+                },
+                Placed {
+                    index: 1,
+                    item: Item::Element(empty_element(&[])),
+                },
+            ],
+            ..Preserved::default()
+        };
+        let scope = pairs(&[("v", "urn:v")]);
+        assert!(
+            held.lacks_scope(&scope),
+            "LIB-COMPAT-023: the second fragment lacks v"
+        );
+        assert!(held.complete_scope(&scope));
+        assert!(!held.lacks_scope(&scope));
+        assert!(
+            !held.complete_scope(&scope),
+            "LIB-COMPAT-023: completed, nothing changes"
+        );
+        let fragments: Vec<&Fragment> = held
+            .children
+            .iter()
+            .filter_map(|placed| match &placed.item {
+                Item::Element(fragment) => Some(fragment),
+                Item::Text(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            fragments,
+            [
+                &empty_element(&[(Some("v"), "urn:own")]),
+                &empty_element(&[(Some("v"), "urn:v")])
+            ],
+            "LIB-COMPAT-023: its own binding is kept"
+        );
+        assert!(!empty_element(&[]).lacks_scope(&[]));
+        let text = Fragment {
+            events: vec![Event::Text("t".to_owned())],
+        };
+        assert!(!text.lacks_scope(&scope));
+    }
+
+    #[test]
+    fn the_declared_bindings_are_sorted_and_once_per_prefix() {
+        let held = |pairs: &[(&str, &str)]| Preserved {
+            namespaces: pairs
+                .iter()
+                .map(|(prefix, uri)| ((*prefix).to_owned(), (*uri).to_owned()))
+                .collect(),
+            ..Preserved::default()
+        };
+        let metadata = held(&[("b", "urn:b"), ("x", "urn:x")]);
+        let preserved = held(&[("a", "urn:a"), ("b", "urn:b")]);
+        let declared: Vec<&str> = declared_bindings(Some(&metadata), Some(&preserved))
+            .into_iter()
+            .map(|(prefix, _)| prefix.as_str())
+            .collect();
+        assert_eq!(declared, ["a", "b", "x"], "LIB-COMPAT-022");
+        assert_eq!(declared_bindings(None, None), NONE);
     }
 
     #[test]
