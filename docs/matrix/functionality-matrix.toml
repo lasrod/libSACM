@@ -9155,7 +9155,7 @@ status = "implemented"
 depends_on = ["LIB-COMPAT-003", "LIB-COMPAT-019", "LIB-COMPAT-017", "SACM23-XMI-019", "SACM23-XMI-030", "LIB-SEC-003"]
 acceptance = [
   "The fuzz crash inputs and the row's minimal input pass the shared XMI oracle, and a tolerant write of the read of crash-1aa1ae6a and of the minimal input gives exactly the designed text; they are regression inputs under crates/sacm/tests/data/fuzz/xmi/ (no `.xmi` extension).",
-  "A chain of roots joined by same-file proxies, each declaring many kept bindings, reads under the default limits in time linear in the input: a scope is built only where a fragment is completed.",
+  "A chain of roots joined by same-file proxies, each declaring many kept bindings, reads under the default limits in time linear in the input, and so do packages nested deeply below it: a scope is built only where a fragment is completed, and every scope built is counted against the size limit.",
   "A renamed prefix reaches every fragment below its holder: a kept child, a renamed `xmi` or `sacm` prefix on `xmi:XMI`, a default namespace with `xsi:type`, an `xmi:Extension` metadata child of an element and of its name, and a LIB-COMPAT-017 subclass prefix; each reads back `==` and writes the same bytes, and the fragment's start tag declares the binding.",
   "A root moved by a same-file proxy into a holder with kept bindings reads back `==`, writing exactly the designed text; a fragment's own binding of a prefix is kept, not replaced.",
   "Every `.xmi` fixture of both crates with a default namespace and `xsi:type` added to its document element passes the XMI oracle (at least 60 variants read tolerantly).",
@@ -9173,6 +9173,7 @@ tests = [
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_fragment_takes_the_innermost_renamed_binding",
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_the_metadata_children_of_a_text_and_its_values_read_back_equal",
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_chain_of_roots_with_many_bindings_reads_in_linear_time",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_nested_packages_below_a_chain_of_roots_read_in_linear_time",
 ]
 code = [
   "crates/sacm/src/model/preserved.rs",
@@ -9181,7 +9182,7 @@ code = [
   "crates/sacm/src/xmi/preserve.rs",
   "docs/adr/0033-preserved-content.md",
 ]
-notes = "Designed 2026-11-28 (design brief in slice 0093). The fix is on the read side: the writer cannot undeclare a prefix. Edits that move a fragment (MoveElement, CopyElements) into such a holder are out of scope here."
+notes = "Designed 2026-11-28 (design brief in slice 0093). The fix is on the read side: the writer cannot undeclare a prefix. Edits that move a fragment (MoveElement, CopyElements) into such a holder are out of scope here. A tolerant write that the read limits refuse when read back (a chain of proxy-moved roots with many bindings) is LIB-COMPAT-024, not this row."
 
 [[row]]
 id = "LIB-COMPAT-023"

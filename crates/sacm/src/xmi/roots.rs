@@ -999,7 +999,7 @@ pub(super) fn read(
     let at = element.range().start;
     complete_fragments(&mut metadata, &outer, &found.budget, at)?;
     complete_fragments(&mut outside, &outer, &found.budget, at)?;
-    hold(text, &mut document, roots.read, &outer, &found.budget)?;
+    hold(text, &mut document, roots.read, (&outer, at), &found.budget)?;
     document
         .set_document_metadata(metadata)
         .and_then(|()| document.set_document_preserved(outside))
@@ -4623,22 +4623,23 @@ fn resolve_paths<'a>(
 ///
 /// Each fragment is completed with the bindings the start tags written
 /// around it declare for kept content (LIB-COMPAT-022): the roots stand in
-/// `outer`, those of the document element, and the content of each element
-/// in its parent's scope with its own laid over it ([`hold_element`]). The
-/// scopes are a chain of [`Frame`]s, one per element whose start tag
-/// declares bindings, resolved only where a fragment is completed. The
-/// bindings added are counted into `budget`.
+/// `outer`, those of the document element, whose start tag is at byte
+/// `outer_at`, and the content of each element in its parent's scope with
+/// its own laid over it ([`hold_element`]). The scopes are a chain of
+/// [`Frame`]s, one per element whose start tag declares bindings, resolved
+/// only where a fragment is completed. Each scope resolved and the bindings
+/// added are counted into `budget`.
 ///
 /// # Errors
 ///
-/// `LimitExceeded` at the start tag of the element whose fragments' added
-/// bindings pass the size limit, and the refusal of an element the document
-/// cannot hold.
+/// `LimitExceeded` at the start tag of the element whose resolved scope or
+/// fragments' added bindings pass the size limit, and the refusal of an
+/// element the document cannot hold.
 fn hold(
     text: &str,
     document: &mut Document,
     read: Vec<Pending>,
-    outer: &[(String, String)],
+    (outer, outer_at): (&[(String, String)], usize),
     budget: &Budget<'_>,
 ) -> Result<(), ReadError> {
     let index_of = |order: usize| {
@@ -4659,7 +4660,7 @@ fn hold(
         held.sort_by_key(place);
     }
     let mut read: Vec<Option<Pending>> = read.into_iter().map(Some).collect();
-    let outer = Frame::new(outer.to_vec(), None);
+    let outer = Frame::new(outer.to_vec(), None, outer_at);
     // Each element still to hold, with the scope its parent's content is
     // written in.
     let mut pending: Vec<(usize, Rc<Frame>)> = roots
@@ -4693,21 +4694,33 @@ fn hold(
 /// a fragment in it is completed, once, and then shared
 /// ([`resolve`](Self::resolve)), so an element without fragments copies no
 /// scope, however many bindings stand around it.
+///
+/// **Invariant: resolution work is at most the bytes the read's budget counts, plus
+/// O(input).** A frame is resolved at most once ([`OnceCell`]); the walk to the nearest
+/// resolved frame passes only frames it then resolves; and every scope a resolution
+/// builds is counted into the budget, `prefix + URI + 10` per binding
+/// ([`preserve::binding_bytes`]), at the start tag of the frame's element. A scope
+/// shared unchanged from the outer frame costs nothing and counts nothing.
 struct Frame {
     /// The bindings the start tag declares, sorted by prefix, one per prefix.
     declared: Vec<(String, String)>,
     /// The frame of the scope it is written in; `None` for the document's.
     outer: Option<Rc<Frame>>,
+    /// The byte offset of the start tag of its element, or of the document
+    /// element for the document's frame: where its resolution is counted.
+    at: usize,
     /// The scope, once resolved.
     resolved: OnceCell<Bindings>,
 }
 
 impl Frame {
-    /// The frame declaring `declared` over `outer`.
-    fn new(declared: Vec<(String, String)>, outer: Option<Rc<Self>>) -> Rc<Self> {
+    /// The frame of the element whose start tag is at byte `at`, declaring
+    /// `declared` over `outer`.
+    fn new(declared: Vec<(String, String)>, outer: Option<Rc<Self>>, at: usize) -> Rc<Self> {
         Rc::new(Self {
             declared,
             outer,
+            at,
             resolved: OnceCell::new(),
         })
     }
@@ -4715,8 +4728,14 @@ impl Frame {
     /// The bindings in scope at `frame`: those it declares laid over its
     /// outer frame's, innermost wins ([`laid_over`]). Each frame on the way
     /// that is not resolved yet is resolved once, from the outermost down,
-    /// without recursion.
-    fn resolve(frame: &Rc<Self>) -> Bindings {
+    /// without recursion, and each scope built is counted into `budget` at
+    /// its frame's start tag.
+    ///
+    /// # Errors
+    ///
+    /// `LimitExceeded` at the start tag of the frame whose scope passes the
+    /// size limit.
+    fn resolve(frame: &Rc<Self>, budget: &Budget<'_>) -> Result<Bindings, ReadError> {
         let mut unresolved: Vec<Rc<Self>> = Vec::new();
         let mut scope: Bindings = Rc::from(Vec::new());
         let mut current = Some(Rc::clone(frame));
@@ -4730,11 +4749,18 @@ impl Frame {
         }
         for next in unresolved.iter().rev() {
             let declared: Vec<&(String, String)> = next.declared.iter().collect();
-            scope = laid_over(&scope, &declared);
+            let built = laid_over(&scope, &declared);
+            if !Rc::ptr_eq(&built, &scope) {
+                let bytes = built.iter().fold(0_u64, |bytes, (prefix, uri)| {
+                    bytes.saturating_add(preserve::binding_bytes(Some(prefix), uri))
+                });
+                budget.keep_namespace_text(bytes, next.at)?;
+            }
+            scope = built;
             // Only this walk resolves it, and it was not resolved.
             let _ = next.resolved.set(Rc::clone(&scope));
         }
-        scope
+        Ok(scope)
     }
 }
 
@@ -4839,7 +4865,7 @@ fn complete_element(
     let frame = if declared.is_empty() {
         Rc::clone(parent)
     } else {
-        Frame::new(declared, Some(Rc::clone(parent)))
+        Frame::new(declared, Some(Rc::clone(parent)), element.at)
     };
     let texts = [&element.content, &element.key, &element.location];
     let holds_fragment = [
@@ -4852,7 +4878,7 @@ fn complete_element(
     .chain(texts.into_iter().flatten().flat_map(Text::metadata))
     .any(|held| held.element_count() > 0);
     if holds_fragment {
-        let scope = Frame::resolve(&frame);
+        let scope = Frame::resolve(&frame, budget)?;
         complete_fragments(metadata, &scope, budget, at)?;
         complete_fragments(kept, &scope, budget, at)?;
         if let Some(name) = element.name_metadata.as_mut() {
@@ -8681,25 +8707,55 @@ mod tests {
     fn a_frame_resolves_its_chain_once_innermost_wins_and_shares_the_result() {
         use std::rc::Rc;
 
-        let outer = super::Frame::new(bindings(&[("a", "1"), ("b", "1")]), None);
-        let middle = super::Frame::new(bindings(&[("b", "2")]), Some(Rc::clone(&outer)));
-        let inner = super::Frame::new(bindings(&[("c", "3")]), Some(Rc::clone(&middle)));
-        let scope = super::Frame::resolve(&inner);
+        let text = "<r/>";
+        let budget = crate::xmi::limits::Budget::new(text, &crate::xmi::Limits::default());
+        let resolve = |frame: &Rc<super::Frame>| match super::Frame::resolve(frame, &budget) {
+            Ok(scope) => scope,
+            Err(error) => panic!("LIB-COMPAT-022: the resolution passes the size limit: {error}"),
+        };
+        let outer = super::Frame::new(bindings(&[("a", "1"), ("b", "1")]), None, 0);
+        let middle = super::Frame::new(bindings(&[("b", "2")]), Some(Rc::clone(&outer)), 0);
+        let inner = super::Frame::new(bindings(&[("c", "3")]), Some(Rc::clone(&middle)), 0);
+        let scope = resolve(&inner);
         assert_eq!(
             &*scope,
             bindings(&[("a", "1"), ("b", "2"), ("c", "3")]).as_slice(),
             "LIB-COMPAT-022: every outer frame's bindings, the innermost of each prefix"
         );
+        // Each scope built counts `prefix + URI + 10` per binding: [a, b],
+        // [a, b], then [a, b, c].
+        assert_eq!(
+            budget.kept(),
+            24 + 24 + 36,
+            "LIB-COMPAT-022: each frame resolved is counted"
+        );
         assert!(
-            Rc::ptr_eq(&scope, &super::Frame::resolve(&inner)),
+            Rc::ptr_eq(&scope, &resolve(&inner)),
             "LIB-COMPAT-022: a frame is resolved once, then shared"
         );
+        assert_eq!(
+            budget.kept(),
+            84,
+            "LIB-COMPAT-022: a shared scope counts nothing"
+        );
         let resolved_middle = middle.resolved.get().map(Rc::clone);
-        let sibling = super::Frame::new(bindings(&[("d", "4")]), Some(Rc::clone(&middle)));
-        let _ = super::Frame::resolve(&sibling);
+        let sibling = super::Frame::new(bindings(&[("d", "4")]), Some(Rc::clone(&middle)), 0);
+        let _ = resolve(&sibling);
         assert!(
-            resolved_middle.is_some_and(|held| Rc::ptr_eq(&held, &super::Frame::resolve(&middle))),
+            resolved_middle.is_some_and(|held| Rc::ptr_eq(&held, &resolve(&middle))),
             "LIB-COMPAT-022: the frames on the way were resolved and are shared"
+        );
+        assert_eq!(
+            budget.kept(),
+            84 + 36,
+            "LIB-COMPAT-022: only the sibling is counted"
+        );
+        let unchanged = super::Frame::new(bindings(&[("d", "4")]), Some(Rc::clone(&sibling)), 0);
+        let _ = resolve(&unchanged);
+        assert_eq!(
+            budget.kept(),
+            120,
+            "LIB-COMPAT-022: a scope shared unchanged counts nothing"
         );
     }
 
@@ -8707,9 +8763,9 @@ mod tests {
     fn a_long_chain_of_frames_drops_without_recursion() {
         use std::rc::Rc;
 
-        let mut frame = super::Frame::new(bindings(&[("a", "1")]), None);
+        let mut frame = super::Frame::new(bindings(&[("a", "1")]), None, 0);
         for _ in 0..200_000 {
-            frame = super::Frame::new(Vec::new(), Some(Rc::clone(&frame)));
+            frame = super::Frame::new(Vec::new(), Some(Rc::clone(&frame)), 0);
         }
         drop(frame);
     }

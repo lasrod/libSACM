@@ -742,6 +742,79 @@ fn lib_compat_022_a_chain_of_roots_with_many_bindings_reads_in_linear_time() {
     }
 }
 
+// --- 4f. Nested packages below a chain of roots ----------------------------------------
+
+/// How long test 4f's read may take: more than ten times the 1.5 s it takes in the
+/// debug test build, idle, and well under the 31 s the read took that resolved every
+/// frame on the way without counting it.
+const NESTED_DEADLINE: Duration = Duration::from_secs(20);
+
+/// The chain of `roots` assurance case packages of [`chain_of_roots`], the last moving
+/// `last`, an ArgumentPackage holding `chains` chains of `depth` nested argument packages,
+/// each binding its own prefix `zD`, with a preserved `<foo/>` in the innermost.
+fn nested_packages_below_a_chain(roots: usize, chains: usize, depth: usize) -> String {
+    let mut text = format!("<xmi:XMI xmlns:xmi=\"{XMI_NS}\" xmlns:sacm=\"{SACM_NS}\">");
+    for k in 0..roots {
+        let _ = write!(text, "<sacm:AssuranceCasePackage xmi:id=\"r{k}\"");
+        for i in 0..250 {
+            let _ = write!(text, " xmlns:p{k}_{i}=\"urn:p{k}_{i}\" p{k}_{i}:a=\"1\"");
+        }
+        text.push('>');
+        if k + 1 < roots {
+            let _ = write!(text, "<assuranceCasePackage xmi:idref=\"r{}\"/>", k + 1);
+        } else {
+            text.push_str("<argumentPackage xmi:idref=\"last\"/>");
+        }
+        text.push_str("</sacm:AssuranceCasePackage>");
+    }
+    text.push_str("<sacm:ArgumentPackage xmi:id=\"last\">");
+    for l in 0..chains {
+        for d in 0..depth {
+            let _ = write!(
+                text,
+                "<argumentElement xmi:type=\"sacm:ArgumentPackage\" xmi:id=\"a{l}_{d}\" \
+                 xmlns:z{d}=\"urn:z{d}\" z{d}:a=\"1\">"
+            );
+        }
+        text.push_str("<foo/>");
+        for _ in 0..depth {
+            text.push_str("</argumentElement>");
+        }
+    }
+    text.push_str("</sacm:ArgumentPackage></xmi:XMI>");
+    text
+}
+
+#[test]
+fn lib_compat_022_nested_packages_below_a_chain_of_roots_read_in_linear_time() {
+    let what = "60 roots, each binding 250 prefixes and moving the next, the last holding 92 \
+                chains of 140 nested packages, each binding a prefix, with foo innermost";
+    let input = nested_packages_below_a_chain(60, 92, 140);
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let started = Instant::now();
+        let read = xmi::read(input.as_bytes(), &tolerant());
+        // The receiver is gone only after the deadline has already failed the test.
+        let _ = sender.send((read.map(|_| ()), started.elapsed()));
+    });
+    let (read, elapsed) = match receiver.recv_timeout(NESTED_DEADLINE) {
+        Ok(done) => done,
+        Err(RecvTimeoutError::Timeout) => {
+            panic!("{ROW}: {what}: the tolerant read did not return within {NESTED_DEADLINE:?}")
+        }
+        Err(RecvTimeoutError::Disconnected) => panic!("{ROW}: {what}: the tolerant read panicked"),
+    };
+    // Each scope resolved counts against the size limit, which this input passes.
+    match read {
+        Ok(()) => panic!("{ROW}: {what}: the tolerant read accepts it after {elapsed:?}"),
+        Err(error) => assert_eq!(
+            (error.code().as_str(), error.template()),
+            ("SACM-SEC-003", "SACM-SEC-003/kept-namespaces"),
+            "{ROW}: {what}: the refusal after {elapsed:?}: {error}"
+        ),
+    }
+}
+
 // --- 5. Every fixture with a default namespace and an xsi:type -------------------------
 
 #[test]

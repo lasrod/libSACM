@@ -82,3 +82,15 @@ size limit. ADR 0033 amendment 3.
   refused on reading back (more than 256 bindings in scope once the proxy-moved roots are
   nested): an older defect, filed as LIB-COMPAT-024 for the next slice. Lead: the
   `move_changes` exclusions re-pinned at 1981:41 and 1988:71.
+- 2026-11-29 re-verification: LIB-SEC-004 PASS on its acceptance (fuzz smoke of 49f81be, run
+  46159890213 job 141024678472). LIB-COMPAT-022 still FAIL: resolving a fragment's scope builds
+  every intermediate frame on its path, uncounted, so nested packages each declaring a binding
+  below a chain of roots read 37 times slower than on main (2.07 MB: 28.6 s against 0.78 s).
+  LIB-COMPAT-023 waits on it. Stopped for the maintainer (ADR 0006).
+- 2026-11-29 maintainer: a second fix round for the remaining read cost (LIB-COMPAT-022). For
+  LIB-COMPAT-024 (next slice): a read refuses a file whose written form breaks the depth,
+  binding or attribute limits, in both modes; size and node limits stay each file's own.
+- 2026-11-29 second fix round (builder): every scope a resolution builds is counted against the
+  size limit at its element's start tag, so resolution work is bounded by what the budget
+  counts. The nested-package input refuses (SACM-SEC-003, kept namespaces) in about 1.5 s in a
+  debug build, against 31 s at 49f81be; a timed test with a 20 s deadline.
