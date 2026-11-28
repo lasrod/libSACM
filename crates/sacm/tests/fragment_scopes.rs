@@ -815,6 +815,177 @@ fn lib_compat_022_nested_packages_below_a_chain_of_roots_read_in_linear_time() {
     }
 }
 
+// --- 4g. Text values below a chain of roots ---------------------------------------------
+
+/// How long test 4g's read may take: more than ten times the 1.0 to 1.1 s it takes in
+/// the debug test build, idle, and well under the 75 s the read took that built a
+/// scope for every value whose metadata declares a binding.
+const VALUES_DEADLINE: Duration = Duration::from_secs(20);
+
+/// The chain of `roots` assurance case packages of [`chain_of_roots`], the last moving
+/// `last`, which holds a Claim with a Description whose `content` holds an
+/// `xmi:Extension` and `values` values, each with an `xmi:uuid` written with a prefix of
+/// its own: XMI metadata that declares a binding and holds no fragment.
+fn text_values_below_a_chain(roots: usize, values: usize) -> String {
+    let mut text = format!("<xmi:XMI xmlns:xmi=\"{XMI_NS}\" xmlns:sacm=\"{SACM_NS}\">");
+    for k in 0..roots {
+        let _ = write!(text, "<sacm:AssuranceCasePackage xmi:id=\"r{k}\"");
+        for i in 0..250 {
+            let _ = write!(text, " xmlns:p{k}_{i}=\"urn:p{k}_{i}\" p{k}_{i}:a=\"1\"");
+        }
+        text.push('>');
+        if k + 1 < roots {
+            let _ = write!(text, "<assuranceCasePackage xmi:idref=\"r{}\"/>", k + 1);
+        } else {
+            text.push_str("<argumentPackage xmi:idref=\"last\"/>");
+        }
+        text.push_str("</sacm:AssuranceCasePackage>");
+    }
+    text.push_str(
+        "<sacm:ArgumentPackage xmi:id=\"last\"><argumentElement xmi:type=\"sacm:Claim\" \
+         xmi:id=\"c\"><description xmi:id=\"d\"><content><xmi:Extension extender=\"role\"/>",
+    );
+    for v in 0..values {
+        let _ = write!(
+            text,
+            "<value lang=\"en\" content=\"v{v}\" xmlns:x{v}=\"{XMI_NS}\" x{v}:uuid=\"u{v}\"/>"
+        );
+    }
+    text.push_str("</content></description></argumentElement></sacm:ArgumentPackage></xmi:XMI>");
+    text
+}
+
+#[test]
+fn lib_compat_022_text_values_below_a_chain_of_roots_read_in_linear_time() {
+    let what = "60 roots, each binding 250 prefixes and moving the next, the last holding a \
+                Description with an xmi:Extension and 20000 values, each binding a prefix";
+    let input = text_values_below_a_chain(60, 20_000);
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let started = Instant::now();
+        let read = xmi::read(input.as_bytes(), &tolerant());
+        // The receiver is gone only after the deadline has already failed the test.
+        let _ = sender.send((read.map(|_| ()), started.elapsed()));
+    });
+    let (read, elapsed) = match receiver.recv_timeout(VALUES_DEADLINE) {
+        Ok(done) => done,
+        Err(RecvTimeoutError::Timeout) => {
+            panic!("{ROW}: {what}: the tolerant read did not return within {VALUES_DEADLINE:?}")
+        }
+        Err(RecvTimeoutError::Disconnected) => panic!("{ROW}: {what}: the tolerant read panicked"),
+    };
+    if let Err(error) = read {
+        panic!("{ROW}: {what}: the tolerant read refuses it after {elapsed:?}: {error}");
+    }
+}
+
+// --- 4h. A resolved scope is not counted twice ------------------------------------------
+
+#[test]
+fn lib_compat_022_a_resolved_scope_is_not_counted_twice() {
+    // The package binds 250 prefixes to long URIs; each of its 1200 Claims binds
+    // a prefix of its own and holds foo, which records all 251 bindings where it
+    // is read, and is counted for them. The Claim's scope, which foo's
+    // completion uses, is not counted again.
+    let what = "a package binding 250 long URIs, holding 1200 Claims, each binding q and \
+                holding foo";
+    let mut input = format!(
+        "<sacm:ArgumentPackage xmlns:sacm=\"{SACM_NS}\" xmlns:xmi=\"{XMI_NS}\" xmi:id=\"p\""
+    );
+    for i in 0..250 {
+        let _ = write!(
+            input,
+            " xmlns:p{i}=\"http://example.com/a-fairly-long-but-ordinary-extension-namespace/{i}\" \
+             p{i}:a=\"1\""
+        );
+    }
+    input.push('>');
+    for n in 0..1200 {
+        let _ = write!(
+            input,
+            "<argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c{n}\" xmlns:q=\"urn:q{n}\" \
+             q:a=\"1\"><foo/></argumentElement>"
+        );
+    }
+    input.push_str("</sacm:ArgumentPackage>");
+    read_ok(what, input.as_bytes(), &tolerant());
+}
+
+// --- 4i. A resolution refused at its element's start tag --------------------------------
+
+/// The smallest size limit under which `input` reads tolerantly, found by bisection
+/// from its own size up to the default limit, under which it must read.
+fn smallest_limit(what: &str, input: &str) -> u64 {
+    let reads = |max: u64| {
+        xmi::read(
+            input.as_bytes(),
+            &tolerant().with_limits(Limits::default().with_max_input_bytes(max)),
+        )
+        .is_ok()
+    };
+    let mut low = u64::try_from(input.len()).unwrap_or(u64::MAX);
+    let mut high = Limits::default().max_input_bytes();
+    assert!(
+        reads(high),
+        "{ROW}: setup: {what}: no read at the default limits"
+    );
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if reads(middle) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    low
+}
+
+#[test]
+fn lib_compat_022_a_resolution_charge_is_refused_at_the_start_tag_of_its_element() {
+    // The scope a fragment's completion resolves on the way is the last thing a
+    // read of each input counts: one byte below the smallest limit it reads under,
+    // the read is refused there, at the start tag of the element whose scope it is.
+    // An XML declaration on line 1 puts that start tag on line 2.
+    let declaration = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+    let mut bindings = String::new();
+    for i in 0..100 {
+        let _ = write!(bindings, " xmlns:p{i}=\"urn:p{i}\" p{i}:a=\"1\"");
+    }
+    let claim = "<argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c\" xmlns:q=\"urn:q\" \
+                 q:a=\"1\"><foo/></argumentElement>";
+    let cases = [
+        (
+            "the scope of a root binding 100 prefixes, on the way to a Claim holding foo",
+            format!(
+                "{declaration}<sacm:ArgumentPackage xmlns:sacm=\"{SACM_NS}\" xmlns:xmi=\"{XMI_NS}\" \
+                 xmi:id=\"p\"{bindings}>\n{claim}</sacm:ArgumentPackage>"
+            ),
+        ),
+        (
+            "the scope of xmi:XMI binding 100 prefixes, on the way to a root holding foo",
+            format!(
+                "{declaration}<xmi:XMI xmlns:xmi=\"{XMI_NS}\" xmlns:sacm=\"{SACM_NS}\"{bindings}>\n\
+                 <sacm:ArgumentPackage xmi:id=\"p\" xmlns:q=\"urn:q\" q:a=\"1\"><foo/>\
+                 </sacm:ArgumentPackage></xmi:XMI>"
+            ),
+        ),
+    ];
+    for (what, input) in &cases {
+        let smallest = smallest_limit(what, input);
+        let limited = tolerant().with_limits(Limits::default().with_max_input_bytes(smallest - 1));
+        let error = refusal(what, input.as_bytes(), &limited);
+        assert_eq!(
+            (error.code().as_str(), error.template(), error.location()),
+            (
+                "SACM-SEC-003",
+                "SACM-SEC-003/kept-namespaces",
+                SourceLocation::new(2, 1)
+            ),
+            "{ROW}: {what}: the refusal one byte below the smallest limit {smallest}: {error}"
+        );
+    }
+}
+
 // --- 5. Every fixture with a default namespace and an xsi:type -------------------------
 
 #[test]

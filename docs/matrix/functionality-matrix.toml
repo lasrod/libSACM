@@ -9155,7 +9155,7 @@ status = "implemented"
 depends_on = ["LIB-COMPAT-003", "LIB-COMPAT-019", "LIB-COMPAT-017", "SACM23-XMI-019", "SACM23-XMI-030", "LIB-SEC-003"]
 acceptance = [
   "The fuzz crash inputs and the row's minimal input pass the shared XMI oracle, and a tolerant write of the read of crash-1aa1ae6a and of the minimal input gives exactly the designed text; they are regression inputs under crates/sacm/tests/data/fuzz/xmi/ (no `.xmi` extension).",
-  "A chain of roots joined by same-file proxies, each declaring many kept bindings, reads under the default limits in time linear in the input, and so do packages nested deeply below it: a scope is built only where a fragment is completed, and every scope built is counted against the size limit.",
+  "A chain of roots joined by same-file proxies, each declaring many kept bindings, reads under the default limits in time linear in the input; below it, deeply nested packages each declaring a binding are refused (SACM-SEC-003/kept-namespaces), and a text whose values each declare a binding reads, both in time linear in the input. A scope is built only where a fragment is completed, and the scopes built on the way to it are counted against the size limit.",
   "A renamed prefix reaches every fragment below its holder: a kept child, a renamed `xmi` or `sacm` prefix on `xmi:XMI`, a default namespace with `xsi:type`, an `xmi:Extension` metadata child of an element and of its name, and a LIB-COMPAT-017 subclass prefix; each reads back `==` and writes the same bytes, and the fragment's start tag declares the binding.",
   "A root moved by a same-file proxy into a holder with kept bindings reads back `==`, writing exactly the designed text; a fragment's own binding of a prefix is kept, not replaced.",
   "Every `.xmi` fixture of both crates with a default namespace and `xsi:type` added to its document element passes the XMI oracle (at least 60 variants read tolerantly).",
@@ -9174,6 +9174,9 @@ tests = [
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_the_metadata_children_of_a_text_and_its_values_read_back_equal",
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_chain_of_roots_with_many_bindings_reads_in_linear_time",
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_nested_packages_below_a_chain_of_roots_read_in_linear_time",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_text_values_below_a_chain_of_roots_read_in_linear_time",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_resolved_scope_is_not_counted_twice",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_resolution_charge_is_refused_at_the_start_tag_of_its_element",
 ]
 code = [
   "crates/sacm/src/model/preserved.rs",

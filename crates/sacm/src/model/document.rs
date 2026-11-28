@@ -4794,17 +4794,25 @@ impl Text {
     /// Whether a fragment of its XMI metadata lacks a binding in scope where
     /// it is written, the role element being written where `scope` is
     /// ([`Preserved::lacks_scope`], LIB-COMPAT-023).
+    ///
+    /// A scope is built only where a fragment needs it: a value's when its
+    /// metadata holds a child element, the role element's when its metadata
+    /// or a value's does.
     pub(crate) fn lacks_scope(&self, scope: &[(String, String)]) -> bool {
+        if !self.holds_fragment() {
+            return false;
+        }
         let role = self.metadata.as_deref();
         let role_scope = match role {
             Some(role) => scope_with(scope, &declared_bindings(Some(role), None)),
             None => Cow::Borrowed(scope),
         };
-        role.is_some_and(|role| role.lacks_scope(&role_scope))
+        role.is_some_and(|role| role.element_count() > 0 && role.lacks_scope(&role_scope))
             || self
                 .value_metadata
                 .iter()
                 .filter_map(Option::as_deref)
+                .filter(|value| value.element_count() > 0)
                 .any(|value| {
                     value.lacks_scope(&scope_with(
                         &role_scope,
@@ -4813,12 +4821,23 @@ impl Text {
                 })
     }
 
+    /// Whether its XMI metadata holds a fragment: a child element of the
+    /// role element's or of a value's.
+    fn holds_fragment(&self) -> bool {
+        self.metadata().any(|metadata| metadata.element_count() > 0)
+    }
+
     /// Calls `complete` with the XMI metadata of the role element, written
     /// where `scope` is, and of each value's element, each with the scope
     /// its children are written in: the role element's, then each value's,
     /// with the bindings its own start tag declares laid over it
     /// (LIB-COMPAT-022, LIB-COMPAT-023). Returns whether a call returned
     /// `true`.
+    ///
+    /// Only metadata that holds a fragment, a child element, is passed to
+    /// `complete`, and a scope is built only where one is: a value's when its
+    /// metadata holds one, the role element's when its metadata or a value's
+    /// does. So metadata without fragments costs no scope.
     ///
     /// # Errors
     ///
@@ -4829,11 +4848,16 @@ impl Text {
         scope: &[(String, String)],
         mut complete: impl FnMut(&mut Preserved, &[(String, String)]) -> Result<bool, E>,
     ) -> Result<bool, E> {
+        if !self.holds_fragment() {
+            return Ok(false);
+        }
         let mut changed = false;
         let role_scope = match self.metadata.as_deref_mut() {
             Some(role) => {
                 let role_scope = scope_with(scope, &declared_bindings(Some(role), None));
-                changed |= complete(role, &role_scope)?;
+                if role.element_count() > 0 {
+                    changed |= complete(role, &role_scope)?;
+                }
                 role_scope
             }
             None => Cow::Borrowed(scope),
@@ -4842,6 +4866,7 @@ impl Text {
             .value_metadata
             .iter_mut()
             .filter_map(Option::as_deref_mut)
+            .filter(|value| value.element_count() > 0)
         {
             let value_scope = scope_with(&role_scope, &declared_bindings(Some(value), None));
             changed |= complete(value, &value_scope)?;
@@ -4912,7 +4937,8 @@ impl Node {
             .flatten()
             .any(|kept| kept.lacks_scope(scope))
             || self.name_metadata.as_deref().is_some_and(|name| {
-                name.lacks_scope(&scope_with(scope, &declared_bindings(Some(name), None)))
+                name.element_count() > 0
+                    && name.lacks_scope(&scope_with(scope, &declared_bindings(Some(name), None)))
             })
             || [&self.content, &self.key, &self.location]
                 .into_iter()
@@ -4930,7 +4956,11 @@ impl Node {
         {
             changed |= kept.complete_scope(scope);
         }
-        if let Some(name) = self.name_metadata.as_deref_mut() {
+        if let Some(name) = self
+            .name_metadata
+            .as_deref_mut()
+            .filter(|name| name.element_count() > 0)
+        {
             let name_scope = scope_with(scope, &declared_bindings(Some(name), None));
             changed |= name.complete_scope(&name_scope);
         }

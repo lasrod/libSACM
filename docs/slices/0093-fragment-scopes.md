@@ -94,3 +94,15 @@ size limit. ADR 0033 amendment 3.
   size limit at its element's start tag, so resolution work is bounded by what the budget
   counts. The nested-package input refuses (SACM-SEC-003, kept namespaces) in about 1.5 s in a
   debug build, against 31 s at 49f81be; a timed test with a 20 s deadline.
+- 2026-11-29 re-verification of the second fix round (1934dac): LIB-SEC-004 PASS (fuzz smoke
+  run 46179974826, job 141087128673). LIB-COMPAT-022 FAIL, three blocking: (1) a text's value
+  scopes are built but not counted (5.09 MB, 67.8 s against 0.5 s on main); (2) the scope of
+  the frame asked for is counted twice, so a 148 KB file main opens is refused; (3) the
+  refusal location of a resolution charge is untested (four hand mutants survive). Chains of
+  roots with a fragment below them are refused from this slice on (LIB-COMPAT-024 refuses them
+  too). Stopped for the maintainer.
+- 2026-11-29 third fix round (builder), approved by the maintainer: a text's, role's, value's
+  or name's scope is built only when its metadata holds a fragment; the frame asked for is no
+  longer counted (only the frames on the way); the refusal location is tested. Three timed or
+  located tests added. Lead: two triage rows for equivalent `|=` mutants (they only feed a
+  `debug_assert`), and the acceptance wording.
