@@ -182,7 +182,9 @@
 //! - **Design.** ADR 0015, ADR 0016, ADR 0021, ADR 0025, ADR 0026, ADR 0027, ADR 0028,
 //!   ADR 0034.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use roxmltree::{Attribute, Node};
 
@@ -197,10 +199,10 @@ use super::{Limit, Mode, ReadError, ReadOptions};
 use crate::diagnostic::template::{self, Template};
 use crate::diagnostic::{Argument, Details, Diagnostic, Severity, Specification};
 use crate::model::{
-    AbstractClass, AssertionDeclaration, Attr, DeclaredType, Document, ElementId, ElementKind,
-    Flag, Href, IdGenerator, Item, LangString, Placed, Preserved, Proxy as HeldProxy, QName,
-    ReferenceEnd, Region, Role, Scope, StringAttribute, Text, TextRole, flag_named, is_ncname,
-    reference_end_named, role_named,
+    AbstractClass, AssertionDeclaration, Attr, Bindings, DeclaredType, Document, ElementId,
+    ElementKind, Flag, Href, IdGenerator, Item, LangString, Placed, Preserved, Proxy as HeldProxy,
+    QName, ReferenceEnd, Region, Role, Scope, StringAttribute, Text, TextRole, changes_scope,
+    declared_bindings, flag_named, is_ncname, reference_end_named, role_named, scope_with,
 };
 
 /// The machine-readable model's spelling of the class
@@ -982,11 +984,22 @@ pub(super) fn read(
     if mode == Mode::Tolerant {
         resolve_paths(&mut found, element, is_wrapper, &mut roots)?;
     }
-    hold(text, &mut document, roots.read)?;
     let mut outside = outside.into_preserved();
     let mut metadata = metadata.into_preserved();
     outside.shift(&stays);
     metadata.shift(&stays);
+    // The bindings the document element declares for kept content: those
+    // of `xmi:XMI`, which a document holding any of these is wrapped in.
+    // The fragments outside every element are written in its scope, and so
+    // are the roots (LIB-COMPAT-022).
+    let outer: Vec<(String, String)> = declared_bindings(Some(&metadata), Some(&outside))
+        .into_iter()
+        .cloned()
+        .collect();
+    let at = element.range().start;
+    complete_fragments(&mut metadata, &outer, &found.budget, at)?;
+    complete_fragments(&mut outside, &outer, &found.budget, at)?;
+    hold(text, &mut document, roots.read, (&outer, at), &found.budget)?;
     document
         .set_document_metadata(metadata)
         .and_then(|()| document.set_document_preserved(outside))
@@ -4607,7 +4620,28 @@ fn resolve_paths<'a>(
 /// element in their order, a root a proxy moved at the proxy's place
 /// (SACM23-XMI-030). Everything is checked, so the inserts succeed; a
 /// failure would still be a refusal, never a panic.
-fn hold(text: &str, document: &mut Document, read: Vec<Pending>) -> Result<(), ReadError> {
+///
+/// Each fragment is completed with the bindings the start tags written
+/// around it declare for kept content (LIB-COMPAT-022): the roots stand in
+/// `outer`, those of the document element, whose start tag is at byte
+/// `outer_at`, and the content of each element in its parent's scope with
+/// its own laid over it ([`hold_element`]). The scopes are a chain of
+/// [`Frame`]s, one per element whose start tag declares bindings, resolved
+/// only where a fragment is completed. Each scope resolved and the bindings
+/// added are counted into `budget`.
+///
+/// # Errors
+///
+/// `LimitExceeded` at the start tag of the element whose resolved scope or
+/// fragments' added bindings pass the size limit, and the refusal of an
+/// element the document cannot hold.
+fn hold(
+    text: &str,
+    document: &mut Document,
+    read: Vec<Pending>,
+    (outer, outer_at): (&[(String, String)], usize),
+    budget: &Budget<'_>,
+) -> Result<(), ReadError> {
     let index_of = |order: usize| {
         read.binary_search_by_key(&order, |element| element.order)
             .ok()
@@ -4626,28 +4660,293 @@ fn hold(text: &str, document: &mut Document, read: Vec<Pending>) -> Result<(), R
         held.sort_by_key(place);
     }
     let mut read: Vec<Option<Pending>> = read.into_iter().map(Some).collect();
-    let mut pending: Vec<usize> = roots.into_iter().rev().collect();
-    while let Some(index) = pending.pop() {
-        if let Some(element) = read.get_mut(index).and_then(Option::take) {
-            hold_element(text, document, element)?;
-        }
+    let outer = Frame::new(outer.to_vec(), None, outer_at);
+    // Each element still to hold, with the scope its parent's content is
+    // written in.
+    let mut pending: Vec<(usize, Rc<Frame>)> = roots
+        .into_iter()
+        .rev()
+        .map(|root| (root, Rc::clone(&outer)))
+        .collect();
+    while let Some((index, parent)) = pending.pop() {
+        let scope = match read.get_mut(index).and_then(Option::take) {
+            Some(element) => hold_element(text, document, element, &parent, budget)?,
+            None => parent,
+        };
         if let Some(held) = children.get_mut(index) {
-            pending.extend(std::mem::take(held).into_iter().rev());
+            pending.extend(
+                std::mem::take(held)
+                    .into_iter()
+                    .rev()
+                    .map(|child| (child, Rc::clone(&scope))),
+            );
         }
     }
     Ok(())
 }
 
+/// The scope of an element's content for kept content, as a chain: the
+/// bindings its start tag declares ([`declared_bindings`]), over the scope of
+/// its parent's content (LIB-COMPAT-022).
+///
+/// A frame is made only for an element that declares a binding, and costs
+/// what it declares, which the read counted. Its scope is resolved only when
+/// a fragment in it is completed, once, and then shared
+/// ([`resolve`](Self::resolve)), so an element without fragments copies no
+/// scope, however many bindings stand around it.
+///
+/// **Invariant: resolution work is at most the bytes the read's budget counts, plus
+/// O(input).** A frame is resolved at most once ([`OnceCell`]); the walk to the nearest
+/// resolved frame passes only frames it then resolves; each scope built for a frame on
+/// the way is counted into the budget, `prefix + URI + 10` per binding
+/// ([`preserve::binding_bytes`]), at the start tag of that frame's element. The scope of
+/// the frame asked for is not counted: completing the fragments it serves counts it,
+/// less the bindings they already hold, which the read counted. A scope shared unchanged
+/// from the outer frame costs nothing and counts nothing.
+struct Frame {
+    /// The bindings the start tag declares, sorted by prefix, one per prefix.
+    declared: Vec<(String, String)>,
+    /// The frame of the scope it is written in; `None` for the document's.
+    outer: Option<Rc<Frame>>,
+    /// The byte offset of the start tag of its element, or of the document
+    /// element for the document's frame: where its resolution is counted.
+    at: usize,
+    /// The scope, once resolved.
+    resolved: OnceCell<Bindings>,
+}
+
+impl Frame {
+    /// The frame of the element whose start tag is at byte `at`, declaring
+    /// `declared` over `outer`.
+    fn new(declared: Vec<(String, String)>, outer: Option<Rc<Self>>, at: usize) -> Rc<Self> {
+        Rc::new(Self {
+            declared,
+            outer,
+            at,
+            resolved: OnceCell::new(),
+        })
+    }
+
+    /// The bindings in scope at `frame`: those it declares laid over its
+    /// outer frame's, innermost wins ([`laid_over`]). Each frame on the way
+    /// that is not resolved yet is resolved once, from the outermost down,
+    /// without recursion, and each scope built for a frame on the way, not
+    /// for `frame` itself, is counted into `budget` at that frame's start
+    /// tag (see the invariant above).
+    ///
+    /// # Errors
+    ///
+    /// `LimitExceeded` at the start tag of the frame on the way whose scope
+    /// passes the size limit.
+    fn resolve(frame: &Rc<Self>, budget: &Budget<'_>) -> Result<Bindings, ReadError> {
+        let mut unresolved: Vec<Rc<Self>> = Vec::new();
+        let mut scope: Bindings = Rc::from(Vec::new());
+        let mut current = Some(Rc::clone(frame));
+        while let Some(next) = current {
+            if let Some(resolved) = next.resolved.get() {
+                scope = Rc::clone(resolved);
+                break;
+            }
+            current = next.outer.as_ref().map(Rc::clone);
+            unresolved.push(next);
+        }
+        // The frame asked for is the first; each after it is on the way.
+        for (index, next) in unresolved.iter().enumerate().rev() {
+            let declared: Vec<&(String, String)> = next.declared.iter().collect();
+            let built = laid_over(&scope, &declared);
+            if index > 0 && !Rc::ptr_eq(&built, &scope) {
+                let bytes = built.iter().fold(0_u64, |bytes, (prefix, uri)| {
+                    bytes.saturating_add(preserve::binding_bytes(Some(prefix), uri))
+                });
+                budget.keep_namespace_text(bytes, next.at)?;
+            }
+            scope = built;
+            // Only this walk resolves it, and it was not resolved.
+            let _ = next.resolved.set(Rc::clone(&scope));
+        }
+        Ok(scope)
+    }
+}
+
+impl Drop for Frame {
+    /// Drops the chain of outer frames that no other frame holds without
+    /// recursion, so a long chain cannot exhaust the call stack.
+    fn drop(&mut self) {
+        let mut outer = self.outer.take();
+        while let Some(frame) = outer {
+            outer = match Rc::try_unwrap(frame) {
+                Ok(mut frame) => frame.outer.take(),
+                Err(_) => None,
+            };
+        }
+    }
+}
+
+/// `parent` with the bindings `own` laid over it ([`overlay`](crate::model::overlay),
+/// innermost wins), or `parent` itself, shared, when `own` changes nothing
+/// ([`changes_scope`]).
+fn laid_over(parent: &Bindings, own: &[&(String, String)]) -> Bindings {
+    if changes_scope(parent, own) {
+        Rc::from(crate::model::overlay(parent, own))
+    } else {
+        Rc::clone(parent)
+    }
+}
+
+/// Completes each preserved element `kept` holds as a child with `scope`
+/// ([`Fragment::complete_scope`](crate::model::Fragment::complete_scope)),
+/// and counts the bindings added into `budget` at byte `at`, the start tag
+/// of the holder, or of the document element for the content outside every
+/// element (LIB-COMPAT-022, LIB-SEC-003).
+///
+/// # Errors
+///
+/// `LimitExceeded` at byte `at` once the bindings added pass the size limit.
+fn complete_fragments(
+    kept: &mut Preserved,
+    scope: &[(String, String)],
+    budget: &Budget<'_>,
+    at: usize,
+) -> Result<(), ReadError> {
+    for placed in &mut kept.children {
+        if let Item::Element(fragment) = &mut placed.item {
+            let mut bytes = 0_u64;
+            for (prefix, uri) in fragment.complete_scope(scope) {
+                bytes = bytes.saturating_add(preserve::binding_bytes(Some(prefix), uri));
+            }
+            budget.keep_namespace_text(bytes, at)?;
+        }
+    }
+    Ok(())
+}
+
+/// Completes the fragments of the XMI metadata of `text`, a `content`,
+/// `key` or `location` whose role element is written in `scope`, each in the
+/// scope its holder's children are written in
+/// ([`Text::complete_scope_with`], [`complete_fragments`], LIB-COMPAT-022).
+///
+/// # Errors
+///
+/// `LimitExceeded` at byte `at`, the holder's start tag, once the bindings
+/// added pass the size limit.
+fn complete_text(
+    text: &mut Text,
+    scope: &Bindings,
+    budget: &Budget<'_>,
+    at: usize,
+) -> Result<(), ReadError> {
+    text.complete_scope_with(scope, |held, scope| {
+        complete_fragments(held, scope, budget, at).map(|()| false)
+    })
+    .map(|_| ())
+}
+
+/// Completes each fragment of `element`, whose XMI metadata and preserved
+/// content are `metadata` and `kept`, in the scope it is written in, and
+/// returns the frame of its content's scope: `parent` when its start tag
+/// declares nothing, otherwise a new frame over it (LIB-COMPAT-022). The
+/// scope is resolved only if the element holds a fragment: of `metadata` or
+/// `kept`, of its name's metadata, or of a text's metadata, with the scope
+/// each is written in. The bindings added are counted into `budget` at its
+/// start tag.
+///
+/// # Errors
+///
+/// `LimitExceeded` at its start tag once the bindings added pass the size
+/// limit.
+fn complete_element(
+    element: &mut Pending,
+    metadata: &mut Preserved,
+    kept: &mut Preserved,
+    parent: &Rc<Frame>,
+    budget: &Budget<'_>,
+) -> Result<Rc<Frame>, ReadError> {
+    let at = element.at;
+    let declared: Vec<(String, String)> = declared_bindings(Some(metadata), Some(kept))
+        .into_iter()
+        .cloned()
+        .collect();
+    let frame = if declared.is_empty() {
+        Rc::clone(parent)
+    } else {
+        Frame::new(declared, Some(Rc::clone(parent)), element.at)
+    };
+    let texts = [&element.content, &element.key, &element.location];
+    let holds_fragment = [
+        Some(&*metadata),
+        Some(&*kept),
+        element.name_metadata.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(texts.into_iter().flatten().flat_map(Text::metadata))
+    .any(|held| held.element_count() > 0);
+    if holds_fragment {
+        let scope = Frame::resolve(&frame, budget)?;
+        complete_fragments(metadata, &scope, budget, at)?;
+        complete_fragments(kept, &scope, budget, at)?;
+        // A name's scope is built only if its metadata holds a fragment.
+        if let Some(name) = element
+            .name_metadata
+            .as_mut()
+            .filter(|name| name.element_count() > 0)
+        {
+            let name_scope = scope_with(&scope, &declared_bindings(Some(name), None));
+            complete_fragments(name, &name_scope, budget, at)?;
+        }
+        for held in [
+            &mut element.content,
+            &mut element.key,
+            &mut element.location,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            complete_text(held, &scope, budget, at)?;
+        }
+    }
+    Ok(frame)
+}
+
 /// Adds `element`, read whole, to `document`, under its parent, which is
-/// held already, with everything read for it.
+/// held already, with everything read for it, and returns the scope its
+/// content is written in: `parent`, the scope of its parent's content, with
+/// the bindings its start tag declares for kept content laid over it.
+///
+/// Before it is held, each fragment of its preserved content and XMI
+/// metadata, and of the metadata of its name and texts, is completed with
+/// the scope it is written in, the bindings added counted into `budget` at
+/// its start tag (LIB-COMPAT-022). The scope is resolved only if it holds a
+/// fragment.
+///
+/// # Errors
+///
+/// `LimitExceeded` at its start tag once the bindings added pass the size
+/// limit, and the refusal of an element the document cannot hold.
 fn hold_element(
     text: &str,
     document: &mut Document,
     mut element: Pending,
-) -> Result<(), ReadError> {
+    parent: &Rc<Frame>,
+    budget: &Budget<'_>,
+) -> Result<Rc<Frame>, ReadError> {
     // What is held is taken out of `element`, which names the refusal
     // if an insert fails.
     let id = element.id.clone();
+    let holder = || ElementHolder {
+        kind: element.kind,
+        id: id.clone(),
+    };
+    let mut kept = std::mem::replace(&mut element.kept, Kept::new(holder())).into_preserved();
+    let mut metadata =
+        std::mem::replace(&mut element.metadata, Kept::new(holder())).into_preserved();
+    // A kept proxy is no typed child: what is placed after it moves up
+    // (SACM23-XMI-030).
+    if let Some(slots) = element.slots.take() {
+        kept.shift(&slots);
+        metadata.shift(&slots);
+    }
+    let frame = complete_element(&mut element, &mut metadata, &mut kept, parent, budget)?;
     let held = document
         .insert_node(
             element.parent.as_ref(),
@@ -4709,25 +5008,12 @@ fn hold_element(
     let referenced =
         referenced.and_then(|()| document.set_proxies(&id, std::mem::take(&mut element.proxies)));
     let held = referenced.and_then(|()| {
-        let holder = || ElementHolder {
-            kind: element.kind,
-            id: id.clone(),
-        };
-        let mut kept = std::mem::replace(&mut element.kept, Kept::new(holder())).into_preserved();
-        let mut metadata =
-            std::mem::replace(&mut element.metadata, Kept::new(holder())).into_preserved();
-        // A kept proxy is no typed child: what is placed after it moves up
-        // (SACM23-XMI-030).
-        if let Some(slots) = element.slots.take() {
-            kept.shift(&slots);
-            metadata.shift(&slots);
-        }
         document
             .set_metadata(&id, false, metadata)
             .and_then(|()| document.set_preserved(&id, kept))
     });
     held.map_err(|error| unsupported(text, element.at, Unread::Unheld, unheld(&element, &error)))?;
-    Ok(())
+    Ok(frame)
 }
 
 /// The details of the refusal of the content outside every element, which
@@ -8416,5 +8702,201 @@ mod tests {
             .collect();
         assert_eq!(sources, ["//@argumentElement.0"]);
         assert_eq!(targets, ["c1"]);
+    }
+
+    /// The bindings `pairs`, each `(prefix, uri)`.
+    fn bindings(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(prefix, uri)| ((*prefix).to_owned(), (*uri).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn a_frame_resolves_its_chain_once_innermost_wins_and_shares_the_result() {
+        use std::rc::Rc;
+
+        let text = "<r/>";
+        let budget = crate::xmi::limits::Budget::new(text, &crate::xmi::Limits::default());
+        let resolve = |frame: &Rc<super::Frame>| match super::Frame::resolve(frame, &budget) {
+            Ok(scope) => scope,
+            Err(error) => panic!("LIB-COMPAT-022: the resolution passes the size limit: {error}"),
+        };
+        let outer = super::Frame::new(bindings(&[("a", "1"), ("b", "1")]), None, 0);
+        let middle = super::Frame::new(bindings(&[("b", "2")]), Some(Rc::clone(&outer)), 0);
+        let inner = super::Frame::new(bindings(&[("c", "3")]), Some(Rc::clone(&middle)), 0);
+        let scope = resolve(&inner);
+        assert_eq!(
+            &*scope,
+            bindings(&[("a", "1"), ("b", "2"), ("c", "3")]).as_slice(),
+            "LIB-COMPAT-022: every outer frame's bindings, the innermost of each prefix"
+        );
+        // Each scope built for a frame on the way counts `prefix + URI + 10`
+        // per binding: [a, b] twice; the scope of the frame asked for,
+        // [a, b, c], is not counted.
+        assert_eq!(
+            budget.kept(),
+            24 + 24,
+            "LIB-COMPAT-022: each frame on the way is counted, the one asked for is not"
+        );
+        assert!(
+            Rc::ptr_eq(&scope, &resolve(&inner)),
+            "LIB-COMPAT-022: a frame is resolved once, then shared"
+        );
+        assert_eq!(
+            budget.kept(),
+            48,
+            "LIB-COMPAT-022: a shared scope counts nothing"
+        );
+        let resolved_middle = middle.resolved.get().map(Rc::clone);
+        let sibling = super::Frame::new(bindings(&[("d", "4")]), Some(Rc::clone(&middle)), 0);
+        let _ = resolve(&sibling);
+        assert!(
+            resolved_middle.is_some_and(|held| Rc::ptr_eq(&held, &resolve(&middle))),
+            "LIB-COMPAT-022: the frames on the way were resolved and are shared"
+        );
+        assert_eq!(
+            budget.kept(),
+            48,
+            "LIB-COMPAT-022: the sibling asked for is not counted"
+        );
+        // On the way to `leaf`: `unchanged` shares its outer scope, `extra`
+        // builds [a, b, d, e].
+        let unchanged = super::Frame::new(bindings(&[("d", "4")]), Some(Rc::clone(&sibling)), 0);
+        let extra = super::Frame::new(bindings(&[("e", "5")]), Some(Rc::clone(&unchanged)), 0);
+        let leaf = super::Frame::new(bindings(&[("f", "6")]), Some(Rc::clone(&extra)), 0);
+        let _ = resolve(&leaf);
+        assert_eq!(
+            budget.kept(),
+            48 + 48,
+            "LIB-COMPAT-022: a scope shared unchanged counts nothing, one built on the way does"
+        );
+    }
+
+    #[test]
+    fn a_resolution_is_refused_at_the_start_tag_of_the_frame_on_the_way_that_passes_the_limit() {
+        use crate::diagnostic::SourceLocation;
+
+        // Three elements on three lines: the outer frame's scope [a] counts
+        // 12 bytes, the middle frame's [a, b] 24 more, which passes 30; the
+        // inner frame is the one asked for.
+        let text = "<r>\n  <m>\n    <i/>\n  </m>\n</r>";
+        let at = |tag: &str| match text.find(tag) {
+            Some(at) => at,
+            None => panic!("LIB-COMPAT-022: setup: {tag} is not in the text"),
+        };
+        let limits = crate::xmi::Limits::default().with_max_input_bytes(30);
+        let budget = crate::xmi::limits::Budget::new(text, &limits);
+        let outer = super::Frame::new(bindings(&[("a", "1")]), None, at("<r>"));
+        let middle = super::Frame::new(bindings(&[("b", "2")]), Some(outer), at("<m>"));
+        let inner = super::Frame::new(bindings(&[("c", "3")]), Some(middle), at("<i/>"));
+        match super::Frame::resolve(&inner, &budget) {
+            Ok(scope) => panic!("LIB-COMPAT-022: the resolution is accepted: {scope:?}"),
+            Err(error) => assert_eq!(
+                (error.template(), error.location()),
+                ("SACM-SEC-003/kept-namespaces", SourceLocation::new(2, 3)),
+                "LIB-COMPAT-022: refused at the middle frame's start tag: {error}"
+            ),
+        }
+    }
+
+    #[test]
+    fn a_long_chain_of_frames_drops_without_recursion() {
+        use std::rc::Rc;
+
+        let mut frame = super::Frame::new(bindings(&[("a", "1")]), None, 0);
+        for _ in 0..200_000 {
+            frame = super::Frame::new(Vec::new(), Some(Rc::clone(&frame)), 0);
+        }
+        drop(frame);
+    }
+
+    #[test]
+    fn an_overlay_lets_the_innermost_binding_of_a_prefix_win_and_shares_an_unchanged_scope() {
+        use std::rc::Rc;
+
+        let parent: super::Bindings = Rc::from(bindings(&[("a", "1"), ("b", "1"), ("d", "1")]));
+        let own = bindings(&[("b", "2"), ("c", "2"), ("e", "2")]);
+        let own: Vec<&(String, String)> = own.iter().collect();
+        let scope = super::laid_over(&parent, &own);
+        assert_eq!(
+            &*scope,
+            bindings(&[("a", "1"), ("b", "2"), ("c", "2"), ("d", "1"), ("e", "2")]).as_slice(),
+            "LIB-COMPAT-022: own bindings win, merged by prefix"
+        );
+        let same = bindings(&[("b", "1")]);
+        let same: Vec<&(String, String)> = same.iter().collect();
+        assert!(
+            Rc::ptr_eq(&super::laid_over(&parent, &same), &parent),
+            "LIB-COMPAT-022: a start tag that changes nothing shares its parent's scope"
+        );
+        assert!(
+            Rc::ptr_eq(&super::laid_over(&parent, &[]), &parent),
+            "LIB-COMPAT-022: a start tag that declares nothing shares its parent's scope"
+        );
+    }
+
+    #[test]
+    fn a_fragment_takes_the_innermost_renamed_binding_written_around_it() {
+        // The root renames `xmi` (urn:x) to `ns1`; the Claim, read where `ns1`
+        // is not bound, renames its own `xmi` (urn:y) to `ns1` too. `foo` is
+        // written inside the Claim, where `ns1` is urn:y.
+        let input = "<sacm:ArgumentPackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
+                     xmlns:x2=\"http://www.omg.org/spec/XMI/20131001\" xmlns:xmi=\"urn:x\" \
+                     x2:id=\"p\" xmi:a=\"1\"><argumentElement x2:type=\"sacm:Claim\" x2:id=\"c\" \
+                     xmlns:xmi=\"urn:y\" xmi:b=\"1\"><foo/></argumentElement>\
+                     </sacm:ArgumentPackage>";
+        let document = tolerant_read(input);
+        let options = WriteOptions::default().with_mode(Mode::Tolerant);
+        let text = match write(&document, &options) {
+            Ok(text) => text,
+            Err(error) => panic!("LIB-COMPAT-022: the tolerant write refuses it: {error}"),
+        };
+        assert!(
+            text.contains(
+                "<foo xmlns:ns1=\"urn:y\" xmlns:x2=\"http://www.omg.org/spec/XMI/20131001\" \
+                 xmlns:xmi=\"urn:y\" />"
+            ),
+            "LIB-COMPAT-022: foo declares the Claim's ns1, not the root's:\n{text}"
+        );
+        assert!(
+            tolerant_read(&text) == document,
+            "LIB-COMPAT-022: the tolerant write reads back equal:\n{text}"
+        );
+    }
+
+    #[test]
+    fn the_metadata_children_of_a_text_and_its_values_take_the_bindings_written_around_them() {
+        // The root renames `xmi` (urn:x) to `ns1`. Its Description binds
+        // `xmi` to XMI 2.5.1 again; its `content` holds an `xmi:Extension`
+        // before its value, and its value holds one: both are written inside
+        // the root, where `ns1` is bound.
+        let input = "<sacm:ArgumentPackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
+                     xmlns:x2=\"http://www.omg.org/spec/XMI/20131001\" xmlns:xmi=\"urn:x\" \
+                     x2:id=\"p\" xmi:a=\"1\"><description \
+                     xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" xmi:id=\"d\"><content>\
+                     <xmi:Extension extender=\"role\"/><value lang=\"en\" content=\"v\">\
+                     <xmi:Extension extender=\"value\"/></value></content></description>\
+                     </sacm:ArgumentPackage>";
+        let document = tolerant_read(input);
+        let options = WriteOptions::default().with_mode(Mode::Tolerant);
+        let text = match write(&document, &options) {
+            Ok(text) => text,
+            Err(error) => panic!("LIB-COMPAT-022: the tolerant write refuses it: {error}"),
+        };
+        for extender in ["role", "value"] {
+            let tag = format!(
+                "<xmi:Extension xmlns:ns1=\"urn:x\" \
+                 xmlns:x2=\"http://www.omg.org/spec/XMI/20131001\" extender=\"{extender}\" />"
+            );
+            assert!(
+                text.contains(&tag),
+                "LIB-COMPAT-022: the {extender} Extension declares the root's ns1:\n{text}"
+            );
+        }
+        assert!(
+            tolerant_read(&text) == document,
+            "LIB-COMPAT-022: the tolerant write reads back equal:\n{text}"
+        );
     }
 }

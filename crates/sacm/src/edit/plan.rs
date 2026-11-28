@@ -167,10 +167,31 @@ impl Plan<'_> {
                 element,
                 parent,
                 position,
-                ..
-            } => document.move_element(element, parent, position),
+                changed,
+            } => {
+                document.move_element(element, parent, position);
+                // The fragments moved gain the bindings declared around their
+                // new place (LIB-COMPAT-023): the plan listed each element
+                // whose fragments do.
+                let completed = document.complete_scopes(element);
+                debug_assert!(
+                    completed.iter().all(|id| changed.contains(id)),
+                    "the plan listed each element whose fragments the move completes"
+                );
+            }
             Self::Copy(copied) => {
                 document.insert_copy(copied.parent, copied.snapshot, &copied.ids, &copied.kept);
+                // Each top's copy, with everything it contains, gains the
+                // bindings declared around its place (LIB-COMPAT-023). A copy
+                // is created, so no id is reported changed.
+                for (_, id) in copied
+                    .snapshot
+                    .elements()
+                    .zip(&copied.ids)
+                    .filter(|(element, _)| element.is_top())
+                {
+                    let _ = document.complete_scopes(id);
+                }
                 for (kind, n) in copied.generated {
                     document.commit_generated_id(kind, n);
                 }

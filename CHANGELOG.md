@@ -128,6 +128,22 @@ strict read refusal, or a new strict write refusal, is listed under **Changed**.
   no `source` or `target`, or implementation constraints on a concrete element. A strict
   write checks schema validity only; `validate` reports both [LIB-DOC-011].
 
+### Fixed
+
+- A tolerant write of a tolerant read reads back equal and writes the same bytes again when a
+  start tag written around a preserved element declares a binding that was not in scope where
+  it was read: a renamed prefix `nsN` on its holder, an enclosing element or `xmi:XMI`, or a
+  binding of an element a same-file proxy moves a root into. The read records such a binding
+  on the preserved element and counts it against the size limit; a binding it has of its own
+  for that prefix is kept. A declaration inside a preserved element that repeats a binding in
+  scope where it is written (such as `xmlns:sacm` bound to SACM 2.3) is dropped, as a read of
+  the written file drops it [LIB-COMPAT-022].
+- A document edited with `MoveElement` or `CopyElements` writes and reads back equal when a
+  preserved element or XMI metadata child lands under a start tag declaring a binding it
+  lacked: the edit records the binding on it, as a read of the written file would, and a
+  move lists each contained element that gains one in `changed_ids`. A copy's XMI metadata
+  no longer keeps a binding only its dropped `xmi:uuid` used [LIB-COMPAT-023].
+
 ## [0.4.0] - 2026-11-26
 
 ### Breaking

@@ -41,7 +41,7 @@ use super::{Mode, WriteAttribute, WriteError};
 use crate::model::{
     AbstractClass, AssertionDeclaration, Attr, DeclaredType, Document, ElementId, ElementKind,
     Event, Flag, Fragment, Href, Item, LangString, MultiLangString, OWNERS, Preserved, QName,
-    ReferenceEnd, SacmElement, StringAttribute, Text, TextRole, is_xml_char,
+    ReferenceEnd, SacmElement, StringAttribute, Text, TextRole, declared_bindings, is_xml_char,
 };
 use crate::validation;
 
@@ -253,21 +253,15 @@ fn ends_as_elements(element: SacmElement<'_>) -> Vec<ReferenceEnd> {
 
 /// Writes the attributes of `metadata` and `preserved`, if any, each after a
 /// space: the namespace bindings they need, once per prefix and sorted by
-/// it, then the metadata attributes, then the preserved ones, each in input
-/// order (ADR 0033, ADR 0042).
+/// it ([`declared_bindings`], which the reader completes the fragments inside
+/// with, LIB-COMPAT-022), then the metadata attributes, then the preserved
+/// ones, each in input order (ADR 0033, ADR 0042).
 fn push_kept_attributes(
     out: &mut String,
     metadata: Option<&Preserved>,
     preserved: Option<&Preserved>,
 ) {
-    let mut bindings: Vec<&(String, String)> = metadata
-        .into_iter()
-        .chain(preserved)
-        .flat_map(|kept| &kept.namespaces)
-        .collect();
-    bindings.sort();
-    bindings.dedup_by(|later, earlier| later.0 == earlier.0);
-    for (prefix, uri) in bindings {
+    for (prefix, uri) in declared_bindings(metadata, preserved) {
         push_namespace(out, Some(prefix), uri);
     }
     for attr in metadata

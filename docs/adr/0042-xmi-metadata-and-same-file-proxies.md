@@ -137,3 +137,11 @@ D6 gains: no edit leaves a metadata IDREF dangling; it refuses as `MetadataRefer
 (LIB-EDIT-026).
 
 *Amendment 3 status: accepted (the lead, 2026-11-28).*
+
+## Amendment 4 (2026-11-28): a copy's metadata bindings (LIB-COMPAT-023)
+
+D6 gains: a copy's metadata keeps only the bindings its remaining attributes use, so a binding
+only the dropped `xmi:uuid` used is not copied.
+
+*Amendment 4 status: accepted (the lead, 2026-11-28).*
+

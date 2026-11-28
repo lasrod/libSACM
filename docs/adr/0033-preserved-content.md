@@ -1,6 +1,6 @@
 # 0033. Preserved content
 
-- Status: accepted (the maintainer, 2026-11-15); amended by [ADR 0042](0042-xmi-metadata-and-same-file-proxies.md) (XMI metadata is read, not preserved) and by amendment 2 (2026-11-25, kept type attributes)
+- Status: accepted (the maintainer, 2026-11-15); amended by [ADR 0042](0042-xmi-metadata-and-same-file-proxies.md) (XMI metadata is read, not preserved), by amendment 2 (2026-11-25, kept type attributes), by amendment 3 (2026-11-28, bindings where a fragment is written) and by amendment 4 (2026-11-28, the same after edits)
 - Date: 2026-11-15
 - Matrix rows: LIB-COMPAT-003, SACM23-XMI-008, LIB-API-011. It amends D-PRESERVE and
   D-ROOT-NAME and extends ADR 0015, ADR 0016, ADR 0017, ADR 0020, ADR 0021, ADR 0022 and
@@ -169,3 +169,43 @@ preserved.
   not be written with both.
 
 *Amendment 2 status: accepted (the maintainer, 2026-11-25, slice 0076 Q1).*
+
+## Amendment 3 (2026-11-28): bindings where a fragment is written (LIB-COMPAT-022, slice 0093)
+
+- **Position and form:** "A top fragment declares every binding in scope where it was read"
+  becomes "A top fragment declares every binding in scope where it is written: the bindings in
+  scope where it was read, completed, for each prefix it does not bind, with the binding the
+  start tags written around it declare for kept content; the completion is counted against the
+  size limit." The exceptions (`xml`, and the standard `sacm` and `xmi`) are unchanged.
+- **Why:** the writer declares bindings the file did not have where a fragment was read: a
+  prefix `nsN` for a renamed attribute, type value or subclass on the fragment's holder, an
+  enclosing element or the document (ADR 0035), and the bindings of a holder a same-file proxy
+  moves a root into (SACM23-XMI-030). It cannot undeclare a prefix, so a second read recorded
+  more bindings than the first and the documents differed. Recording them at the first read
+  keeps the round-trip guarantee above (XMI 2.5.1 §7.3.3). Found by the fuzz smoke run of
+  slice 0092.
+- No public API change and no new diagnostic. No existing strict golden changes. Tolerant output
+  gains declarations that are already in scope, and drops inner declarations that repeat the
+  scope they are written in; neither changes the namespace a name resolves to.
+
+*Amendment 3 status: accepted (the lead, 2026-11-28); it restores the round-trip guarantee this
+ADR already states.*
+
+## Amendment 4 (2026-11-28): bindings after a move or copy (LIB-COMPAT-023, slice 0093)
+
+- **Edits:** amendment 3's form holds after edits. `MoveElement` and `CopyElements` complete
+  every fragment of the moved or copied subtree with the bindings declared around it where it
+  now stands (the document's `xmi:XMI`, then each ancestor, innermost winning). A completed
+  fragment drops each inner declaration that its written scope repeats, `sacm` and `xmi` bound
+  to SACM 2.3 and XMI 2.5.1 included, as a read does. Nothing is removed, so the bindings a
+  fragment had stay its own.
+- **Reporting:** a move lists each element of its subtree whose fragments changed (ADR 0036
+  D1), matching `compare::changes`; a copy reports created ids only.
+- **Cost:** a move or copy is proportional to the elements moved, plus the preserved and
+  metadata elements moved times the bindings declared around the new place; an edit adds at most
+  one binding per fragment for each binding of the destination scope. Edits have no size limit; the read limits stay the guard. The cost is documented on
+  `MoveElement` and `CopyElements`, and no refusal is added unless an application needs one.
+- **Why:** D-RT. The maintainer decided on 2026-11-28 that an edited document must write and
+  read back equal.
+
+*Amendment 4 status: accepted (the lead, 2026-11-28, on the maintainer's decision of that day).*

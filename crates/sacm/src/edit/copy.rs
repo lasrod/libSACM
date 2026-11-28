@@ -41,6 +41,12 @@ use crate::model::{
 /// - **Everything else, exactly,** preserved content and the gid included. So a copy
 ///   within one document repeats each gid, which
 ///   [`validate`](crate::validation::validate) reports (SACM-ID-003).
+/// - **Namespace bindings.** Preserved content and XMI metadata gain the namespace
+///   bindings declared around their new place that they lack, as a read of the written
+///   file records them (LIB-COMPAT-023); none is removed. XMI metadata keeps no binding
+///   only its dropped `xmi:uuid` used.
+/// - **Cost.** Proportional to the elements copied, plus the preserved and metadata
+///   elements copied times the bindings declared around the new place.
 /// - **Texts are not checked.** A source document holds only text that `xmi::read` or an
 ///   edit accepted (LIB-EDIT-025).
 /// - **A strict write refuses what it copies** where it would refuse the source:

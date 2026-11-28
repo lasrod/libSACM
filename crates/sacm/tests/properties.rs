@@ -5,7 +5,7 @@
 //! into an [`Operation`] against the document it is applied to, so the
 //! sequences reach every operation, valid and invalid ids, colliding caller
 //! ids and text with every XML 1.0 `Char` range plus characters it cannot
-//! represent (LIB-EDIT-025). The six properties:
+//! represent (LIB-EDIT-025). The seven properties:
 //!
 //! 1. A built document writes and reads back `==` in both modes, and writes
 //!    the same bytes every time.
@@ -16,6 +16,9 @@
 //! 5. A committed batch's net ids are those of `compare::changes`.
 //! 6. A document from a strict read, after any edits `edit::apply` accepted,
 //!    writes strictly and reads back `==` (the `xmi::write` guarantee).
+//! 7. A document from a read with kept namespace bindings, tolerant or
+//!    strict, after any edits `edit::apply` accepted, writes in the read's
+//!    mode, reads back `==` and writes the same bytes again (LIB-COMPAT-023).
 //!
 //! # Reproducibility
 //!
@@ -1362,4 +1365,131 @@ fn lib_rt_004_a_strict_read_document_after_accepted_edits_writes_strictly_and_re
         },
     );
     tally.assert_every_operation_accepted("property 6");
+}
+
+const COMPAT_023: &str = "LIB-COMPAT-023";
+
+/// Property 7's tolerant document: `xmi:XMI`, the case, a package and a
+/// second root each keep a binding, and preserved content and XMI metadata
+/// stand at every level, a name's included.
+const TOLERANT_BOUND: &str = "<xmi:XMI xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" \
+     xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" xmlns:w=\"urn:w\" w:d=\"1\">\
+     <sacm:AssuranceCasePackage xmi:id=\"acp\" xmlns:v=\"urn:v\" v:a=\"1\">\
+     <name content=\"Case\"><xmi:Extension extender=\"t\"><e/></xmi:Extension></name>\
+     <argumentPackage xmi:id=\"p\" xmlns:u=\"urn:u\" u:b=\"1\"><name content=\"P\"/>\
+     <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c\"><name content=\"C\"/>\
+     <foo><bar xmlns:x=\"urn:x\"/></foo>text</argumentElement><kept/></argumentPackage>\
+     <artifactPackage xmi:id=\"a\"><name content=\"A\"/><xmi:Extension extender=\"u\"><f/>\
+     </xmi:Extension></artifactPackage><terminologyPackage xmi:id=\"t\"><name content=\"T\"/>\
+     <terminologyElement xmi:type=\"sacm:Term\" xmi:id=\"term\" value=\"v\"><name content=\"Term\"/>\
+     </terminologyElement></terminologyPackage></sacm:AssuranceCasePackage>\
+     <sacm:ArgumentPackage xmi:id=\"q\" xmlns:x=\"urn:x\" x:c=\"1\"><name content=\"Q\"/><y/>\
+     </sacm:ArgumentPackage></xmi:XMI>";
+
+/// Property 7's strict document: XMI metadata with bindings of its own
+/// prefixes `x2` and `x3`, and an `xmi:Extension` in a name.
+const STRICT_BOUND: &str = "<sacm:AssuranceCasePackage \
+     xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
+     xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" xmi:id=\"acp\"><name content=\"Case\"/>\
+     <argumentPackage xmi:id=\"p\"><name content=\"P\"/><argumentElement xmi:type=\"sacm:Claim\" \
+     xmi:id=\"c\" xmlns:x2=\"http://www.omg.org/spec/XMI/20131001\" x2:uuid=\"u-c\" \
+     xmi:label=\"C\"><name content=\"C\"/></argumentElement><argumentElement \
+     xmi:type=\"sacm:Claim\" xmi:id=\"d\"><name content=\"D\"><xmi:Extension extender=\"t\"><e/>\
+     </xmi:Extension></name></argumentElement></argumentPackage><argumentPackage xmi:id=\"p2\" \
+     xmlns:x3=\"http://www.omg.org/spec/XMI/20131001\" x3:uuid=\"u-p2\"><name content=\"P2\"/>\
+     </argumentPackage><artifactPackage xmi:id=\"a\"><name content=\"A\"/></artifactPackage>\
+     <terminologyPackage xmi:id=\"t\"><name content=\"T\"/><terminologyElement \
+     xmi:type=\"sacm:Term\" xmi:id=\"term\" value=\"v\"><name content=\"Term\"/>\
+     </terminologyElement></terminologyPackage></sacm:AssuranceCasePackage>";
+
+/// The document `input` reads as in `mode`; a strict read with no
+/// diagnostic.
+fn bound_document(input: &str, mode: Mode) -> Document {
+    let output = xmi::read(input.as_bytes(), &read_options(mode))
+        .unwrap_or_else(|error| panic!("{COMPAT_023}: setup: the {mode} read refuses: {error}"));
+    if mode == Mode::Strict {
+        assert!(
+            output.diagnostics().is_empty(),
+            "{COMPAT_023}: setup: the strict read gives diagnostics: {:?}",
+            output.diagnostics()
+        );
+    }
+    output.into_document()
+}
+
+/// `doc` writes in `mode`, reads back in `mode` (with no diagnostic in strict
+/// mode) `==` to it, and writes the same bytes again; with no root left the
+/// write refuses with `NoRoot` (LIB-EDIT-026).
+fn assert_edited_document_reads_back(doc: &Document, mode: Mode) -> Result<(), TestCaseError> {
+    let written = xmi::write(doc, &write_options(mode));
+    if doc.roots().next().is_none() {
+        prop_assert_eq!(
+            written,
+            Err(WriteError::NoRoot),
+            "{}: a {} write with no root left",
+            COMPAT_023,
+            mode
+        );
+        return Ok(());
+    }
+    let text = match written {
+        Ok(text) => text,
+        Err(error) => {
+            return Err(TestCaseError::fail(format!(
+                "{COMPAT_023}: after accepted edits, the {mode} write refuses: {error}"
+            )));
+        }
+    };
+    let output = match xmi::read(text.as_bytes(), &read_options(mode)) {
+        Ok(output) => output,
+        Err(error) => {
+            return Err(TestCaseError::fail(format!(
+                "{COMPAT_023}: after accepted edits, the {mode} write does not read back: \
+                 {error}\n{text}"
+            )));
+        }
+    };
+    if mode == Mode::Strict {
+        prop_assert!(
+            output.diagnostics().is_empty(),
+            "{COMPAT_023}: the strict read back has diagnostics: {:?}\n{text}",
+            output.diagnostics()
+        );
+    }
+    prop_assert!(
+        output.document() == doc,
+        "{COMPAT_023}: after accepted edits, the {mode} read back is not ==: {}\n{text}",
+        first_differences(doc, output.document())
+    );
+    let again = xmi::write(output.document(), &write_options(mode));
+    prop_assert!(
+        again.as_ref() == Ok(&text),
+        "{COMPAT_023}: the {mode} read back writes other bytes"
+    );
+    Ok(())
+}
+
+/// Property 7 (D-RT, LIB-COMPAT-023): a document read in a mode, with kept
+/// namespace bindings on `xmi:XMI`, roots and packages, after any edits
+/// `edit::apply` accepted (moves and copies under other bindings included),
+/// writes in that mode, reads back `==` and writes the same bytes again.
+#[test]
+fn lib_compat_023_a_read_document_after_accepted_edits_writes_and_reads_back_equal_in_its_mode() {
+    for (mode, input, seed) in [
+        (Mode::Tolerant, TOLERANT_BOUND, 40_407),
+        (Mode::Strict, STRICT_BOUND, 40_408),
+    ] {
+        let start = bound_document(input, mode);
+        let tally = Tally::new();
+        let mut runner = TestRunner::new(config(256, seed));
+        let result = runner.run(&steps(), |steps| {
+            let mut doc = start.clone();
+            apply_steps(&mut doc, &steps, &tally);
+            assert_edited_document_reads_back(&doc, mode)
+        });
+        if let Err(error) = result {
+            panic!("{COMPAT_023}: property 7, {mode}: {error}");
+        }
+        tally.assert_every_operation_accepted(&format!("property 7, {mode}"));
+    }
 }
