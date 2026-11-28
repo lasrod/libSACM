@@ -29,6 +29,9 @@ mod oracle_xmi;
 use std::fmt::Write as _;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use sacm::compare::{Difference, changes, semantic_compare};
 use sacm::diagnostic::SourceLocation;
@@ -647,6 +650,95 @@ fn lib_compat_022_the_metadata_children_of_a_text_and_its_values_read_back_equal
             tag == format!("{open} />"),
             "{ROW}: {what}: the {extender} Extension: {tag}\n{text}"
         );
+    }
+
+    // The Description renames its own `xmi` (urn:y) to `ns1`: its texts are
+    // written inside it, where `ns1` is bound, not only where its parent's
+    // content is.
+    let what = "an x2:Extension of a content and of its value, in a Description that renames xmi:b";
+    let input = format!(
+        "<sacm:ArgumentPackage xmlns:sacm=\"{SACM_NS}\" xmlns:xmi=\"{XMI_NS}\" xmi:id=\"p\">\
+         <description xmlns:x2=\"{XMI_NS}\" xmlns:xmi=\"urn:y\" x2:id=\"d\" xmi:b=\"1\"><content>\
+         <x2:Extension extender=\"role\"/><value lang=\"en\" content=\"v\">\
+         <x2:Extension extender=\"value\"/></value></content></description>\
+         </sacm:ArgumentPackage>"
+    );
+    let text = assert_round_trip(what, input.as_bytes(), &tolerant());
+    let tag = start_tag(what, &text, "<description ");
+    assert!(
+        tag == "<description xmi:id=\"d\" xmlns:ns1=\"urn:y\" ns1:b=\"1\">",
+        "{ROW}: {what}: the Description's start tag: {tag}\n{text}"
+    );
+    for extender in ["role", "value"] {
+        let open = format!(
+            "<x2:Extension xmlns:ns1=\"urn:y\" xmlns:x2=\"{XMI_NS}\" xmlns:xmi=\"urn:y\" \
+             extender=\"{extender}\""
+        );
+        let tag = start_tag(what, &text, &open);
+        assert!(
+            tag == format!("{open} />"),
+            "{ROW}: {what}: the {extender} Extension: {tag}\n{text}"
+        );
+    }
+}
+
+// --- 4e. A chain of roots with many bindings --------------------------------------------
+
+/// How long test 4e's read may take: more than ten times the 1.0 to 1.7 s it takes in
+/// the debug test build, idle, and well under the 54 s the read took that copied the
+/// scope for every element whose start tag changed it.
+const CHAIN_DEADLINE: Duration = Duration::from_secs(20);
+
+/// An `xmi:XMI` holding `roots` assurance case packages `r0…`, each declaring and using
+/// 250 kept bindings and holding a same-file proxy of the next, the last of `last`,
+/// an ArgumentPackage binding `q` that holds `claims` Claims, each keeping `q:a`.
+fn chain_of_roots(roots: usize, claims: usize) -> String {
+    let mut text = format!("<xmi:XMI xmlns:xmi=\"{XMI_NS}\" xmlns:sacm=\"{SACM_NS}\">");
+    for k in 0..roots {
+        let _ = write!(text, "<sacm:AssuranceCasePackage xmi:id=\"r{k}\"");
+        for i in 0..250 {
+            let _ = write!(text, " xmlns:p{k}_{i}=\"urn:p{k}_{i}\" p{k}_{i}:a=\"1\"");
+        }
+        text.push('>');
+        if k + 1 < roots {
+            let _ = write!(text, "<assuranceCasePackage xmi:idref=\"r{}\"/>", k + 1);
+        } else {
+            text.push_str("<argumentPackage xmi:idref=\"last\"/>");
+        }
+        text.push_str("</sacm:AssuranceCasePackage>");
+    }
+    text.push_str("<sacm:ArgumentPackage xmi:id=\"last\" xmlns:q=\"urn:q\">");
+    for k in 0..claims {
+        let _ = write!(
+            text,
+            "<argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c{k}\" q:a=\"1\"/>"
+        );
+    }
+    text.push_str("</sacm:ArgumentPackage></xmi:XMI>");
+    text
+}
+
+#[test]
+fn lib_compat_022_a_chain_of_roots_with_many_bindings_reads_in_linear_time() {
+    let what = "120 roots, each binding 250 prefixes and moving the next, the last holding \
+                10000 Claims that each keep a binding";
+    let input = chain_of_roots(120, 10_000);
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let started = Instant::now();
+        let read = xmi::read(input.as_bytes(), &tolerant());
+        // The receiver is gone only after the deadline has already failed the test.
+        let _ = sender.send((read.map(|_| ()), started.elapsed()));
+    });
+    let (read, elapsed) = match receiver.recv_timeout(CHAIN_DEADLINE) {
+        Ok(done) => done,
+        Err(RecvTimeoutError::Timeout) => {
+            panic!("{ROW}: {what}: the tolerant read did not return within {CHAIN_DEADLINE:?}")
+        }
+        Err(RecvTimeoutError::Disconnected) => panic!("{ROW}: {what}: the tolerant read panicked"),
+    };
+    if let Err(error) = read {
+        panic!("{ROW}: {what}: the tolerant read refuses it after {elapsed:?}: {error}");
     }
 }
 

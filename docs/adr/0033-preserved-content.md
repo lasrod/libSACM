@@ -1,6 +1,6 @@
 # 0033. Preserved content
 
-- Status: accepted (the maintainer, 2026-11-15); amended by [ADR 0042](0042-xmi-metadata-and-same-file-proxies.md) (XMI metadata is read, not preserved), by amendment 2 (2026-11-25, kept type attributes) by amendment 3 (2026-11-28, bindings where a fragment is written) and by amendment 4 (2026-11-28, the same after edits)
+- Status: accepted (the maintainer, 2026-11-15); amended by [ADR 0042](0042-xmi-metadata-and-same-file-proxies.md) (XMI metadata is read, not preserved), by amendment 2 (2026-11-25, kept type attributes), by amendment 3 (2026-11-28, bindings where a fragment is written) and by amendment 4 (2026-11-28, the same after edits)
 - Date: 2026-11-15
 - Matrix rows: LIB-COMPAT-003, SACM23-XMI-008, LIB-API-011. It amends D-PRESERVE and
   D-ROOT-NAME and extends ADR 0015, ADR 0016, ADR 0017, ADR 0020, ADR 0021, ADR 0022 and
@@ -184,8 +184,9 @@ preserved.
   more bindings than the first and the documents differed. Recording them at the first read
   keeps the round-trip guarantee above (XMI 2.5.1 §7.3.3). Found by the fuzz smoke run of
   slice 0092.
-- No public API change and no new diagnostic. Strict output is unchanged; tolerant output only
-  gains declarations that are already in scope, which change no namespace a name resolves to.
+- No public API change and no new diagnostic. No existing strict golden changes. Tolerant output
+  gains declarations that are already in scope, and drops inner declarations that repeat the
+  scope they are written in; neither changes the namespace a name resolves to.
 
 *Amendment 3 status: accepted (the lead, 2026-11-28); it restores the round-trip guarantee this
 ADR already states.*
@@ -200,8 +201,9 @@ ADR already states.*
   fragment had stay its own.
 - **Reporting:** a move lists each element of its subtree whose fragments changed (ADR 0036
   D1), matching `compare::changes`; a copy reports created ids only.
-- **Cost:** an edit adds at most one binding per fragment for each binding of the destination
-  scope. Edits have no size limit; the read limits stay the guard. The cost is documented on
+- **Cost:** a move or copy is proportional to the elements moved, plus the preserved and
+  metadata elements moved times the bindings declared around the new place; an edit adds at most
+  one binding per fragment for each binding of the destination scope. Edits have no size limit; the read limits stay the guard. The cost is documented on
   `MoveElement` and `CopyElements`, and no refusal is added unless an application needs one.
 - **Why:** D-RT. The maintainer decided on 2026-11-28 that an edited document must write and
   read back equal.

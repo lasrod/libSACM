@@ -4,14 +4,13 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::fmt;
-use std::rc::Rc;
 
 use super::containment::{Role, role};
 use super::lang_string::has_key;
 use super::{
-    AbstractClass, AssertionDeclaration, Attr, Bindings, ElementId, ElementKind, Flag, Href,
-    LangString, MultiLangString, Preserved, Proxy, ReferenceEnd, Revision, Subclass, changes_scope,
-    declared_bindings, overlay, scope_with,
+    AbstractClass, AssertionDeclaration, Attr, ElementId, ElementKind, Flag, Href, LangString,
+    MultiLangString, Preserved, Proxy, ReferenceEnd, Revision, Subclass, declared_bindings,
+    scope_with,
 };
 
 /// A SACM 2.3 document: one interchange unit (what one SACM XMI file holds), owning its root
@@ -2099,54 +2098,49 @@ impl Document {
 /// binding in scope where it is written, as a read of the written document records it
 /// (LIB-COMPAT-022). A move or a copy puts fragments under other start tags, so it
 /// completes them where they now stand; it removes no binding.
+///
+/// Every fragment of a moved or copied subtree is completed with one scope, that of the
+/// new parent's content: a fragment binds already what the elements of the subtree
+/// around it declare, from where it was read or completed before, and its own binding
+/// of a prefix is kept.
 impl Document {
     /// The bindings in scope for kept content in the content of `holder`, or among the
-    /// roots for `None`: those the document declares on `xmi:XMI`, with those of each
-    /// element from the root down to `holder` laid over them, innermost wins
+    /// roots for `None`: those of each element from `holder` up to its root, then those
+    /// the document declares on `xmi:XMI`, the innermost of each prefix
     /// ([`declared_bindings`]). Sorted by prefix, one per prefix.
     fn content_scope(&self, holder: Option<usize>) -> Vec<(String, String)> {
-        let mut chain = Vec::new();
+        // The bindings each start tag declares, the innermost first.
+        let mut layers: Vec<Vec<&(String, String)>> = Vec::new();
         let mut current = holder;
         while let Some(node) = current {
-            chain.push(node);
-            current = self.nodes[node].parent;
-        }
-        let mut scope: Vec<(String, String)> =
-            declared_bindings(self.metadata.as_deref(), self.preserved.as_deref())
-                .into_iter()
-                .cloned()
-                .collect();
-        for &node in chain.iter().rev() {
             let held = &self.nodes[node];
-            let declared = declared_bindings(held.metadata.as_deref(), held.preserved.as_deref());
-            if changes_scope(&scope, &declared) {
-                scope = overlay(&scope, &declared);
-            }
+            layers.push(declared_bindings(
+                held.metadata.as_deref(),
+                held.preserved.as_deref(),
+            ));
+            current = held.parent;
+        }
+        layers.push(declared_bindings(
+            self.metadata.as_deref(),
+            self.preserved.as_deref(),
+        ));
+        let mut scope: BTreeMap<&str, &str> = BTreeMap::new();
+        for (prefix, uri) in layers.into_iter().flatten() {
+            scope.entry(prefix.as_str()).or_insert(uri.as_str());
         }
         scope
+            .into_iter()
+            .map(|(prefix, uri)| (prefix.to_owned(), uri.to_owned()))
+            .collect()
     }
 
-    /// Each element of the subtree of `top`, in pre-order, with the scope its content is
-    /// written in, `top` standing in the content of `parent` (among the roots for `None`).
-    ///
-    /// Without recursion. A scope is shared by an element's children, and a new one is
-    /// made only where an element's start tag changes it.
-    fn scoped_subtree(&self, top: usize, parent: Option<usize>) -> Vec<(usize, Bindings)> {
-        let outer: Bindings = Rc::from(self.content_scope(parent));
+    /// The elements of the subtree of `top`, in pre-order, without recursion.
+    fn subtree(&self, top: usize) -> Vec<usize> {
         let mut found = Vec::new();
-        let mut pending = vec![(top, outer)];
-        while let Some((node, outer)) = pending.pop() {
-            let held = &self.nodes[node];
-            let declared = declared_bindings(held.metadata.as_deref(), held.preserved.as_deref());
-            let scope = if changes_scope(&outer, &declared) {
-                Rc::from(overlay(&outer, &declared))
-            } else {
-                outer
-            };
-            for &child in held.children.iter().rev() {
-                pending.push((child, Rc::clone(&scope)));
-            }
-            found.push((node, scope));
+        let mut pending = vec![top];
+        while let Some(node) = pending.pop() {
+            found.push(node);
+            pending.extend(self.nodes[node].children.iter().rev());
         }
         found
     }
@@ -2155,10 +2149,10 @@ impl Document {
     /// binding in scope where it would be written with `top` in the content of `parent`
     /// (among the roots for `None`): those a move of `top` there changes.
     fn incomplete_nodes(&self, top: usize, parent: Option<usize>) -> Vec<usize> {
-        self.scoped_subtree(top, parent)
+        let scope = self.content_scope(parent);
+        self.subtree(top)
             .into_iter()
-            .filter(|(node, scope)| self.nodes[*node].lacks_scope(scope))
-            .map(|(node, _)| node)
+            .filter(|&node| self.nodes[node].lacks_scope(&scope))
             .collect()
     }
 
@@ -2170,9 +2164,9 @@ impl Document {
         let Some(&top) = self.index.get(top) else {
             return Vec::new();
         };
-        let scoped = self.scoped_subtree(top, self.nodes[top].parent);
+        let scope = self.content_scope(self.nodes[top].parent);
         let mut changed = Vec::new();
-        for (node, scope) in scoped {
+        for node in self.subtree(top) {
             if self.nodes[node].complete_scope(&scope) {
                 changed.push(self.nodes[node].id.clone());
             }

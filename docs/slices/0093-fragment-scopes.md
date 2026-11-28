@@ -66,3 +66,19 @@ size limit. ADR 0033 amendment 3.
   state the cost. Two hand mutants survive as equivalent (completion is idempotent; a return
   value that only feeds a `debug_assert`). Two unit tests added for mutants the step-1 tests
   missed. `implemented`.
+- 2026-11-28 verification: FAIL. Blocking (LIB-COMPAT-022): the read copies a scope for every
+  element whose kept bindings change it, uncounted, so a chain of roots joined by same-file
+  proxies reads in quadratic time (2.3 MB: 78 s against 0.6 s on main); and no test covers a
+  text's metadata completed with its element's own bindings (mutant H3). LIB-COMPAT-023 and
+  LIB-SEC-004 wait on it. Fix round: scopes built only where a fragment is completed, with a
+  timed test of the chain input and the H3 case (builder); the subtree of a move or copy
+  completed with the new parent's scope, and the cost text (builder); acceptance 1 reworded,
+  a linear-time acceptance item, ADR 0033 wording, mutants exclusions re-pinned, two
+  follow-ups (lead).
+- 2026-11-29 fix round (builder): scopes are a parent-linked chain resolved only where a
+  fragment is completed (a 2 MB chain input reads in about 1.5 s in a debug build, against
+  54 s at 5a16cb4; the new test's deadline is 20 s); the H3 case; a move or copy completes its
+  subtree with the new parent's scope; the cost text. The chain input's tolerant write is
+  refused on reading back (more than 256 bindings in scope once the proxy-moved roots are
+  nested): an older defect, filed as LIB-COMPAT-024 for the next slice. Lead: the
+  `move_changes` exclusions re-pinned at 1981:41 and 1988:71.

@@ -18,8 +18,8 @@ use crate::model::{Document, ElementId, Preserved, SacmElement, admits};
 /// - **Namespace bindings.** Preserved content and XMI metadata gain the namespace
 ///   bindings declared around their new place that they lack, as a read of the written
 ///   file records them (LIB-COMPAT-023); none is removed.
-/// - **Cost.** Proportional to the preserved and metadata elements moved times the
-///   bindings declared around the new place.
+/// - **Cost.** Proportional to the elements moved, plus the preserved and metadata
+///   elements moved times the bindings declared around the new place.
 /// - **The [`Mutation`](super::Mutation)** lists the element when its parent changes,
 ///   each element it contains whose preserved content or XMI metadata gains a namespace
 ///   binding where it now stands, and each parent whose child order or preserved

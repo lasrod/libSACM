@@ -244,8 +244,8 @@
 //!   namespace bindings declared around their new place that they lack, as a read of the
 //!   written file records them (LIB-COMPAT-023); none is removed. So the edited document
 //!   writes and reads back `==`.
-//! - **Cost.** Proportional to the preserved and metadata elements moved times the
-//!   bindings declared around the new place.
+//! - **Cost.** Proportional to the elements moved, plus the preserved and metadata
+//!   elements moved times the bindings declared around the new place.
 //!
 //! [`apply`](apply#moves) lists the checks of a move, and [`apply`](apply#copies)
 //! those of a copy, in order.

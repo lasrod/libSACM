@@ -9154,7 +9154,8 @@ kind = "xmi"
 status = "implemented"
 depends_on = ["LIB-COMPAT-003", "LIB-COMPAT-019", "LIB-COMPAT-017", "SACM23-XMI-019", "SACM23-XMI-030", "LIB-SEC-003"]
 acceptance = [
-  "The fuzz crash inputs and the row's minimal input pass the shared XMI oracle, and a tolerant write of their read gives exactly the designed text; they are regression inputs under crates/sacm/tests/data/fuzz/xmi/ (no `.xmi` extension).",
+  "The fuzz crash inputs and the row's minimal input pass the shared XMI oracle, and a tolerant write of the read of crash-1aa1ae6a and of the minimal input gives exactly the designed text; they are regression inputs under crates/sacm/tests/data/fuzz/xmi/ (no `.xmi` extension).",
+  "A chain of roots joined by same-file proxies, each declaring many kept bindings, reads under the default limits in time linear in the input: a scope is built only where a fragment is completed.",
   "A renamed prefix reaches every fragment below its holder: a kept child, a renamed `xmi` or `sacm` prefix on `xmi:XMI`, a default namespace with `xsi:type`, an `xmi:Extension` metadata child of an element and of its name, and a LIB-COMPAT-017 subclass prefix; each reads back `==` and writes the same bytes, and the fragment's start tag declares the binding.",
   "A root moved by a same-file proxy into a holder with kept bindings reads back `==`, writing exactly the designed text; a fragment's own binding of a prefix is kept, not replaced.",
   "Every `.xmi` fixture of both crates with a default namespace and `xsi:type` added to its document element passes the XMI oracle (at least 60 variants read tolerantly).",
@@ -9171,6 +9172,7 @@ tests = [
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_declaration_inside_a_fragment_that_its_written_place_repeats_is_dropped",
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_fragment_takes_the_innermost_renamed_binding",
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_the_metadata_children_of_a_text_and_its_values_read_back_equal",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_022_a_chain_of_roots_with_many_bindings_reads_in_linear_time",
 ]
 code = [
   "crates/sacm/src/model/preserved.rs",
@@ -9226,6 +9228,18 @@ notes = "The cost of a move or copy grows with the preserved and metadata elemen
 # M7 additions, 2026-11-26: Assurance Forge feedback (lasrod/libSACM#113) and
 # the documentation rewrite. Decisions by the maintainer, 2026-11-26.
 # ---------------------------------------------------------------------------
+
+[[row]]
+id = "LIB-COMPAT-024"
+area = "COMPAT"
+milestone = "M7"
+title = "A tolerant read accepts only what its tolerant write reads back under the same limits"
+requirement = "A document a tolerant read accepts under some `Limits`, written tolerantly, reads back under the same `Limits`. Today a chain of roots joined by same-file proxies (SACM23-XMI-030), each declaring kept bindings, is accepted, but the write nests the roots, so more namespace bindings are in scope at one element than `max_namespace_bindings` allows and the read of the written file is refused (SACM-SEC-003)."
+source = "Found by the builder of slice 0093 (the chain input of `lib_compat_022_a_chain_of_roots_with_many_bindings_reads_in_linear_time`, 120 roots of 250 bindings); D-RT; LIB-SEC-003; SACM23-XMI-030"
+kind = "xmi"
+status = "planned"
+depends_on = ["LIB-COMPAT-022", "LIB-SEC-003", "SACM23-XMI-030"]
+notes = "Likely fix: the read counts the bindings in scope where a proxy-moved root will be written, and refuses as SACM-SEC-003 when they exceed the limit, as LIB-COMPAT-022 counts completed bindings."
 
 [[row]]
 id = "LIB-API-020"
