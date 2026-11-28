@@ -1,8 +1,8 @@
 ---
 slice: 0093
 name: fragment-scopes
-state: in-progress
-step: tests
+state: done
+step: close
 rows: [LIB-COMPAT-022, LIB-COMPAT-023, LIB-SEC-004]
 mode: pr
 ---
@@ -106,3 +106,5 @@ size limit. ADR 0033 amendment 3.
   longer counted (only the frames on the way); the refusal location is tested. Three timed or
   located tests added. Lead: two triage rows for equivalent `|=` mutants (they only feed a
   `debug_assert`), and the acceptance wording.
+- 2026-11-29 re-verification of the third fix round (b92f5f6): LIB-COMPAT-022, LIB-COMPAT-023
+  and LIB-SEC-004 PASS ([record](../verification/0093-fragment-scopes.md)).

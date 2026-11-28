@@ -6657,7 +6657,8 @@ title = "Fuzzing"
 requirement = "Two cargo-fuzz targets, `xmi_read` (both modes) and `serde_records`, share the oracle of a stable replay test; CI fuzzes each PR briefly and weekly for 20 minutes per target; a documented run finds no panic, hang or limit violation; found crashers become regression inputs replayed on stable."
 source = "Robustness policy"
 kind = "security"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0093-fragment-scopes.md"
 depends_on = ["LIB-SEC-003", "LIB-COMPAT-022"]
 acceptance = [
   "fuzz/ holds the two targets outside the workspace (ADR 0046 D2); each calls the oracle in crates/sacm/tests/common/oracle_xmi.rs or oracle_serde.rs.",
@@ -9151,7 +9152,8 @@ title = "A preserved fragment reads back with the bindings its written place dec
 requirement = "A document a tolerant read accepts, written tolerantly and read again tolerantly, is equal (`==`) to the first read and writes the same bytes again, also when a start tag the writer writes around a preserved fragment (a preserved or kept child element, a kept same-file proxy, or an XMI metadata child) declares a binding that was not in scope where the fragment was read: a prefix `nsN` the read gave a renamed attribute, type value or subclass on the fragment's holder, an enclosing element or the document (ADR 0035), or a binding of an element a same-file proxy moves a root into (SACM23-XMI-030). The read records each such binding on the fragment's outermost element, as a read of the written document would, and counts it against the size limit; a binding the fragment has of its own for that prefix is kept."
 source = "Fuzz smoke runs of slice 0092 (CI runs 46107833317 and 46139496422; crash-1aa1ae6a, crash-cc2fde73); D-RT; ADR 0033 (top fragment bindings); ADR 0035; SACM23-XMI-030; XMI 2.5.1 §7.3.3 (p. 7): \"Tools that rely on XMI are expected to store the extension information and export it again to enable round trip engineering\""
 kind = "xmi"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0093-fragment-scopes.md"
 depends_on = ["LIB-COMPAT-003", "LIB-COMPAT-019", "LIB-COMPAT-017", "SACM23-XMI-019", "SACM23-XMI-030", "LIB-SEC-003"]
 acceptance = [
   "The fuzz crash inputs and the row's minimal input pass the shared XMI oracle, and a tolerant write of the read of crash-1aa1ae6a and of the minimal input gives exactly the designed text; they are regression inputs under crates/sacm/tests/data/fuzz/xmi/ (no `.xmi` extension).",
@@ -9195,7 +9197,8 @@ title = "An edited document writes and reads back equal, preserved content and X
 requirement = "A document `xmi::read` accepted, after edits `edit::apply` accepted, written in the read's mode and read again in it, is `==` to the edited document and writes the same bytes again, also when MoveElement or CopyElements puts a preserved or XMI metadata child (of an element, its name, a `content`, `key` or `location`, or a value) under a start tag declaring a binding it lacks: a kept binding of a new ancestor or of the target's `xmi:XMI`. The edit records each such binding on the fragment's outermost element, as a read of the written document would, and drops each declaration inside it that its written place repeats; a binding the fragment has of its own is kept and none is removed. A move reports, after the element, each element it contains whose fragments change, as `compare::changes` does; a copy reports created ids only. A copy's XMI metadata without its `xmi:uuid` keeps only the bindings its other attributes use."
 source = "Maintainer's decision of 2026-11-28 (an edited document reads back equal); D-RT; XMI 2.5.1 §7.3.3 (p. 7), §7.6.1; ADR 0033 amendments 3 and 4; ADR 0036 D1; ADR 0042 D6; found by the designer of slice 0093 (MoveElement of a Claim holding `<foo/>` into a package holding `v:a`)"
 kind = "editing"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0093-fragment-scopes.md"
 depends_on = ["LIB-COMPAT-022", "LIB-EDIT-017", "LIB-EDIT-018", "LIB-RT-005", "SACM23-XMI-019"]
 acceptance = [
   "A move into a holder with a kept binding writes the designed text and reads back `==`, including a contained Note and a repeated inner declaration.",
