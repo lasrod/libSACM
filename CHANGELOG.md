@@ -2,11 +2,13 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a breaking
-change bumps the minor version and is listed under **Breaking**. A strict `xmi::write`
-checks schema validity only, so a new validation rule never changes what it writes. A new
-refusal in strict mode only, of a read or a write, is listed under **Changed**; a new read
-refusal in both modes is listed under **Breaking**.
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+- **Breaking:** a breaking change, which bumps the minor version before 1.0, and a new
+  read refusal in both modes.
+- **Changed:** a new refusal in strict mode only, of a read or a write. A strict
+  `xmi::write` checks schema validity only, so a new validation rule never changes what it
+  writes.
 
 ## [Unreleased]
 
@@ -58,6 +60,9 @@ refusal in both modes is listed under **Breaking**.
 - A tolerant read of a `version` in EMF's XMI namespace gives `SACM-XMI-011/emf-version-on-root`
   or `/emf-version-on-xmi-element`, not `/version-on-root` or `/version-on-xmi-element` as
   in 0.4.0 [SACM23-XMI-032].
+- An unrepresentable character in a value of a `content`, `key` or `location` gives the
+  template `SACM-XML-003/unrepresentable-character-in-value`, whose message names the
+  value's index, not `SACM-XML-003/unrepresentable-character` [LIB-API-013].
 
 ### Added
 
@@ -106,9 +111,6 @@ refusal in both modes is listed under **Breaking**.
 
 ### Changed
 
-- An unrepresentable character in a value of a `content`, `key` or `location` gives the
-  template `SACM-XML-003/unrepresentable-character-in-value`, whose message names the
-  value's index, not `SACM-XML-003/unrepresentable-character` [LIB-API-013].
 - A read no longer refuses a repeated or empty `xmi:id` inside a Difference's `target`, and a
   strict write no longer refuses one that is no NCName: nothing there is an id (XMI.xsd
   `processContents="skip"`) [SACM23-XMI-031].

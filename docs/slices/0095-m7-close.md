@@ -1,8 +1,8 @@
 ---
 slice: 0095
 name: m7-close
-state: in-progress
-step: implementation
+state: done
+step: close
 rows: [LIB-SEC-002]
 mode: pr
 ---
@@ -34,3 +34,5 @@ Quality row: acceptance by the lead. M7 close audit of 2026-11-29.
   read refusals (LIB-COMPAT-024, SACM23-XMI-032's template change) to Breaking, and the lead
   states that rule in its preamble; releasing.md lists GUIDE.md and PRIMER.md; the CLI README
   says it reads with the default limits.
+- 2026-11-29 verification: PASS (LIB-SEC-002, and the matrix and docs changes); ten wording
+  refinements applied with the verifier's text ([record](../verification/0095-m7-close.md)).
