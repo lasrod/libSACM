@@ -53,8 +53,14 @@ const WRAPPER_OPEN: &str = concat!(
 /// A declaration ended by CRLF, then a comment holding `é` and two spaces.
 const LEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<!-- \u{e9} -->  ";
 
-/// How long one read may take, in debug, for the largest input here.
-const DEADLINE: Duration = Duration::from_secs(5);
+/// How long one read may take, set for the largest input here, in
+/// [`sacm23_xmi_020_ten_thousand_id_less_claims_read_within_the_deadline`].
+/// It guards a hang or quadratic work, not speed: each of that test's reads
+/// takes under 1 s alone in a debug build and more under load, and one that
+/// generates each id by counting again from 1 takes about 54 s and 134 s
+/// alone. It stays below the 120 s at which the mutants nextest profile
+/// terminates a test. Every other read here takes milliseconds.
+const DEADLINE: Duration = Duration::from_secs(30);
 
 // --- Inputs ------------------------------------------------------------------
 
