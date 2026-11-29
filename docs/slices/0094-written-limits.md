@@ -1,8 +1,8 @@
 ---
 slice: 0094
 name: written-limits
-state: in-progress
-step: tests
+state: done
+step: close
 rows: [LIB-COMPAT-024]
 mode: pr
 ---
@@ -60,3 +60,6 @@ Changed.
   cost-only, since a move then reports a descendant as changed. Fix round: the docs (builder);
   a LIB-COMPAT-023 control for the move's changed ids (builder); the two exclusions removed, a
   `Deref` mutant triaged, ADR 0041 D11 wording (lead).
+- 2026-11-29 re-verification of the fix round (a4ab5ee): LIB-COMPAT-024 PASS
+  ([record](../verification/0094-written-limits.md)); LIB-COMPAT-023 stays verified with its new
+  control.

@@ -9245,7 +9245,8 @@ title = "A read accepts only what its write reads back under the same element li
 requirement = "A document `xmi::read` accepts under some `Limits`, in either mode, written by `xmi::write` in either mode, reads back under the same depth, namespace-binding and attribute limits. The read checks its tolerant written form (the strict one wherever a strict write succeeds) as the pre-parse scan checks the input: at each written start tag, the depth, then the bindings in scope, then the attributes. The first breach refuses the read in both modes with `ReadError::LimitExceeded`, SACM-SEC-003 (`/depth`, `/namespace-bindings`, `/attributes`), at the input start tag of the element it is written for, or of the document element for what is written outside every element. The size and node limits, namespace copies included, are measured on each file: a written file can be larger (the write docs bound it) and reads back under limits that admit it (ADR 0041 D3)."
 source = "Found by the builder of slice 0093 (a chain of proxy-moved roots); designer: depth through the C++ name shape, attributes through a moved root's `xmi:type`, a generated `xmi:id` and an element-form reference (8 fixture reads), bindings through a renamed EMF namespace (emf-subclasses.xmi); the maintainer's decisions of 2026-11-29; D-RT; LIB-SEC-003; LIB-SEC-007; ADR 0041 D3, D10 (amendment 3); SACM23-XMI-030; XMI 2.5.1 §7.10.1 (p. 23): \"When following the link from a proxy, the definition of the proxy is replaced by the referenced element.\""
 kind = "xmi"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0094-written-limits.md"
 depends_on = ["LIB-COMPAT-022", "LIB-SEC-003", "LIB-SEC-007", "SACM23-XMI-030"]
 acceptance = [
   "Roots joined by proxies whose written bindings pass the limit are refused in both modes at the nested root's start tag; under the limit their write needs they read, write and read back `==` with the same bytes.",
