@@ -5,7 +5,8 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a breaking
 change bumps the minor version and is listed under **Breaking**. A strict `xmi::write`
 checks schema validity only, so a new validation rule never changes what it writes. A new
-strict read refusal, or a new strict write refusal, is listed under **Changed**.
+refusal in strict mode only, of a read or a write, is listed under **Changed**; a new read
+refusal in both modes is listed under **Breaking**.
 
 ## [Unreleased]
 
@@ -47,6 +48,16 @@ strict read refusal, or a new strict write refusal, is listed under **Changed**.
   no longer inferred: `assert_eq!(mutation.created_ids(), [])` needs
   `[] as [ElementId; 0]`, or `.is_empty()`; `id == x.into()` likewise needs the target
   type [LIB-API-013].
+- A read refuses, as `ReadError::LimitExceeded` (SACM-SEC-003), a document whose write would
+  nest an element deeper, or give an element more namespace bindings in scope or more
+  attributes, than its `Limits` allow, such as a chain of roots joined by same-file proxies, a
+  C++ name shape, a moved root's `xmi:type`, a generated `xmi:id`, a reference read in element
+  form or a renamed EMF namespace. Such a read used to succeed and the written file was
+  refused. What a read accepts now writes and reads back under the same depth, binding and
+  attribute limits; the size and node limits stay each file's own [LIB-COMPAT-024].
+- A tolerant read of a `version` in EMF's XMI namespace gives `SACM-XMI-011/emf-version-on-root`
+  or `/emf-version-on-xmi-element`, not `/version-on-root` or `/version-on-xmi-element` as
+  in 0.4.0 [SACM23-XMI-032].
 
 ### Added
 
@@ -95,9 +106,6 @@ strict read refusal, or a new strict write refusal, is listed under **Changed**.
 
 ### Changed
 
-- A tolerant read of a `version` in EMF's XMI namespace gives `SACM-XMI-011/emf-version-on-root`
-  or `/emf-version-on-xmi-element`, not `/version-on-root` or `/version-on-xmi-element` as
-  in 0.4.0 [SACM23-XMI-032].
 - An unrepresentable character in a value of a `content`, `key` or `location` gives the
   template `SACM-XML-003/unrepresentable-character-in-value`, whose message names the
   value's index, not `SACM-XML-003/unrepresentable-character` [LIB-API-013].
@@ -127,13 +135,6 @@ strict read refusal, or a new strict write refusal, is listed under **Changed**.
 - The `validation` module docs no longer say a strict write refuses a relationship with
   no `source` or `target`, or implementation constraints on a concrete element. A strict
   write checks schema validity only; `validate` reports both [LIB-DOC-011].
-- A read refuses, as `ReadError::LimitExceeded` (SACM-SEC-003), a document whose write would
-  nest an element deeper, or give an element more namespace bindings in scope or more
-  attributes, than its `Limits` allow, such as a chain of roots joined by same-file proxies, a
-  C++ name shape, a moved root's `xmi:type`, a generated `xmi:id`, a reference read in element
-  form or a renamed EMF namespace. Such a read used to succeed and the written file was
-  refused. What a read accepts now writes and reads back under the same depth, binding and
-  attribute limits; the size and node limits stay each file's own [LIB-COMPAT-024].
 
 ### Fixed
 

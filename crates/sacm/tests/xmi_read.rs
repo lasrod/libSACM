@@ -1823,10 +1823,12 @@ fn lib_sec_002_a_deep_readable_package_chain_reads_without_recursion() {
     // aborts the test binary, which fails the run. Each document is dropped
     // on that thread, so a recursive drop would overflow there too.
     const DEPTH: usize = 100_000;
-    /// Longer than `DEADLINE`, as this reads 100,001 elements twice (about
-    /// 4 s in a debug build), but still below cargo-mutants' minimum test
-    /// timeout of 20 seconds.
-    const CHAIN_DEADLINE: Duration = Duration::from_secs(15);
+    /// Guards against a hang or quadratic work, not speed: reading 100,001
+    /// elements twice takes about 9 s alone in a debug build and more under
+    /// load. It stays below the 120 s at which the mutants nextest profile
+    /// terminates a test, so a hang fails the test instead of timing out.
+    /// The stack bound is the 2 MiB thread, not this deadline.
+    const CHAIN_DEADLINE: Duration = Duration::from_secs(60);
     let mut input = String::from(concat!(
         "<sacm:ArgumentPackage",
         " xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\"",
