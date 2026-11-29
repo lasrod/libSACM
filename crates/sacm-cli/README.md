@@ -21,6 +21,9 @@ sacm 0.4.0 (SACM 2.3)
 | `sacm roundtrip <file> [--strict] [-o <out>]` | Checks that a file survives a strict save and reload unchanged. |
 | `sacm convert <in> -o <out>` | Converts a readable file to strict SACM 2.3, or refuses if that would lose content. |
 
+The CLI reads with the default `Limits` and no subclass declarations; use the library to
+raise the limits or declare subclasses.
+
 ## Exit codes
 
 | Code | Meaning | `validate` | `roundtrip` and `convert` |
