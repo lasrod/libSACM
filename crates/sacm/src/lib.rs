@@ -155,7 +155,7 @@
 //! audit log.
 //!
 //! ```toml
-//! sacm = { version = "0.4", features = ["serde"] }
+//! sacm = { version = "0.5", features = ["serde"] }
 //! ```
 //!
 //! - **What serializes.** [`edit::Operation`] and each operation struct,

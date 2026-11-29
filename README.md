@@ -37,10 +37,9 @@ what that covers and how it is checked.
 
 | | |
 |---|---|
-| Released | 0.4.0, on 2026-11-26. The API is pre-1.0 and not stable yet. |
-| Done | Milestones M0 to M6: the foundation through interoperability and the compliance claims. |
-| In progress | M7, the 1.0 candidate, to be released as 0.5.0. |
-| Planned in M7 | A user guide, a SACM primer, runnable examples, property-based tests, fuzzing, coverage and semver checks. |
+| Released | 0.5.0, on 2026-11-29: the 1.0 candidate. The API is pre-1.0 and not stable yet. |
+| Done | Milestones M0 to M7: the foundation through the compliance claims, then the 1.0 candidate's API, guide, primer, examples, property tests, fuzzing, coverage and semver checks. |
+| Next | 1.0, once consumers have tried 0.5.0. |
 
 The [functionality matrix](docs/matrix/functionality-matrix.md) shows what is verified,
 requirement by requirement; nothing else is claimed.
@@ -49,7 +48,7 @@ requirement by requirement; nothing else is claimed.
 
 ```toml
 [dependencies]
-sacm = "0.4"
+sacm = "0.5"
 ```
 
 The [crate documentation](https://docs.rs/sacm) has the entry points, a complete example
