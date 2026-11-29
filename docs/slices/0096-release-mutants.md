@@ -1,8 +1,8 @@
 ---
 slice: 0096
 name: release-mutants
-state: in-progress
-step: verification
+state: done
+step: close
 rows: [LIB-QA-007, LIB-COMPAT-004, SACM23-XMI-020, SACM23-XMI-025]
 mode: pr
 ---

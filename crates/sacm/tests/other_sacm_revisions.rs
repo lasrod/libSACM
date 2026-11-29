@@ -856,8 +856,8 @@ const DEADLINE: Duration = Duration::from_secs(5);
 /// It guards quadratic work, not speed: the read takes about 3.5 s alone in
 /// a debug build and several times that under load (a 2 s read overran 5 s
 /// on the mutants runner), and one that compares the URI once per type
-/// takes about 70 s alone. It stays below the 120 s at which the mutants
-/// nextest profile terminates a test.
+/// takes about 45 to 70 s alone, depending on the machine. It stays below
+/// the 120 s at which the mutants nextest profile terminates a test.
 const LINEAR_DEADLINE: Duration = Duration::from_secs(30);
 
 /// `xmi::read` of `input` in `mode`, on a worker thread. Fails the test when
@@ -932,9 +932,9 @@ fn lib_compat_004_type_checks_are_linear() {
     // `p` and `q` are bound to the same 14,000,017-byte URI: two namespace
     // values. Each is checked against the root's family once, so 60,000
     // types `q:Claim` do not compare the URI 60,000 times. The URI is that
-    // long so that the comparisons cost about 20 times the linear read: at
-    // 4,000,017 bytes they cost about 12 s alone against 2 s, a gap no
-    // deadline holds under load. The input is about 31 MB and its one
+    // long so that the comparisons cost about 15 to 20 times the linear
+    // read: at 4,000,017 bytes they cost about 12 s alone against 2 s, a gap
+    // no deadline holds under load. The input is about 31 MB and its one
     // SACM-XMI-002 Warning keeps about 14 MB of text, within the default
     // limits, which the test does not raise.
     let what = "60,000 types under a long URI";
