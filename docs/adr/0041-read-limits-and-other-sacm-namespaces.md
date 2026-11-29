@@ -3,7 +3,8 @@
 - Status: accepted (the maintainer, 2026-11-19: M6 decisions Q5, Q9 and Q10, and the memory
   accounting in D2).
 - Date: 2026-11-19
-- Matrix rows: LIB-SEC-003, LIB-COMPAT-004, LIB-COMPAT-016; LIB-SEC-007 (amendment 2).
+- Matrix rows: LIB-SEC-003, LIB-COMPAT-004, LIB-COMPAT-016; LIB-SEC-007 (amendment 2);
+  LIB-COMPAT-024 (amendment 3).
 - Amends: ADR 0005 B2, ADR 0016 D6 (closed here), ADR 0030 amendment 3 (labels) and ADR 0035 D1.
 
 ## Context
@@ -137,3 +138,27 @@ at the first attribute over the limit (rejected: the other scan limits locate at
 
 *Amendment 2 status: accepted (the maintainer, 2026-11-25: a limit, not a fork; default
 256).*
+
+## Amendment 3 (2026-11-29): the written form keeps the element limits (LIB-COMPAT-024, slice 0094)
+
+- **D11. The written form keeps the element limits.** Once a read has built its document, it
+  writes it tolerantly, without indentation, into the pre-parse scan's checks of depth,
+  bindings in scope and attributes. The first breach refuses the read, in both modes, with
+  `LimitExceeded` and the scan's template, at the input start tag of the element it is written
+  for. So whatever a read accepts writes, in either mode, and reads back under the same depth,
+  binding and attribute limits (D-RT). D10's last sentence ("Output of an element at the limit
+  may need a raised limit to read back") is superseded.
+- **The totals stay each file's own.** The size and node limits, namespace copies included,
+  are measured on each file (D3): the pinned output form adds a declaration, indentation and
+  per-holder declarations, and refusing a file within its own size for that would contradict
+  the limit.
+- **Why:** a chain of roots joined by same-file proxies, a C++ name shape, a moved root's
+  `xmi:type`, a generated `xmi:id`, an element-form reference and a renamed EMF namespace each
+  make a write break a limit its read kept; 9 of 175 fixture reads did.
+- **Alternatives:** modelling the written shape in the reader (rejected: six sources, and it
+  duplicates the writer); writing and parsing the whole output (rejected: memory up to
+  (2·D+48)·B); writing proxies back (rejected: XMI 2.5.1 §7.10.1 replaces the proxy, and
+  D-RT).
+
+*Amendment 3 status: accepted (the maintainer, 2026-11-29: refuse up front, in both modes;
+size and node limits stay each file's own).*

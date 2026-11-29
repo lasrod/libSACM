@@ -127,6 +127,13 @@ strict read refusal, or a new strict write refusal, is listed under **Changed**.
 - The `validation` module docs no longer say a strict write refuses a relationship with
   no `source` or `target`, or implementation constraints on a concrete element. A strict
   write checks schema validity only; `validate` reports both [LIB-DOC-011].
+- A read refuses, as `ReadError::LimitExceeded` (SACM-SEC-003), a document whose write would
+  nest an element deeper, or give one more namespace bindings in scope or more attributes,
+  than its `Limits` allow: a chain of roots joined by same-file proxies, a C++ name shape, a
+  moved root's `xmi:type`, a generated `xmi:id` or a reference read in element form. Such a
+  read used to succeed and the written file was refused. What a read accepts now writes and
+  reads back under the same depth, binding and attribute limits; the size and node limits
+  stay each file's own [LIB-COMPAT-024].
 
 ### Fixed
 

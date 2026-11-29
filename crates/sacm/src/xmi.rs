@@ -533,7 +533,10 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///   refuses the read in both modes, as [`ReadError::LimitExceeded`] for
 ///   [`Limit::Depth`], at the first such element.
 /// - **So** a chain of proxies between flat roots cannot nest a document deeper
-///   than its limit, and its output reads back under the same limits.
+///   than its limit.
+/// - **The written form is checked too** (see [Limits](#limits)): a moved root
+///   under its holder's bindings, or with its `xmi:type`, can refuse the read.
+///   So the output reads back under the same depth, binding and attribute limits.
 ///
 /// # The C++ name and text shapes
 ///
@@ -780,11 +783,24 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// | Limit | Default | Checked |
 /// |---|---|---|
 /// | input size | 32 MiB | first, on the bytes |
-/// | nesting depth | 256 | by one linear scan before parsing |
-/// | namespace bindings in scope at an element | 256 | by the scan |
-/// | attributes on an element | 256 | by the scan |
+/// | nesting depth | 256 | by one linear scan before parsing, and on the written form |
+/// | namespace bindings in scope at an element | 256 | by the scan, and on the written form |
+/// | attributes on an element | 256 | by the scan, and on the written form |
 /// | XML nodes | 1,000,000 | by the parser |
 ///
+/// - **The written form.** Once the document is built, the read checks how
+///   [`write()`] writes it, tolerantly and unindented, as the scan checks the
+///   input: at each written start tag, the depth, then the bindings in scope,
+///   then the attributes (LIB-COMPAT-024, ADR 0041 D11).
+/// - **Why.** A write can give an element more: a moved root is nested in its
+///   holder, a C++ name shape is one level deeper, and a moved root's
+///   `xmi:type`, a generated `xmi:id` or an element-form reference is an attribute.
+/// - **Refused up front,** in both modes, at the input start tag of the element
+///   written, or of the document element for what is outside every element. So
+///   what a read accepts reads back under the same depth, binding and attribute limits.
+/// - **The size and node limits are each file's own,** namespace copies included:
+///   a written file can be larger ([`write()`'s output size](fn@write#output-size))
+///   and reads back under limits that admit it (ADR 0041 D3).
 /// - **The scan also counts** the bindings in scope at the elements that declare
 ///   one, against the node limit. The first namespace declaration of each prefix
 ///   is not counted.
@@ -803,14 +819,14 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///   counts.
 ///
 /// The peak memory of a read at the defaults, the input included, was measured
-/// (slice 0072: a release build, rustc 1.100, Windows 11, an AMD Ryzen 9 8945HS
-/// with 31 GiB; the peak working set of the process).
+/// (2026-11-29: a release build, rustc 1.100, Windows 11, an AMD Ryzen 9 8945HS
+/// with 31 GiB; the process's `PeakWorkingSet64`, read through PowerShell).
 ///
 /// | Input | Peak | Time |
 /// |---|---|---|
-/// | a flat ArgumentPackage of 341,176 Claims, just under 32 MiB | 811 MiB | 1.9 s |
-/// | 999,998 preserved `<x/>`, the most the node limit lets through: 4 MB, whose diagnostics keep 18 MB of text | 1.25 GiB | 1.7 to 2.3 s |
-/// | a root with 255 bindings whose 3,905 Claims declare one more each, up to the namespace-copy limit: 281 KB | 15 MiB | 0.24 s |
+/// | strict: a flat ArgumentPackage of 341,176 named Claims, 98 bytes each: 33.4 MB | 1154 MiB | 2.4 to 2.6 s |
+/// | tolerant: 999,998 preserved `<x/>`, the most the node limit lets through: 4 MB, whose diagnostics keep 18 MB of text | 1326 MiB | 1.9 to 2.0 s |
+/// | strict: a root with 255 bindings whose 3,905 Claims declare one more each, up to the namespace-copy limit: 281,647 bytes | 18 MiB | 0.24 s |
 ///
 /// - **The second** is mostly the SACM-XMI-003 Warning each preserved element gets.
 /// - **Less memory than that?** An application that reads untrusted files sets
@@ -1234,7 +1250,11 @@ pub fn read(input: &[u8], options: &ReadOptions) -> Result<ReadOutput, ReadError
     let text = input::decode(input)?;
     limits::scan(&text, &limits)?;
     let tree = input::parse(&text, &limits)?;
-    let (document, mut diagnostics) = roots::read(&text, &tree, options)?;
+    let (document, mut diagnostics, places) = roots::read(&text, &tree, options)?;
+    // The parse tree is not needed for the written form's check, which
+    // writes the document (LIB-COMPAT-024).
+    drop(tree);
+    limits::check_written(&text, &document, &places, &limits)?;
     diagnostics.sort();
     Ok(ReadOutput {
         document,
@@ -2181,6 +2201,9 @@ pub enum ReadError {
     /// In either mode, the input passes one of the [`Limits`] of
     /// [`ReadOptions::with_limits`] (SACM-SEC-003, LIB-SEC-003, LIB-SEC-007).
     ///
+    /// Or its written form passes the depth, binding or attribute limit
+    /// (LIB-COMPAT-024; see [`read`'s limits](fn@read#limits)).
+    ///
     /// Fix: if the file is trusted, read it with higher limits.
     ///
     /// # Examples
@@ -2653,7 +2676,8 @@ impl std::error::Error for ReadError {}
 ///   XML 1.0 cannot represent, only a copy stores an id that is no `NCName`, and
 ///   none makes a reference or XMI metadata name an id the document lacks (LIB-EDIT-026).
 /// - **It reads back equal.** A strict read of the output gives a document `==`
-///   to it, under [`Limits`] that admit the output.
+///   to it, under the same depth, binding and attribute limits, and size and
+///   node limits that admit the output.
 /// - **Exception: no root.** Edits that delete every root leave nothing to
 ///   write ([`WriteError::NoRoot`]).
 /// - **Exception: what a copy brings.** [`CopyElements`](crate::edit::CopyElements)
@@ -2881,6 +2905,10 @@ impl std::error::Error for ReadError {}
 /// - **After a read.** For a document [`read`] returned from B bytes, under
 ///   [`Limits`] with depth limit D and size limit M, the output is at most
 ///   (2·D + 48)·B + 6·M + 8,192 bytes. Each line is indented two spaces per level.
+/// - **Read back** under the read's depth, binding and attribute limits, which
+///   the read checked on this output, unindented (see [`read`'s
+///   limits](fn@read#limits)). The size and node limits must admit the output,
+///   which can be larger than its input.
 /// - **After edits** there is no such bound: the output grows with the
 ///   document's elements, their text and their depth.
 ///

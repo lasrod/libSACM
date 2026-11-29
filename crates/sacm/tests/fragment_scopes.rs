@@ -718,15 +718,18 @@ fn chain_of_roots(roots: usize, claims: usize) -> String {
     text
 }
 
+/// Read under the bindings its write needs, 30,003 in scope at `last` (120 roots of 250,
+/// `xmi`, `sacm` and `q`): a read checks its written form's bindings (LIB-COMPAT-024).
 #[test]
 fn lib_compat_022_a_chain_of_roots_with_many_bindings_reads_in_linear_time() {
     let what = "120 roots, each binding 250 prefixes and moving the next, the last holding \
                 10000 Claims that each keep a binding";
     let input = chain_of_roots(120, 10_000);
+    let options = tolerant().with_limits(Limits::default().with_max_namespace_bindings(30_003));
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         let started = Instant::now();
-        let read = xmi::read(input.as_bytes(), &tolerant());
+        let read = xmi::read(input.as_bytes(), &options);
         // The receiver is gone only after the deadline has already failed the test.
         let _ = sender.send((read.map(|_| ()), started.elapsed()));
     });
@@ -855,15 +858,19 @@ fn text_values_below_a_chain(roots: usize, values: usize) -> String {
     text
 }
 
+/// Read under the bindings its write needs, 15,003 in scope at each value (60 roots of
+/// 250, `xmi`, `sacm` and the value's own): a read checks its written form's bindings
+/// (LIB-COMPAT-024).
 #[test]
 fn lib_compat_022_text_values_below_a_chain_of_roots_read_in_linear_time() {
     let what = "60 roots, each binding 250 prefixes and moving the next, the last holding a \
                 Description with an xmi:Extension and 20000 values, each binding a prefix";
     let input = text_values_below_a_chain(60, 20_000);
+    let options = tolerant().with_limits(Limits::default().with_max_namespace_bindings(15_003));
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         let started = Instant::now();
-        let read = xmi::read(input.as_bytes(), &tolerant());
+        let read = xmi::read(input.as_bytes(), &options);
         // The receiver is gone only after the deadline has already failed the test.
         let _ = sender.send((read.map(|_| ()), started.elapsed()));
     });
