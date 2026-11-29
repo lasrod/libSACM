@@ -847,23 +847,36 @@ fn lib_compat_004_each_wrapped_root_is_classified_on_its_own() {
 
 // --- Linear time -----------------------------------------------------------------------
 
-/// How long one control read may take: a linear read of these inputs takes
-/// well under a second, and one that classifies or compares a long URI once
-/// per root or per type takes minutes (the pattern of `xmi_read.rs`).
+/// How long the read of [`lib_compat_004_root_classification_is_linear`] may
+/// take: it takes about 0.3 s alone in a debug build, and one that copies
+/// the long URI once per root takes minutes (the pattern of `xmi_read.rs`).
 const DEADLINE: Duration = Duration::from_secs(5);
 
+/// How long the read of [`lib_compat_004_type_checks_are_linear`] may take.
+/// It guards quadratic work, not speed: the read takes about 3.5 s alone in
+/// a debug build and several times that under load (a 2 s read overran 5 s
+/// on the mutants runner), and one that compares the URI once per type
+/// takes about 70 s alone. It stays below the 120 s at which the mutants
+/// nextest profile terminates a test.
+const LINEAR_DEADLINE: Duration = Duration::from_secs(30);
+
 /// `xmi::read` of `input` in `mode`, on a worker thread. Fails the test when
-/// the read panics or does not return within [`DEADLINE`].
-fn read_in_time(what: &str, input: String, mode: Mode) -> Result<ReadOutput, ReadError> {
+/// the read panics or does not return within `deadline`.
+fn read_in_time(
+    what: &str,
+    input: String,
+    mode: Mode,
+    deadline: Duration,
+) -> Result<ReadOutput, ReadError> {
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         // The receiver is gone only after the deadline has already failed the test.
         let _ = sender.send(xmi::read(input.as_bytes(), &options(mode)));
     });
-    match receiver.recv_timeout(DEADLINE) {
+    match receiver.recv_timeout(deadline) {
         Ok(result) => result,
         Err(RecvTimeoutError::Timeout) => {
-            panic!("{ROW}: {what}: a {mode:?} read did not return within {DEADLINE:?}")
+            panic!("{ROW}: {what}: a {mode:?} read did not return within {deadline:?}")
         }
         Err(RecvTimeoutError::Disconnected) => panic!("{ROW}: {what}: a {mode:?} read panicked"),
     }
@@ -890,10 +903,13 @@ fn many_roots_under_a_long_namespace() -> String {
 
 #[test]
 fn lib_compat_004_root_classification_is_linear() {
-    // Each root's namespace value is classified once per read, so 20,000
-    // roots under one 4,000,017-byte URI do not scan it 20,000 times.
+    // 20,000 roots under one 4,000,017-byte URI: a classifier that copies
+    // or rescans the whole URI once per root takes minutes. One that
+    // classifies each root again but stops at the first `sacm`, at byte 12,
+    // stays fast, so this test does not catch a missing per-read cache.
     let what = "20,000 roots under a long SACM-like URI";
-    let error = match read_in_time(what, many_roots_under_a_long_namespace(), Mode::Strict) {
+    let input = many_roots_under_a_long_namespace();
+    let error = match read_in_time(what, input, Mode::Strict, DEADLINE) {
         Ok(output) => panic!(
             "{ROW}: {what}: a strict read returns a document, with {} diagnostics",
             output.diagnostics().len()
@@ -913,13 +929,16 @@ fn lib_compat_004_root_classification_is_linear() {
 
 #[test]
 fn lib_compat_004_type_checks_are_linear() {
-    // `p` and `q` are bound to the same 4,000,017-byte URI: two namespace
+    // `p` and `q` are bound to the same 14,000,017-byte URI: two namespace
     // values. Each is checked against the root's family once, so 60,000
-    // types `q:Claim` do not compare the URI 60,000 times. The input is
-    // about 11 MB and its one SACM-XMI-002 Warning keeps about 4 MB of text,
-    // within the default limits, which the test does not raise.
+    // types `q:Claim` do not compare the URI 60,000 times. The URI is that
+    // long so that the comparisons cost about 20 times the linear read: at
+    // 4,000,017 bytes they cost about 12 s alone against 2 s, a gap no
+    // deadline holds under load. The input is about 31 MB and its one
+    // SACM-XMI-002 Warning keeps about 14 MB of text, within the default
+    // limits, which the test does not raise.
     let what = "60,000 types under a long URI";
-    let uri = long_sacm_like(4_000_000);
+    let uri = long_sacm_like(14_000_000);
     let mut input = format!(
         "<p:ArgumentPackage xmlns:p=\"{uri}\" xmlns:q=\"{uri}\" xmlns:xmi=\"{XMI_NS}\" \
          xmi:id=\"r\">"
@@ -935,7 +954,7 @@ fn lib_compat_004_type_checks_are_linear() {
         input.len() < 33_554_432,
         "{ROW}: setup: the input is within the default size limit"
     );
-    let output = match read_in_time(what, input, Mode::Tolerant) {
+    let output = match read_in_time(what, input, Mode::Tolerant, LINEAR_DEADLINE) {
         Ok(output) => output,
         Err(error) => panic!("{ROW}: {what}: refused: {error}"),
     };
