@@ -4665,6 +4665,9 @@ fn hold(
     }
     let mut read: Vec<Option<Pending>> = read.into_iter().map(Some).collect();
     let outer = Frame::new(outer.to_vec(), None, outer_at);
+    // The written form outside every element (the declaration, the wrapper and the
+    // document's metadata and preserved content) never has more bindings, depth or
+    // attributes than the input's; the document element is the fallback location.
     let mut places = Places::new(outer_at);
     // Each element still to hold, with the scope its parent's content is
     // written in.

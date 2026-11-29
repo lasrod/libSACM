@@ -54,3 +54,9 @@ Changed.
   peak-memory rows re-baselined; the 0093 survivor in `complete_element` measured as cost-only
   (at most 6% slower, bounded by the counted completion), so no control can separate it; nine
   cost-only mutants triaged at their line and column. LIB-COMPAT-024 `implemented`.
+- 2026-11-29 verification: FAIL. Blocking: `xmi::write`'s round-trip docs promised the read's
+  limits after edits too (an edit can nest or name an element past them); two of the nine
+  triaged 0093 mutants (`&&` with `||` in `Text::lacks_scope` and `Node::lacks_scope`) are not
+  cost-only, since a move then reports a descendant as changed. Fix round: the docs (builder);
+  a LIB-COMPAT-023 control for the move's changed ids (builder); the two exclusions removed, a
+  `Deref` mutant triaged, ADR 0041 D11 wording (lead).

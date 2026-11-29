@@ -825,7 +825,7 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// | Input | Peak | Time |
 /// |---|---|---|
 /// | strict: a flat ArgumentPackage of 341,176 named Claims, 98 bytes each: 33.4 MB | 1154 MiB | 2.4 to 2.6 s |
-/// | tolerant: 999,998 preserved `<x/>`, the most the node limit lets through: 4 MB, whose diagnostics keep 18 MB of text | 1326 MiB | 1.9 to 2.0 s |
+/// | tolerant: 999,998 preserved `<x/>`, the most the node limit lets through: 4 MB, whose diagnostics keep 18 MB of text | 1326 MiB | 1.9 to 3.2 s |
 /// | strict: a root with 255 bindings whose 3,905 Claims declare one more each, up to the namespace-copy limit: 281,647 bytes | 18 MiB | 0.24 s |
 ///
 /// - **The second** is mostly the SACM-XMI-003 Warning each preserved element gets.
@@ -2676,8 +2676,9 @@ impl std::error::Error for ReadError {}
 ///   XML 1.0 cannot represent, only a copy stores an id that is no `NCName`, and
 ///   none makes a reference or XMI metadata name an id the document lacks (LIB-EDIT-026).
 /// - **It reads back equal.** A strict read of the output gives a document `==`
-///   to it, under the same depth, binding and attribute limits, and size and
-///   node limits that admit the output.
+///   to it, under [`Limits`] that admit the output. With no edits, the read's own
+///   depth, binding and attribute limits admit it (see [`read`'s
+///   limits](fn@read#limits)); an edit can nest or name an element past them.
 /// - **Exception: no root.** Edits that delete every root leave nothing to
 ///   write ([`WriteError::NoRoot`]).
 /// - **Exception: what a copy brings.** [`CopyElements`](crate::edit::CopyElements)
@@ -2905,7 +2906,7 @@ impl std::error::Error for ReadError {}
 /// - **After a read.** For a document [`read`] returned from B bytes, under
 ///   [`Limits`] with depth limit D and size limit M, the output is at most
 ///   (2·D + 48)·B + 6·M + 8,192 bytes. Each line is indented two spaces per level.
-/// - **Read back** under the read's depth, binding and attribute limits, which
+/// - **Read back,** with no edits, under the read's depth, binding and attribute limits, which
 ///   the read checked on this output, unindented (see [`read`'s
 ///   limits](fn@read#limits)). The size and node limits must admit the output,
 ///   which can be larger than its input.

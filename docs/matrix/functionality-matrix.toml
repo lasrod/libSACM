@@ -9227,6 +9227,7 @@ tests = [
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_a_fragment_keeps_its_own_binding_when_moved",
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_the_changed_ids_are_those_compare_reports",
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_a_strict_document_after_a_move_or_copy_reads_back_equal",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_a_move_lists_only_the_elements_whose_fragments_gain_a_binding",
   "crates/sacm/tests/properties.rs::lib_compat_023_a_read_document_after_accepted_edits_writes_and_reads_back_equal_in_its_mode",
 ]
 notes = "The cost of a move or copy grows with the preserved and metadata elements moved times the bindings declared around the new place; edits have no size limit (the read limits are the guard). Lead decision 2026-11-28: documented, no refusal unless an application meets it."

@@ -1659,3 +1659,37 @@ fn lib_compat_023_a_strict_document_after_a_move_or_copy_reads_back_equal() {
         assert_edited_round_trip(&what, &doc, mode, UUID_COPIED_WRITTEN);
     }
 }
+
+// --- 023.7 A move lists only the elements whose fragments gain a binding ----------------
+
+/// `p` holding the ArgumentPackage `c`, which holds the Claim `n` whose content is
+/// `inner`, beside an empty root `q`. Neither root binds anything for kept content, so
+/// moving `c` into `q` gives no fragment of `n` a binding it lacks.
+fn unchanged_below_a_move(inner: &str) -> String {
+    format!(
+        r#"<xmi:XMI xmlns:xmi="{XMI_NS}" xmlns:sacm="{SACM_NS}"><sacm:ArgumentPackage xmi:id="p"><argumentElement xmi:type="sacm:ArgumentPackage" xmi:id="c"><argumentElement xmi:type="sacm:Claim" xmi:id="n">{inner}</argumentElement></argumentElement></sacm:ArgumentPackage><sacm:ArgumentPackage xmi:id="q"/></xmi:XMI>"#
+    )
+}
+
+#[test]
+fn lib_compat_023_a_move_lists_only_the_elements_whose_fragments_gain_a_binding() {
+    for (what, inner) in [
+        (
+            "(a) n's description content holds an xmi:Extension",
+            r#"<description xmi:id="d"><content><xmi:Extension extender="r"/><value lang="en" content="N"/></content></description>"#,
+        ),
+        (
+            "(b) n's name holds an xmi:Extension",
+            r#"<name lang="en" content="N"><xmi:Extension extender="r"/></name>"#,
+        ),
+    ] {
+        let input = unchanged_below_a_move(inner);
+        let mut doc = read_document(what, &input, Mode::Tolerant);
+        let mutation = applied(what, &mut doc, MoveElement::new("c", "q"));
+        assert_eq!(
+            ids(mutation.changed_ids()),
+            ["c"],
+            "{EDIT_ROW}: {what}: the changed ids of moving c into q"
+        );
+    }
+}

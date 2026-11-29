@@ -145,7 +145,7 @@ at the first attribute over the limit (rejected: the other scan limits locate at
   writes it tolerantly, without indentation, into the pre-parse scan's checks of depth,
   bindings in scope and attributes. The first breach refuses the read, in both modes, with
   `LimitExceeded` and the scan's template, at the input start tag of the element it is written
-  for. So whatever a read accepts writes, in either mode, and reads back under the same depth,
+  for. So whatever a read accepts, once written in either mode, reads back under the same depth,
   binding and attribute limits (D-RT). D10's last sentence ("Output of an element at the limit
   may need a raised limit to read back") is superseded.
 - **The totals stay each file's own.** The size and node limits, namespace copies included,

@@ -365,11 +365,7 @@ fn lib_compat_024_roots_joined_by_proxies_are_refused_where_their_written_bindin
             let what = format!("{what}, 4 bindings");
             let output = read_ok(&what, input.as_bytes(), &four);
             let text = write_tolerantly(&what, &output);
-            if mode == Mode::Tolerant {
-                assert_reads_back_equal(&what, &output, &text, &four);
-            } else {
-                read_ok(&format!("{what}, written"), text.as_bytes(), &four);
-            }
+            assert_reads_back_equal(&what, &output, &text, &four);
         }
     }
 }
@@ -461,11 +457,7 @@ fn lib_compat_024_an_element_written_with_more_attributes_is_refused_at_its_star
             let three = options(mode, Limits::default().with_max_attributes(3));
             let output = read_ok(&what, input.as_bytes(), &three);
             let text = write_tolerantly(&what, &output);
-            if mode == Mode::Tolerant {
-                assert_reads_back_equal(&what, &output, &text, &three);
-            } else {
-                read_ok(&format!("{what}, written"), text.as_bytes(), &three);
-            }
+            assert_reads_back_equal(&what, &output, &text, &three);
         }
     }
 }
