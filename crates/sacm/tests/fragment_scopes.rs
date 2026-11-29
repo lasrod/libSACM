@@ -718,15 +718,18 @@ fn chain_of_roots(roots: usize, claims: usize) -> String {
     text
 }
 
+/// Read under the bindings its write needs, 30,003 in scope at `last` (120 roots of 250,
+/// `xmi`, `sacm` and `q`): a read checks its written form's bindings (LIB-COMPAT-024).
 #[test]
 fn lib_compat_022_a_chain_of_roots_with_many_bindings_reads_in_linear_time() {
     let what = "120 roots, each binding 250 prefixes and moving the next, the last holding \
                 10000 Claims that each keep a binding";
     let input = chain_of_roots(120, 10_000);
+    let options = tolerant().with_limits(Limits::default().with_max_namespace_bindings(30_003));
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         let started = Instant::now();
-        let read = xmi::read(input.as_bytes(), &tolerant());
+        let read = xmi::read(input.as_bytes(), &options);
         // The receiver is gone only after the deadline has already failed the test.
         let _ = sender.send((read.map(|_| ()), started.elapsed()));
     });
@@ -855,15 +858,19 @@ fn text_values_below_a_chain(roots: usize, values: usize) -> String {
     text
 }
 
+/// Read under the bindings its write needs, 15,003 in scope at each value (60 roots of
+/// 250, `xmi`, `sacm` and the value's own): a read checks its written form's bindings
+/// (LIB-COMPAT-024).
 #[test]
 fn lib_compat_022_text_values_below_a_chain_of_roots_read_in_linear_time() {
     let what = "60 roots, each binding 250 prefixes and moving the next, the last holding a \
                 Description with an xmi:Extension and 20000 values, each binding a prefix";
     let input = text_values_below_a_chain(60, 20_000);
+    let options = tolerant().with_limits(Limits::default().with_max_namespace_bindings(15_003));
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         let started = Instant::now();
-        let read = xmi::read(input.as_bytes(), &tolerant());
+        let read = xmi::read(input.as_bytes(), &options);
         // The receiver is gone only after the deadline has already failed the test.
         let _ = sender.send((read.map(|_| ()), started.elapsed()));
     });
@@ -1650,5 +1657,39 @@ fn lib_compat_023_a_strict_document_after_a_move_or_copy_reads_back_equal() {
             "{EDIT_ROW}: {what}: the created ids"
         );
         assert_edited_round_trip(&what, &doc, mode, UUID_COPIED_WRITTEN);
+    }
+}
+
+// --- 023.7 A move lists only the elements whose fragments gain a binding ----------------
+
+/// `p` holding the ArgumentPackage `c`, which holds the Claim `n` whose content is
+/// `inner`, beside an empty root `q`. Neither root binds anything for kept content, so
+/// moving `c` into `q` gives no fragment of `n` a binding it lacks.
+fn unchanged_below_a_move(inner: &str) -> String {
+    format!(
+        r#"<xmi:XMI xmlns:xmi="{XMI_NS}" xmlns:sacm="{SACM_NS}"><sacm:ArgumentPackage xmi:id="p"><argumentElement xmi:type="sacm:ArgumentPackage" xmi:id="c"><argumentElement xmi:type="sacm:Claim" xmi:id="n">{inner}</argumentElement></argumentElement></sacm:ArgumentPackage><sacm:ArgumentPackage xmi:id="q"/></xmi:XMI>"#
+    )
+}
+
+#[test]
+fn lib_compat_023_a_move_lists_only_the_elements_whose_fragments_gain_a_binding() {
+    for (what, inner) in [
+        (
+            "(a) n's description content holds an xmi:Extension",
+            r#"<description xmi:id="d"><content><xmi:Extension extender="r"/><value lang="en" content="N"/></content></description>"#,
+        ),
+        (
+            "(b) n's name holds an xmi:Extension",
+            r#"<name lang="en" content="N"><xmi:Extension extender="r"/></name>"#,
+        ),
+    ] {
+        let input = unchanged_below_a_move(inner);
+        let mut doc = read_document(what, &input, Mode::Tolerant);
+        let mutation = applied(what, &mut doc, MoveElement::new("c", "q"));
+        assert_eq!(
+            ids(mutation.changed_ids()),
+            ["c"],
+            "{EDIT_ROW}: {what}: the changed ids of moving c into q"
+        );
     }
 }

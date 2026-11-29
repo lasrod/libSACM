@@ -9227,6 +9227,7 @@ tests = [
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_a_fragment_keeps_its_own_binding_when_moved",
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_the_changed_ids_are_those_compare_reports",
   "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_a_strict_document_after_a_move_or_copy_reads_back_equal",
+  "crates/sacm/tests/fragment_scopes.rs::lib_compat_023_a_move_lists_only_the_elements_whose_fragments_gain_a_binding",
   "crates/sacm/tests/properties.rs::lib_compat_023_a_read_document_after_accepted_edits_writes_and_reads_back_equal_in_its_mode",
 ]
 notes = "The cost of a move or copy grows with the preserved and metadata elements moved times the bindings declared around the new place; edits have no size limit (the read limits are the guard). Lead decision 2026-11-28: documented, no refusal unless an application meets it."
@@ -9240,13 +9241,38 @@ notes = "The cost of a move or copy grows with the preserved and metadata elemen
 id = "LIB-COMPAT-024"
 area = "COMPAT"
 milestone = "M7"
-title = "A tolerant read accepts only what its tolerant write reads back under the same limits"
-requirement = "A document a tolerant read accepts under some `Limits`, written tolerantly, reads back under the same `Limits`. Today a chain of roots joined by same-file proxies (SACM23-XMI-030), each declaring kept bindings, is accepted, but the write nests the roots, so more namespace bindings are in scope at one element than `max_namespace_bindings` allows and the read of the written file is refused (SACM-SEC-003)."
-source = "Found by the builder of slice 0093 (the chain input of `lib_compat_022_a_chain_of_roots_with_many_bindings_reads_in_linear_time`, 120 roots of 250 bindings); D-RT; LIB-SEC-003; SACM23-XMI-030"
+title = "A read accepts only what its write reads back under the same element limits"
+requirement = "A document `xmi::read` accepts under some `Limits`, in either mode, written by `xmi::write` in either mode, reads back under the same depth, namespace-binding and attribute limits. The read checks its tolerant written form (the strict one wherever a strict write succeeds) as the pre-parse scan checks the input: at each written start tag, the depth, then the bindings in scope, then the attributes. The first breach refuses the read in both modes with `ReadError::LimitExceeded`, SACM-SEC-003 (`/depth`, `/namespace-bindings`, `/attributes`), at the input start tag of the element it is written for, or of the document element for what is written outside every element. The size and node limits, namespace copies included, are measured on each file: a written file can be larger (the write docs bound it) and reads back under limits that admit it (ADR 0041 D3)."
+source = "Found by the builder of slice 0093 (a chain of proxy-moved roots); designer: depth through the C++ name shape, attributes through a moved root's `xmi:type`, a generated `xmi:id` and an element-form reference (8 fixture reads), bindings through a renamed EMF namespace (emf-subclasses.xmi); the maintainer's decisions of 2026-11-29; D-RT; LIB-SEC-003; LIB-SEC-007; ADR 0041 D3, D10 (amendment 3); SACM23-XMI-030; XMI 2.5.1 §7.10.1 (p. 23): \"When following the link from a proxy, the definition of the proxy is replaced by the referenced element.\""
 kind = "xmi"
-status = "planned"
-depends_on = ["LIB-COMPAT-022", "LIB-SEC-003", "SACM23-XMI-030"]
-notes = "Likely fix: the read counts the bindings in scope where a proxy-moved root will be written, and refuses as SACM-SEC-003 when they exceed the limit, as LIB-COMPAT-022 counts completed bindings."
+status = "verified"
+verification = "docs/verification/0094-written-limits.md"
+depends_on = ["LIB-COMPAT-022", "LIB-SEC-003", "LIB-SEC-007", "SACM23-XMI-030"]
+acceptance = [
+  "Roots joined by proxies whose written bindings pass the limit are refused in both modes at the nested root's start tag; under the limit their write needs they read, write and read back `==` with the same bytes.",
+  "An element written with more attributes than it was read with (a moved root's `xmi:type`, a generated `xmi:id`, an element-form reference) is refused at its start tag in both modes; a C++ name shape written deeper is refused tolerantly at its element, and stays a strict `LegacyShape` refusal.",
+  "Every fixture of both crates, read at the least depth, binding and attribute limit it reads under, writes and reads back under that limit.",
+  "The size and node limits, namespace copies included, stay each file's own: a written file may need higher ones to read back.",
+  "Linear cost: the check writes without indentation into the pre-parse scan's checks, after the parse tree is dropped; the peak-memory rows are re-measured.",
+  "The docs say it: the `Limits` rows for depth, bindings and attributes, `xmi::read`'s limits section, `xmi::write`'s output size and strict round trip, and the SACM-SEC-003 row of docs/sacm/diagnostics.md; ADR 0041 amendment 3.",
+]
+code = [
+  "crates/sacm/src/xmi.rs",
+  "crates/sacm/src/xmi/limits.rs",
+  "crates/sacm/src/xmi/output.rs",
+  "crates/sacm/src/xmi/roots.rs",
+  "docs/sacm/diagnostics.md",
+  "docs/adr/0041-read-limits-and-other-sacm-namespaces.md",
+]
+tests = [
+  "crates/sacm/tests/written_limits.rs::lib_compat_024_roots_joined_by_proxies_are_refused_where_their_written_bindings_pass_the_limit",
+  "crates/sacm/tests/written_limits.rs::lib_compat_024_a_chain_reads_under_the_bindings_its_write_needs_and_round_trips",
+  "crates/sacm/tests/written_limits.rs::lib_compat_024_an_element_written_with_more_attributes_is_refused_at_its_start_tag",
+  "crates/sacm/tests/written_limits.rs::lib_compat_024_a_name_shape_written_deeper_is_refused_at_its_element",
+  "crates/sacm/tests/written_limits.rs::lib_compat_024_every_fixture_reads_back_under_the_least_limits_it_reads_under",
+  "crates/sacm/tests/written_limits.rs::lib_compat_024_the_size_and_node_limits_are_each_files_own",
+]
+notes = "Maintainer's decisions of 2026-11-29: refuse such a file up front, in both modes (this replaces ADR 0041 D10's last sentence); size and node limits stay each file's own. Design brief in slice 0094."
 
 [[row]]
 id = "LIB-API-020"

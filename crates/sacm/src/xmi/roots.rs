@@ -189,7 +189,7 @@ use std::rc::Rc;
 use roxmltree::{Attribute, Node};
 
 use super::input::{Locator, is_xml_space, locate};
-use super::limits::{Budget, exceeded};
+use super::limits::{Budget, Places, exceeded};
 use super::namespaces::{
     self, Classes, EMF_XMI_NS, RootNamespace, SACM_NS, SACM_PREFIX, Types, XMI_NS, XMI_PREFIX,
 };
@@ -909,13 +909,15 @@ const DECLARATION: &str = "assertionDeclaration";
 /// (formal/23-05-08 §8.2).
 const GID: &str = "gid";
 
-/// The document whose roots `tree` holds, read with `options`, and the
-/// diagnostics found, located and in input order, not yet sorted. `text` is the text `tree` was parsed from.
+/// The document whose roots `tree` holds, read with `options`, the
+/// diagnostics found, located and in input order, not yet sorted, and where
+/// each element held starts in `text`, the text `tree` was parsed from
+/// (LIB-COMPAT-024).
 pub(super) fn read(
     text: &str,
     tree: &roxmltree::Document<'_>,
     options: &ReadOptions,
-) -> Result<(Document, Vec<Diagnostic>), ReadError> {
+) -> Result<(Document, Vec<Diagnostic>, Places), ReadError> {
     let mode = options.mode;
     let limits = &options.limits;
     let element = tree.root_element();
@@ -999,7 +1001,7 @@ pub(super) fn read(
     let at = element.range().start;
     complete_fragments(&mut metadata, &outer, &found.budget, at)?;
     complete_fragments(&mut outside, &outer, &found.budget, at)?;
-    hold(text, &mut document, roots.read, (&outer, at), &found.budget)?;
+    let places = hold(text, &mut document, roots.read, (&outer, at), &found.budget)?;
     document
         .set_document_metadata(metadata)
         .and_then(|()| document.set_document_preserved(outside))
@@ -1027,7 +1029,7 @@ pub(super) fn read(
     }
     // An edit generates above every id generated here (ADR 0024).
     generator.commit(&mut document);
-    Ok((document, located(text, diagnostics)))
+    Ok((document, located(text, diagnostics), places))
 }
 
 /// `diagnostics`, each located at its byte offset of `text`, in input order.
@@ -4628,7 +4630,9 @@ fn resolve_paths<'a>(
 /// its own laid over it ([`hold_element`]). The scopes are a chain of
 /// [`Frame`]s, one per element whose start tag declares bindings, resolved
 /// only where a fragment is completed. Each scope resolved and the bindings
-/// added are counted into `budget`.
+/// added are counted into `budget`. Returns where each element held starts,
+/// and the document element at `outer_at`, where a breach on the written form
+/// is located (LIB-COMPAT-024).
 ///
 /// # Errors
 ///
@@ -4641,7 +4645,7 @@ fn hold(
     read: Vec<Pending>,
     (outer, outer_at): (&[(String, String)], usize),
     budget: &Budget<'_>,
-) -> Result<(), ReadError> {
+) -> Result<Places, ReadError> {
     let index_of = |order: usize| {
         read.binary_search_by_key(&order, |element| element.order)
             .ok()
@@ -4661,6 +4665,10 @@ fn hold(
     }
     let mut read: Vec<Option<Pending>> = read.into_iter().map(Some).collect();
     let outer = Frame::new(outer.to_vec(), None, outer_at);
+    // The written form outside every element (the declaration, the wrapper and the
+    // document's metadata and preserved content) never has more bindings, depth or
+    // attributes than the input's; the document element is the fallback location.
+    let mut places = Places::new(outer_at);
     // Each element still to hold, with the scope its parent's content is
     // written in.
     let mut pending: Vec<(usize, Rc<Frame>)> = roots
@@ -4670,7 +4678,10 @@ fn hold(
         .collect();
     while let Some((index, parent)) = pending.pop() {
         let scope = match read.get_mut(index).and_then(Option::take) {
-            Some(element) => hold_element(text, document, element, &parent, budget)?,
+            Some(element) => {
+                places.push(element.id.clone(), element.at);
+                hold_element(text, document, element, &parent, budget)?
+            }
             None => parent,
         };
         if let Some(held) = children.get_mut(index) {
@@ -4682,7 +4693,7 @@ fn hold(
             );
         }
     }
-    Ok(())
+    Ok(places)
 }
 
 /// The scope of an element's content for kept content, as a chain: the

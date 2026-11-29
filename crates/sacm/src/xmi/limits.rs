@@ -5,6 +5,9 @@
 //!   scope, the namespace copies and the attributes of each element before roxmltree
 //!   parses.
 //! - **The [`Budget`].** What a read keeps besides the parsed tree.
+//! - **The written form's check** ([`check_written`]). Once a read has built its
+//!   document, the same per-element checks, the copies aside, run on the tolerant write
+//!   of it, without indentation, piece by piece (LIB-COMPAT-024, ADR 0041 D11).
 //!
 //! The scan is one linear pass in document order.
 //!
@@ -28,11 +31,14 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::hash::Hash;
 
-use super::ReadError;
 use super::input::{is_xml_space, locate};
+use super::output::{self, Layout, Sink};
+use super::{Mode, ReadError};
 use crate::diagnostic::template::{self, Template};
 use crate::diagnostic::{Argument, Details, Diagnostic, SourceLocation};
+use crate::model::{Document, ElementId};
 
 /// Bounds on what [`read`](super::read) accepts, so that a hostile or broken
 /// file is refused instead of exhausting memory (LIB-SEC-003).
@@ -42,11 +48,19 @@ use crate::diagnostic::{Argument, Details, Diagnostic, SourceLocation};
 /// | Limit | Default | Checked |
 /// |---|---|---|
 /// | [`max_input_bytes`](Self::max_input_bytes) | 33,554,432 (32 MiB) | on the input's bytes, first; and, in one budget, on what the read keeps besides the parsed tree: the namespace text preserved content keeps, as each element or attribute is kept, and the text of each diagnostic, where it is emitted |
-/// | [`max_depth`](Self::max_depth) | 256 | by a scan before parsing, at each start tag; the document element is depth 1. And as resolved, once every root is read: a root that a same-file proxy moves takes the proxy's depth, and its tree shifts with it (SACM23-XMI-030) |
+/// | [`max_depth`](Self::max_depth) | 256 | by a scan before parsing, at each start tag; the document element is depth 1. And as resolved, once every root is read: a root that a same-file proxy moves takes the proxy's depth, and its tree shifts with it (SACM23-XMI-030). And on the written form, at each written start tag |
 /// | [`max_nodes`](Self::max_nodes) | 1,000,000 | by the parser, for its nodes; by the scan, for the bindings in scope at the elements that declare one |
-/// | [`max_namespace_bindings`](Self::max_namespace_bindings) | 256 | by the scan, at each start tag: one per prefix in scope, the default namespace counted, `xml` not |
-/// | [`max_attributes`](Self::max_attributes) | 256 | by the scan, at each start tag, after the bindings and copies: every attribute but the first namespace declaration of each prefix |
+/// | [`max_namespace_bindings`](Self::max_namespace_bindings) | 256 | by the scan, at each start tag: one per prefix in scope, the default namespace counted, `xml` not. And on the written form, after the depth |
+/// | [`max_attributes`](Self::max_attributes) | 256 | by the scan, at each start tag, after the bindings and copies: every attribute but the first namespace declaration of each prefix. And on the written form, after the bindings |
 ///
+/// - **The written form.** Once a read has built its document, it checks the
+///   tolerant write of it, unindented, as the scan checks the input. A breach
+///   refuses the read, in both modes, at the input start tag of the element written.
+/// - **So what a read accepts** reads back under the same depth, binding and
+///   attribute limits (LIB-COMPAT-024, ADR 0041 D11).
+/// - **The size and node limits are each file's own,** namespace copies
+///   included: a written file can be larger, and reads back under limits that
+///   admit it (ADR 0041 D3).
 /// - **Memory.** The size, depth, binding and node limits bound what a read
 ///   allocates. The bindings in scope that the parser copies count against the
 ///   node limit.
@@ -433,21 +447,33 @@ fn text_bytes(diagnostic: &Diagnostic) -> u64 {
     u64::try_from(length).unwrap_or(u64::MAX)
 }
 
-/// The namespace bindings in scope during the scan: how many declarations of
-/// each prefix are open, and how many prefixes have one.
-#[derive(Default)]
-struct Scope<'t> {
-    /// The open declarations of each prefix; `None` is the default
-    /// namespace.
-    open: HashMap<Option<&'t str>, u32>,
+/// The namespace bindings in scope during a scan: how many declarations of
+/// each prefix are open, and how many prefixes have one, kept as each
+/// declaration opens and closes. A prefix `P` is `None` for the default
+/// namespace.
+struct Scope<P> {
+    /// The open declarations of each prefix.
+    open: HashMap<P, u32>,
     /// The prefixes with at least one open declaration.
     distinct: u64,
 }
 
-impl<'t> Scope<'t> {
+impl<P: Eq + Hash + Clone> Scope<P> {
+    /// No declaration open.
+    fn new() -> Self {
+        Self {
+            open: HashMap::new(),
+            distinct: 0,
+        }
+    }
+
     /// Opens a declaration of `prefix`.
-    fn declare(&mut self, prefix: Option<&'t str>) {
-        let count = self.open.entry(prefix).or_insert(0);
+    fn declare(&mut self, prefix: &P) {
+        // A prefix already counted is not copied again.
+        let count = match self.open.get_mut(prefix) {
+            Some(count) => count,
+            None => self.open.entry(prefix.clone()).or_insert(0),
+        };
         if *count == 0 {
             self.distinct += 1;
         }
@@ -455,8 +481,8 @@ impl<'t> Scope<'t> {
     }
 
     /// Closes a declaration of `prefix`.
-    fn undeclare(&mut self, prefix: Option<&'t str>) {
-        if let Some(count) = self.open.get_mut(&prefix) {
+    fn undeclare(&mut self, prefix: &P) {
+        if let Some(count) = self.open.get_mut(prefix) {
             *count = count.saturating_sub(1);
             if *count == 0 {
                 self.distinct = self.distinct.saturating_sub(1);
@@ -465,77 +491,73 @@ impl<'t> Scope<'t> {
     }
 }
 
-/// The scan of [`scan`]: the depth, bindings and copies of `text` so far.
-struct Scan<'t, 'l> {
-    text: &'t str,
+/// A limit a start tag passes: which, its value, and the template of the
+/// refusal.
+type Breach = (Limit, u64, &'static Template);
+
+/// The per-element checks a scan runs, the same on the input and on a
+/// read's written form: the depth, the bindings and the copies so far.
+struct Checks<'l, P> {
     limits: &'l Limits,
     /// The prefixes each open element declared, innermost last.
-    frames: Vec<Vec<Option<&'t str>>>,
-    scope: Scope<'t>,
+    frames: Vec<Vec<P>>,
+    scope: Scope<P>,
     /// The bindings in scope at each element that declared one, so far.
-    copies: u64,
+    ///
+    /// `None` on the written form, whose copies are its own file's (ADR 0041
+    /// D3, D11).
+    copies: Option<u64>,
 }
 
-impl<'t> Scan<'t, '_> {
-    /// The refusal for `limit` at the `<` at byte `offset`.
-    fn refuse(
-        &self,
-        limit: Limit,
-        max: u64,
-        offset: usize,
-        template: &'static Template,
-    ) -> ReadError {
-        exceeded(limit, max, locate(self.text, offset), template, None)
+impl<'l, P: Eq + Hash + Clone> Checks<'l, P> {
+    /// Nothing open yet, under `limits`, counting the copies if `copies`.
+    fn new(limits: &'l Limits, copies: bool) -> Self {
+        Self {
+            limits,
+            frames: Vec::new(),
+            scope: Scope::new(),
+            copies: copies.then_some(0),
+        }
     }
 
-    /// Checks the element whose start tag at byte `offset` declares
-    /// `declared` and has `attributes` other attributes, then opens it: its
-    /// depth, then the bindings in scope at it, then the copies, then its
-    /// attributes.
-    fn open(
-        &mut self,
-        offset: usize,
-        declared: Vec<Option<&'t str>>,
-        attributes: u64,
-    ) -> Result<(), ReadError> {
+    /// Checks the element whose start tag declares `declared` and has
+    /// `attributes` other attributes, then opens it: its depth, then the
+    /// bindings in scope at it, then the copies, then its attributes. The
+    /// first limit it passes is the breach.
+    fn open(&mut self, declared: Vec<P>, attributes: u64) -> Result<(), Breach> {
+        let limits = self.limits;
         let depth = u64::try_from(self.frames.len())
             .unwrap_or(u64::MAX)
             .saturating_add(1);
-        if depth > self.limits.max_depth {
-            return Err(self.refuse(
-                Limit::Depth,
-                self.limits.max_depth,
-                offset,
-                &template::SEC_003_DEPTH,
-            ));
+        if depth > limits.max_depth {
+            return Err((Limit::Depth, limits.max_depth, &template::SEC_003_DEPTH));
         }
-        for &prefix in &declared {
+        for prefix in &declared {
             self.scope.declare(prefix);
         }
-        if self.scope.distinct > self.limits.max_namespace_bindings {
-            return Err(self.refuse(
+        if self.scope.distinct > limits.max_namespace_bindings {
+            return Err((
                 Limit::NamespaceBindings,
-                self.limits.max_namespace_bindings,
-                offset,
+                limits.max_namespace_bindings,
                 &template::SEC_003_NAMESPACE_BINDINGS,
             ));
         }
-        if !declared.is_empty() {
-            self.copies = self.copies.saturating_add(self.scope.distinct);
-            if self.copies > self.limits.max_nodes {
-                return Err(self.refuse(
-                    Limit::Nodes,
-                    self.limits.max_nodes,
-                    offset,
-                    &template::SEC_003_NAMESPACE_COPIES,
-                ));
+        if let Some(copies) = &mut self.copies {
+            if !declared.is_empty() {
+                *copies = copies.saturating_add(self.scope.distinct);
+                if *copies > limits.max_nodes {
+                    return Err((
+                        Limit::Nodes,
+                        limits.max_nodes,
+                        &template::SEC_003_NAMESPACE_COPIES,
+                    ));
+                }
             }
         }
-        if attributes > self.limits.max_attributes {
-            return Err(self.refuse(
+        if attributes > limits.max_attributes {
+            return Err((
                 Limit::Attributes,
-                self.limits.max_attributes,
-                offset,
+                limits.max_attributes,
                 &template::SEC_003_ATTRIBUTES,
             ));
         }
@@ -548,10 +570,41 @@ impl<'t> Scan<'t, '_> {
         let Some(declared) = self.frames.pop() else {
             return false;
         };
-        for prefix in declared {
+        for prefix in &declared {
             self.scope.undeclare(prefix);
         }
         true
+    }
+}
+
+/// What a scan does at each tag of the text it walks ([`walk`]).
+trait Tags<'t> {
+    /// Checks and opens the element whose start tag `tag` is at byte
+    /// `offset` of the text.
+    fn open(&mut self, offset: usize, tag: StartTag<'t>) -> Result<(), ReadError>;
+
+    /// Closes the innermost open element; `false` if none is open.
+    fn close(&mut self) -> bool;
+}
+
+/// The scan of the input, [`scan`]: a breach refuses at the `<` of its
+/// start tag.
+struct Scan<'t, 'l> {
+    text: &'t str,
+    checks: Checks<'l, Option<&'t str>>,
+}
+
+impl<'t> Tags<'t> for Scan<'t, '_> {
+    fn open(&mut self, offset: usize, tag: StartTag<'t>) -> Result<(), ReadError> {
+        self.checks
+            .open(tag.declared, tag.attributes)
+            .map_err(|(limit, max, template)| {
+                exceeded(limit, max, locate(self.text, offset), template, None)
+            })
+    }
+
+    fn close(&mut self) -> bool {
+        self.checks.close()
     }
 }
 
@@ -561,11 +614,137 @@ impl<'t> Scan<'t, '_> {
 pub(super) fn scan(text: &str, limits: &Limits) -> Result<(), ReadError> {
     let mut scan = Scan {
         text,
-        limits,
-        frames: Vec::new(),
-        scope: Scope::default(),
-        copies: 0,
+        checks: Checks::new(limits, true),
     };
+    walk(text, &mut scan)
+}
+
+/// Where a read's elements start in its input, so that a breach on its
+/// written form is located at the input start tag of the element it is
+/// written for (LIB-COMPAT-024).
+pub(super) struct Places {
+    /// The byte offset of the document element's `<`: `xmi:XMI` when the
+    /// input is wrapped.
+    document: usize,
+    /// Each element held, with the byte offset of its start tag's `<`.
+    elements: Vec<(ElementId, usize)>,
+}
+
+impl Places {
+    /// No element yet, in an input whose document element starts at byte
+    /// `document`.
+    pub(super) fn new(document: usize) -> Self {
+        Self {
+            document,
+            elements: Vec::new(),
+        }
+    }
+
+    /// Records that the element `id` starts at byte `at`.
+    pub(super) fn push(&mut self, id: ElementId, at: usize) {
+        self.elements.push((id, at));
+    }
+
+    /// The byte offset of the start tag of `owner`, or of the document
+    /// element for `None` or an element not recorded. A linear search: it
+    /// runs only for a refusal.
+    fn offset(&self, owner: Option<&ElementId>) -> usize {
+        owner
+            .and_then(|owner| self.elements.iter().find(|(id, _)| id == owner))
+            .map_or(self.document, |&(_, at)| at)
+    }
+}
+
+/// The scan of a read's written form ([`check_written`]): the element
+/// checks, without the copies, over the pieces the writer emits.
+struct Written<'t, 'p, 'l> {
+    /// The input, which a refusal is located in.
+    text: &'t str,
+    places: &'p Places,
+    checks: Checks<'l, Option<String>>,
+}
+
+/// One piece of the written form, written for `owner`, as [`walk`] scans it.
+struct Piece<'w, 't, 'p, 'l, 'o> {
+    written: &'w mut Written<'t, 'p, 'l>,
+    owner: Option<&'o ElementId>,
+}
+
+impl<'s> Tags<'s> for Piece<'_, '_, '_, '_, '_> {
+    fn open(&mut self, _: usize, tag: StartTag<'s>) -> Result<(), ReadError> {
+        let declared = tag
+            .declared
+            .into_iter()
+            .map(|prefix| prefix.map(str::to_owned))
+            .collect();
+        let written = &mut *self.written;
+        written
+            .checks
+            .open(declared, tag.attributes)
+            .map_err(|(limit, max, template)| {
+                let at = written.places.offset(self.owner);
+                exceeded(limit, max, locate(written.text, at), template, None)
+            })
+    }
+
+    fn close(&mut self) -> bool {
+        self.written.checks.close()
+    }
+}
+
+impl Sink for Written<'_, '_, '_> {
+    type Stop = ReadError;
+
+    fn take(&mut self, owner: Option<&ElementId>, out: &mut String) -> Result<(), ReadError> {
+        let scanned = walk(
+            out,
+            &mut Piece {
+                written: self,
+                owner,
+            },
+        );
+        out.clear();
+        scanned
+    }
+}
+
+/// Checks the written form of `document`, which a read of `text` built,
+/// against the depth, binding and attribute limits of `limits`, as [`scan`]
+/// checks the input (LIB-COMPAT-024, ADR 0041 D11).
+///
+/// - **The form** is the tolerant write's, which a strict write's equals
+///   wherever it succeeds, without indentation, scanned piece by piece. If
+///   the tolerant write refuses the document, there is nothing to check.
+/// - **Each written start tag:** the depth, then the bindings in scope, then
+///   the attributes. The size and node limits and the copies are each
+///   file's own (ADR 0041 D3).
+///
+/// # Errors
+///
+/// [`ReadError::LimitExceeded`] for the first breach, with the template of
+/// its limit, at the input start tag of the element it is written for in
+/// `places`, or of the document element for what is written outside every
+/// element.
+pub(super) fn check_written(
+    text: &str,
+    document: &Document,
+    places: &Places,
+    limits: &Limits,
+) -> Result<(), ReadError> {
+    let Ok(plan) = output::plan(document, Mode::Tolerant) else {
+        return Ok(());
+    };
+    let mut written = Written {
+        text,
+        places,
+        checks: Checks::new(limits, false),
+    };
+    output::emit(document, &plan, Layout::Flat, &mut written).map(drop)
+}
+
+/// Walks `text` in document order, as the module docs describe, handing
+/// each start tag and end tag to `tags`.
+fn walk<'t>(text: &'t str, tags: &mut impl Tags<'t>) -> Result<(), ReadError> {
     let mut offset = 0;
     while let Some(rest) = text.get(offset..).filter(|rest| !rest.is_empty()) {
         let length = if rest.starts_with("<!--") {
@@ -578,7 +757,7 @@ pub(super) fn scan(text: &str, limits: &Limits) -> Result<(), ReadError> {
         } else if rest.starts_with("<?") {
             past(rest, "<?", "?>")
         } else if rest.starts_with("</") {
-            if scan.close() {
+            if tags.close() {
                 rest.find('>').map(|end| end + 1)
             } else {
                 None
@@ -586,11 +765,12 @@ pub(super) fn scan(text: &str, limits: &Limits) -> Result<(), ReadError> {
         } else if rest.starts_with('<') {
             match start_tag(rest) {
                 Some(tag) => {
-                    scan.open(offset, tag.declared, tag.attributes)?;
-                    if tag.empty {
-                        scan.close();
+                    let (length, empty) = (tag.length, tag.empty);
+                    tags.open(offset, tag)?;
+                    if empty {
+                        tags.close();
                     }
-                    Some(tag.length)
+                    Some(length)
                 }
                 None => None,
             }
@@ -889,6 +1069,81 @@ mod tests {
         assert!(budget.keep_diagnostic(&diagnostic, 0).is_ok());
         assert!(budget.keep_namespace_text(1, 0).is_err());
         assert_eq!(budget.kept(), 13);
+    }
+
+    /// A document the tolerant write refuses has no written form to check,
+    /// and a breach for no element, or for one not recorded, is located at
+    /// the document element (LIB-COMPAT-024).
+    #[test]
+    fn the_written_form_check_passes_what_the_writer_refuses_and_falls_back_to_the_document() {
+        use super::{Places, check_written};
+        use crate::model::{Document, ElementId};
+        let none = Limits::default()
+            .with_max_depth(0)
+            .with_max_namespace_bindings(0)
+            .with_max_attributes(0);
+        // No root: the tolerant write refuses it (`WriteError::NoRoot`).
+        assert!(check_written("<a/>", &Document::new(), &Places::new(0), &none).is_ok());
+        let mut places = Places::new(3);
+        places.push(ElementId::new("e"), 7);
+        assert_eq!(places.offset(Some(&ElementId::new("e"))), 7);
+        assert_eq!(places.offset(Some(&ElementId::new("f"))), 3);
+        assert_eq!(places.offset(None), 3);
+    }
+
+    /// A preserved child written in its holder's scope is located at the
+    /// holder's start tag, whether it is placed before a typed child or
+    /// written after the last, as the holder closes before a sibling
+    /// (LIB-COMPAT-024). `r1`, which a proxy moves into `r0`, is written
+    /// under `r0`'s binding of `v0`, so its `foo` has 4 bindings in scope.
+    #[test]
+    fn a_preserved_child_written_for_its_holder_is_located_at_the_holder() {
+        use crate::xmi::{Limit, Mode, ReadError, ReadOptions, read};
+        let h = "xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" \
+                 xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\"";
+        let r0 = "<sacm:AssuranceCasePackage xmi:id=\"r0\" xmlns:v0=\"urn:v0\" v0:a=\"1\">\
+                  <assuranceCasePackage xmi:idref=\"r1\"/>";
+        let r1 = "<sacm:AssuranceCasePackage xmi:id=\"r1\"><foo xmlns:w=\"urn:w\"/>";
+        let end = "</sacm:AssuranceCasePackage>";
+        let child = "<assuranceCasePackage xmi:id=\"r2\"/>";
+        let inputs = [
+            // `foo` placed before the typed child `r2`.
+            format!("<xmi:XMI {h}>{r0}{end}{r1}{child}{end}</xmi:XMI>"),
+            // `foo` written as `r1` closes, before its sibling `r2`.
+            format!("<xmi:XMI {h}>{r0}{child}{end}{r1}{end}</xmi:XMI>"),
+        ];
+        let three = Limits::default().with_max_namespace_bindings(3);
+        let options = ReadOptions::default()
+            .with_mode(Mode::Tolerant)
+            .with_limits(three);
+        for input in &inputs {
+            let column = input.find(r1).and_then(|at| u32::try_from(at + 1).ok());
+            let refused = read(input.as_bytes(), &options).err();
+            let found = refused.as_ref().map(|error| {
+                let limit = match error {
+                    ReadError::LimitExceeded { limit, max, .. } => Some((*limit, *max)),
+                    _ => None,
+                };
+                let at = error.location().map(|at| (at.line(), at.column()));
+                (limit, error.template(), at)
+            });
+            assert_eq!(
+                found,
+                Some((
+                    Some((Limit::NamespaceBindings, 3)),
+                    "SACM-SEC-003/namespace-bindings",
+                    column.map(|column| (1, column))
+                )),
+                "LIB-COMPAT-024: {input}"
+            );
+            let four = options
+                .clone()
+                .with_limits(three.with_max_namespace_bindings(4));
+            assert!(
+                read(input.as_bytes(), &four).is_ok(),
+                "LIB-COMPAT-024: {input}"
+            );
+        }
     }
 
     #[test]

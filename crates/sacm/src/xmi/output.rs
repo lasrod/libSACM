@@ -1,8 +1,9 @@
 //! The XMI writer.
 //!
 //! - **Two passes.** [`plan`] checks the document and every element, and resolves what
-//!   each is written as. Only if that succeeds does [`write`] build the `String` from
-//!   the plan.
+//!   each is written as. Only if that succeeds does [`emit`] build the output from the
+//!   plan: whole and indented for [`write`], and flat, piece by piece, for a read's
+//!   check of its written form (LIB-COMPAT-024).
 //! - **No partial output.** So a refusal never leaves any, and the output pass has no
 //!   lookup that could fail.
 //! - **Strict mode.** `plan` refuses preserved content and output that would not be
@@ -68,13 +69,89 @@ const DECLARATION: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
 ///   namespace declarations.
 pub(super) fn write(document: &Document, mode: Mode) -> Result<String, WriteError> {
     let plan = plan(document, mode)?;
+    let Ok(text) = emit(document, &plan, Layout::Indented, &mut Whole);
+    Ok(text)
+}
+
+/// How [`emit`] lays the output out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Layout {
+    /// Two spaces per depth: the pinned form [`write`] writes.
+    Indented,
+    /// No indentation: the form a read checks its element limits on
+    /// (LIB-COMPAT-024, ADR 0041 D11). Otherwise the same bytes.
+    Flat,
+}
+
+/// What [`emit`] hands the output to, piece by piece, as it is written.
+pub(super) trait Sink {
+    /// Why the sink stops the output.
+    type Stop;
+
+    /// Takes `out`, what is written since the last piece: complete tags,
+    /// written for the element `owner`, or outside every element for
+    /// `None`. The sink may clear `out`; what it leaves is kept.
+    fn take(&mut self, owner: Option<&ElementId>, out: &mut String) -> Result<(), Self::Stop>;
+}
+
+/// The sink that keeps the whole output, [`write`]'s.
+struct Whole;
+
+impl Sink for Whole {
+    type Stop = std::convert::Infallible;
+
+    fn take(&mut self, _: Option<&ElementId>, _: &mut String) -> Result<(), Self::Stop> {
+        Ok(())
+    }
+}
+
+/// The output being written, and how it is laid out.
+struct Out {
+    text: String,
+    layout: Layout,
+}
+
+impl std::ops::Deref for Out {
+    type Target = String;
+
+    fn deref(&self) -> &String {
+        &self.text
+    }
+}
+
+impl std::ops::DerefMut for Out {
+    fn deref_mut(&mut self) -> &mut String {
+        &mut self.text
+    }
+}
+
+/// `document` written from `plan`, its [`plan`], in `layout`, each piece
+/// handed to `sink` once it is complete: the declaration and a wrapper's
+/// start tag, and what is written outside every element, for no element;
+/// an element's start tag, with its name, texts and reference elements;
+/// the metadata and preserved children its holder places before it, for
+/// the holder; and the rest of an element through its end tag, for it.
+/// Returns what the sink leaves of the output.
+///
+/// # Errors
+///
+/// The first stop of `sink`; the output is then incomplete.
+pub(super) fn emit<S: Sink>(
+    document: &Document,
+    plan: &[Planned<'_>],
+    layout: Layout,
+    sink: &mut S,
+) -> Result<String, S::Stop> {
     // The XMI metadata and the preserved content outside every element, with
     // how many of their children are written so far, and how many roots
     // (ADR 0035 D3, ADR 0042).
     let mut outside = Placing::new(document.document_metadata(), document.document_preserved());
     let mut roots_written = 0_usize;
     let wrapped = document.roots().nth(1).is_some() || outside.holds_any();
-    let mut out = String::new();
+    let mut out = Out {
+        text: String::new(),
+        layout,
+    };
     out.push_str(DECLARATION);
     out.push('\n');
     let base = if wrapped {
@@ -83,19 +160,22 @@ pub(super) fn write(document: &Document, mode: Mode) -> Result<String, WriteErro
     } else {
         0
     };
+    sink.take(None, &mut out.text)?;
 
     // The elements whose start tag is written and whose end tag is not, the
     // innermost last. The plan is in pre-order, so an element's parent is
     // on this stack when the element comes.
     let mut open: Vec<Open<'_, '_>> = Vec::new();
-    for planned in &plan {
+    for planned in plan {
         let parent = planned.element.parent().map(SacmElement::id);
         while let Some(top) = open.last() {
             if Some(top.planned.element.id()) == parent {
                 break;
             }
             if let Some(top) = open.pop() {
+                let owner = top.planned.element.id();
                 close(&mut out, base + open.len(), top);
+                sink.take(Some(owner), &mut out.text)?;
             }
         }
         let depth = base + open.len();
@@ -105,9 +185,11 @@ pub(super) fn write(document: &Document, mode: Mode) -> Result<String, WriteErro
         if let Some(top) = open.last_mut() {
             top.placing.push(&mut out, depth, Some(top.written));
             top.written = top.written.saturating_add(1);
+            sink.take(Some(top.planned.element.id()), &mut out.text)?;
         } else {
             outside.push(&mut out, depth, Some(roots_written));
             roots_written = roots_written.saturating_add(1);
+            sink.take(None, &mut out.text)?;
         }
         let placing = Placing::new(planned.element.metadata(), planned.element.preserved());
         let as_elements = push_start_tag(&mut out, depth, planned);
@@ -147,9 +229,12 @@ pub(super) fn write(document: &Document, mode: Mode) -> Result<String, WriteErro
         } else {
             out.push_str(" />\n");
         }
+        sink.take(Some(planned.element.id()), &mut out.text)?;
     }
     while let Some(top) = open.pop() {
+        let owner = top.planned.element.id();
         close(&mut out, base + open.len(), top);
+        sink.take(Some(owner), &mut out.text)?;
     }
     outside.push(&mut out, base, None);
 
@@ -158,7 +243,8 @@ pub(super) fn write(document: &Document, mode: Mode) -> Result<String, WriteErro
         push_wrapper_name(&mut out);
         out.push_str(">\n");
     }
-    Ok(out)
+    sink.take(None, &mut out.text)?;
+    Ok(out.text)
 }
 
 /// Writes the start tag of `planned` at `depth`, up to its `>`: its name,
@@ -166,7 +252,7 @@ pub(super) fn write(document: &Document, mode: Mode) -> Result<String, WriteErro
 /// and gid, its flags, declaration and references, its string-valued
 /// attributes, and its preserved attributes. Returns the ends written in the element form instead
 /// ([`ends_as_elements`]).
-fn push_start_tag(out: &mut String, depth: usize, planned: &Planned<'_>) -> Vec<ReferenceEnd> {
+fn push_start_tag(out: &mut Out, depth: usize, planned: &Planned<'_>) -> Vec<ReferenceEnd> {
     indent(out, depth);
     out.push('<');
     push_tag(out, &planned.tag);
@@ -278,7 +364,7 @@ fn push_kept_attributes(
 /// `<end href="…" />`, each on its own line at `depth` (XMI 2.5.1 rule 2l;
 /// ADR 0040 D4), in order.
 fn push_reference_elements(
-    out: &mut String,
+    out: &mut Out,
     depth: usize,
     element: SacmElement<'_>,
     ends: &[ReferenceEnd],
@@ -350,7 +436,7 @@ impl<'a> Placing<'a> {
     /// Writes, at `depth`, the children not written yet that are placed
     /// before the typed child at index `before`, or all of them for `None`:
     /// the metadata children first, then the preserved ones (ADR 0042).
-    fn push(&mut self, out: &mut String, depth: usize, before: Option<usize>) {
+    fn push(&mut self, out: &mut Out, depth: usize, before: Option<usize>) {
         if let Some(metadata) = self.metadata {
             push_placed(out, depth, metadata, &mut self.metadata_placed, before);
         }
@@ -365,7 +451,7 @@ impl<'a> Placing<'a> {
 /// all of them for `None`, each on its own line, and counts them in
 /// `written` (ADR 0033).
 fn push_placed(
-    out: &mut String,
+    out: &mut Out,
     depth: usize,
     preserved: &Preserved,
     written: &mut usize,
@@ -389,7 +475,7 @@ fn push_placed(
 /// preserved children not written yet, then its end tag.
 /// Its proxies come last, one line each, `<role href="…" />`, in held order
 /// (ADR 0040 amendment 1, A3).
-fn close(out: &mut String, depth: usize, mut top: Open<'_, '_>) {
+fn close(out: &mut Out, depth: usize, mut top: Open<'_, '_>) {
     top.placing.push(out, depth + 1, None);
     for proxy in top.planned.element.proxies() {
         push_href_element(out, depth + 1, proxy.role(), proxy.href());
@@ -400,7 +486,7 @@ fn close(out: &mut String, depth: usize, mut top: Open<'_, '_>) {
 /// Writes `<tag href="…" />` on its own line at `depth`: a cross-document
 /// reference, a proxy, or the `expression` of an `ExpressionLangString`, the
 /// value escaped (XMI 2.5.1 rule 2m; ADR 0040 D4).
-fn push_href_element(out: &mut String, depth: usize, tag: &str, href: &Href) {
+fn push_href_element(out: &mut Out, depth: usize, tag: &str, href: &Href) {
     indent(out, depth);
     out.push('<');
     out.push_str(tag);
@@ -497,7 +583,7 @@ fn escape_text_into(out: &mut String, text: &str) {
 }
 
 /// One element, checked, with what it is written as.
-struct Planned<'a> {
+pub(super) struct Planned<'a> {
     /// The element.
     element: SacmElement<'a>,
     /// Its element name.
@@ -527,7 +613,7 @@ enum Tag {
 /// element in document order (see [`unrepresentable`]); and returns every
 /// element in that order with what it is written as. Everything a document
 /// holds is written, so these are the only refusals.
-fn plan(document: &Document, mode: Mode) -> Result<Vec<Planned<'_>>, WriteError> {
+pub(super) fn plan(document: &Document, mode: Mode) -> Result<Vec<Planned<'_>>, WriteError> {
     if document.roots().next().is_none() {
         // An `xmi:XMI` holding only XMI metadata holds no package, which a
         // reader refuses (`ReadError::NoPackage`), so it is not written.
@@ -784,7 +870,7 @@ struct Part<'a> {
 /// attributes, after the bindings they need (ADR 0042): a `name`, or a
 /// `value` of a `content`, `key` or `location`. Metadata children make it a
 /// start and an end tag, with each child on its own line between them.
-fn push_lang_string(out: &mut String, depth: usize, tag: &str, value: &LangString, part: Part<'_>) {
+fn push_lang_string(out: &mut Out, depth: usize, tag: &str, value: &LangString, part: Part<'_>) {
     indent(out, depth);
     out.push('<');
     out.push_str(tag);
@@ -830,7 +916,7 @@ fn push_lang_string(out: &mut String, depth: usize, tag: &str, value: &LangStrin
 /// value under it, in order, each metadata child of the role element before
 /// the value it was read before; with no values and no metadata children,
 /// one empty element (ADR 0025).
-fn push_text(out: &mut String, depth: usize, role: TextRole, text: &Text) {
+fn push_text(out: &mut Out, depth: usize, role: TextRole, text: &Text) {
     indent(out, depth);
     out.push('<');
     out.push_str(role.name());
@@ -857,7 +943,7 @@ fn push_text(out: &mut String, depth: usize, role: TextRole, text: &Text) {
 }
 
 /// Writes the end tag `</tag>` on its own line at `depth`.
-fn push_end(out: &mut String, depth: usize, tag: &str) {
+fn push_end(out: &mut Out, depth: usize, tag: &str) {
     indent(out, depth);
     out.push_str("</");
     out.push_str(tag);
@@ -886,7 +972,7 @@ fn push_tag(out: &mut String, tag: &Tag) {
 }
 
 /// Writes the end tag of `tag` on its own line at `depth`.
-fn push_end_tag(out: &mut String, depth: usize, tag: &Tag) {
+fn push_end_tag(out: &mut Out, depth: usize, tag: &Tag) {
     indent(out, depth);
     out.push_str("</");
     push_tag(out, tag);
@@ -933,8 +1019,11 @@ fn push_attribute_name(out: &mut String, local: &str) {
     out.push_str("=\"");
 }
 
-/// Writes two spaces per `depth`.
-fn indent(out: &mut String, depth: usize) {
+/// Writes two spaces per `depth`, or nothing in the flat layout.
+fn indent(out: &mut Out, depth: usize) {
+    if out.layout == Layout::Flat {
+        return;
+    }
     for _ in 0..depth {
         out.push_str("  ");
     }
@@ -1065,6 +1154,82 @@ mod tests {
         let back = read_back(&out);
         assert!(back == document, "{out}");
         assert_eq!(write(&back, Mode::Tolerant).ok(), Some(out));
+    }
+
+    /// What [`emit`](super::emit) hands its sink: each non-empty piece, with
+    /// the id of the element it is written for.
+    #[derive(Default)]
+    struct Pieces(Vec<(Option<String>, String)>);
+
+    impl super::Sink for Pieces {
+        type Stop = std::convert::Infallible;
+
+        fn take(&mut self, owner: Option<&ElementId>, out: &mut String) -> Result<(), Self::Stop> {
+            if !out.is_empty() {
+                let owner = owner.map(|id| id.as_str().to_owned());
+                self.0.push((owner, std::mem::take(out)));
+            }
+            Ok(())
+        }
+    }
+
+    /// The flat layout is the indented output with no indentation, handed
+    /// over piece by piece, each for the element it is written for
+    /// (LIB-COMPAT-024): slice 0093's root moved by a same-file proxy, whose
+    /// kept `foo` is written with its holder's rest.
+    #[test]
+    fn the_flat_layout_is_the_indented_output_without_indentation() {
+        use super::{Layout, emit, plan};
+        use crate::xmi::{ReadOptions, read};
+        let input = concat!(
+            "<xmi:XMI xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" ",
+            "xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\">",
+            "<sacm:AssuranceCasePackage xmi:id=\"case\" xmlns:v=\"urn:v\" v:a=\"1\">",
+            "<argumentPackage xmi:idref=\"args\"/></sacm:AssuranceCasePackage>",
+            "<sacm:ArgumentPackage xmi:id=\"args\"><foo/></sacm:ArgumentPackage></xmi:XMI>"
+        );
+        let options = ReadOptions::default().with_mode(Mode::Tolerant);
+        let document = match read(input.as_bytes(), &options) {
+            Ok(output) => output.into_document(),
+            Err(error) => panic!("LIB-COMPAT-024: the input is refused: {error}"),
+        };
+        let Ok(indented) = write(&document, Mode::Tolerant) else {
+            panic!("LIB-COMPAT-024: the tolerant write refuses the document");
+        };
+        let unindented: String = indented
+            .lines()
+            .flat_map(|line| [line.trim_start_matches(' '), "\n"])
+            .collect();
+        assert_ne!(indented, unindented, "LIB-COMPAT-024: nothing is indented");
+        let Ok(planned) = plan(&document, Mode::Tolerant) else {
+            panic!("LIB-COMPAT-024: the tolerant plan refuses the document");
+        };
+        let mut pieces = Pieces::default();
+        let Ok(rest) = emit(&document, &planned, Layout::Flat, &mut pieces);
+        assert_eq!(rest, "", "LIB-COMPAT-024: the sink took every piece");
+        let flat: String = pieces.0.iter().map(|(_, piece)| piece.as_str()).collect();
+        assert_eq!(flat, unindented, "LIB-COMPAT-024: the flat layout");
+        let owners: Vec<(Option<&str>, &str)> = pieces
+            .0
+            .iter()
+            .map(|(owner, piece)| (owner.as_deref(), piece.lines().next().unwrap_or("")))
+            .collect();
+        assert_eq!(
+            owners,
+            [
+                (None, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"),
+                (
+                    Some("case"),
+                    "<sacm:AssuranceCasePackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
+                     xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" xmi:id=\"case\" \
+                     xmlns:v=\"urn:v\" v:a=\"1\">"
+                ),
+                (Some("args"), "<argumentPackage xmi:id=\"args\">"),
+                (Some("args"), "<foo xmlns:v=\"urn:v\" />"),
+                (Some("case"), "</sacm:AssuranceCasePackage>"),
+            ],
+            "LIB-COMPAT-024: the pieces and their owners"
+        );
     }
 
     #[test]
