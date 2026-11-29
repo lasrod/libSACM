@@ -28,8 +28,13 @@ const ROW: &str = "SACM23-XMI-025";
 
 const MODES: [Mode; 2] = [Mode::Strict, Mode::Tolerant];
 
-/// How long one read may take, in debug, for the largest input here.
-const DEADLINE: Duration = Duration::from_secs(5);
+/// How long the read of
+/// [`sacm23_xmi_025_many_padded_ids_after_xsi_type_are_located_in_linear_time`]
+/// may take. It guards quadratic work, not speed: the read takes about 0.9 s
+/// alone in a debug build and more under load, and one that rescans the
+/// input from its start for each location takes about 240 s alone. It stays
+/// below the 120 s at which the mutants nextest profile terminates a test.
+const DEADLINE: Duration = Duration::from_secs(30);
 
 /// Marks, in a test input, where an attribute, a start tag or a refusal is
 /// expected.
