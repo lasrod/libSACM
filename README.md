@@ -37,9 +37,9 @@ what that covers and how it is checked.
 
 | | |
 |---|---|
-| Released | 0.5.0, on 2026-11-29: the 1.0 candidate. The API is pre-1.0 and not stable yet. |
+| Released | 0.5.1, on 2026-12-05: 0.5.0, the 1.0 candidate, with undo snapshots that hold what each step changed. The API is pre-1.0 and not stable yet. |
 | Done | Milestones M0 to M7: the foundation through the compliance claims, then the 1.0 candidate's API, guide, primer, examples, property tests, fuzzing, coverage and semver checks. |
-| Next | 1.0, once consumers have tried 0.5.0. |
+| Next | 1.0, once consumers have tried 0.5. In progress: M8, large cases. |
 
 The [functionality matrix](docs/matrix/functionality-matrix.md) shows what is verified,
 requirement by requirement; nothing else is claimed.

@@ -12,12 +12,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-05
+
 ### Changed
 
 - `Document::clone` shares everything with the original, and an edit copies only what it
   changes. An undo history kept by the `edit` recipe now holds about what each step changed,
   not a copy of the document per step: 100 one-name edits of a 4,440-element document hold
   about 0.7 MB, not 100 copies. The recipe and the API are unchanged [LIB-EDIT-027].
+- In exchange, element lookups and `xmi::write` are slower on large documents: writing 17,760
+  elements took about 39 ms instead of 18 ms in one release-build measurement
+  [LIB-EDIT-027].
 
 ## [0.5.0] - 2026-11-29
 
