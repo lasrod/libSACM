@@ -3628,6 +3628,7 @@ tests = [
   "crates/sacm/tests/preserved_edits.rs::lib_compat_003_a_reference_to_a_name_id_stays_ref_001_after_a_delete",
   "crates/sacm/tests/preserved_edits.rs::lib_compat_003_a_rebound_sacm_prefix_is_kept_under_ns1",
   "crates/sacm/tests/unread_content.rs::lib_compat_003_document_level_content_moves_with_root_edits",
+  "crates/sacm/tests/unread_content.rs::lib_compat_003_an_id_the_document_preserves_stays_in_use_after_its_last_reference_goes",
   "crates/sacm/tests/unread_content.rs::lib_compat_003_document_preserved_content_is_one_difference",
   "crates/sacm/tests/unread_content.rs::lib_compat_003_wrapper_content_is_document_level_preserved_content_in_place",
   "crates/sacm/tests/unread_content.rs::lib_compat_003_deleting_every_root_beside_document_level_content_is_no_root",

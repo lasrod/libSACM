@@ -22,8 +22,9 @@ use sacm::compare::{Difference, semantic_compare};
 use sacm::diagnostic::{self, Code, Diagnostic, Severity, SourceLocation};
 use sacm::edit::{
     self, CreateArgumentPackage, CreateClaim, DeleteElement, EditError, ReorderElements,
+    SetReferences,
 };
-use sacm::model::{Document, ElementId, LangString, SacmElement};
+use sacm::model::{Document, ElementId, LangString, ReferenceEnd, SacmElement};
 use sacm::xmi::{self, Mode, ReadError, ReadOptions, ReadOutput, WriteError, WriteOptions};
 
 const API_011: &str = "LIB-API-011";
@@ -788,6 +789,60 @@ fn lib_compat_003_document_level_content_moves_with_root_edits() {
             "xmi:id=\"c\"",
             "xmi:id=\"d\"",
         ],
+    );
+}
+
+/// An id the document's own preserved content holds stays in use when the
+/// last reference that names it goes: removing the reference frees no id
+/// the document still writes (ADR 0035 D3).
+#[test]
+fn lib_compat_003_an_id_the_document_preserves_stays_in_use_after_its_last_reference_goes() {
+    let input = format!(
+        "<xmi:XMI xmlns:xmi=\"{XMI_NS}\" xmlns:sacm=\"{SACM_NS}\">\
+         <xmi:foo xmi:id=\"x\"/>\
+         <sacm:ArgumentPackage xmi:id=\"p\"><name content=\"P\"/>\
+         <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c\" metaClaim=\"x\">\
+         <name content=\"C\"/></argumentElement>\
+         </sacm:ArgumentPackage>\
+         </xmi:XMI>"
+    );
+    let what = "xmi:foo with the id x, and the metaClaim of c naming x";
+    let mut doc = tolerant(COMPAT_003, what, &input).into_document();
+    assert!(
+        doc.is_id_in_use("x") && !doc.contains("x"),
+        "{COMPAT_003}: setup: x is not an id in use that identifies no element"
+    );
+    assert_eq!(
+        doc.referrers("x").len(),
+        1,
+        "{COMPAT_003}: setup: the metaClaim of c does not name x"
+    );
+
+    if let Err(error) = edit::apply(&mut doc, SetReferences::clear("c", ReferenceEnd::MetaClaim)) {
+        panic!("{COMPAT_003}: clearing the metaClaim of c was refused: {error:?}");
+    }
+    assert!(
+        doc.referrers("x").is_empty(),
+        "{COMPAT_003}: setup: a reference still names x after the clear"
+    );
+    assert!(
+        doc.is_id_in_use("x"),
+        "{COMPAT_003}: x is not in use once its last reference goes, though the document's \
+         preserved content still holds it"
+    );
+    let create = CreateClaim::new("p", LangString::new("D")).with_id("x");
+    match edit::apply(&mut doc, create) {
+        Err(EditError::DuplicateId { .. }) => {}
+        other => panic!(
+            "{COMPAT_003}: a create with the id x, which the document's preserved content \
+             holds, is not refused as a duplicate id: {other:?}"
+        ),
+    }
+    let text = write_tolerant(COMPAT_003, "after the clear", &doc);
+    assert_eq!(
+        text.matches("xmi:id=\"x\"").count(),
+        1,
+        "{COMPAT_003}: the tolerant write does not hold exactly one xmi:id=\"x\"\n{text}"
     );
 }
 
