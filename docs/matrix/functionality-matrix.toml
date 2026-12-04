@@ -9905,7 +9905,8 @@ title = "Undo snapshots share what did not change"
 requirement = "`Document::clone` shares everything with the original, and an edit of either copies only the parts it writes. So a history of N snapshots taken by the LIB-EDIT-011 recipe holds memory in proportion to what the N steps changed: the elements they edited, added or removed, the child list of each parent whose children they added, removed or reordered, and the index entries of the ids whose use changed. It does not hold N copies of the document. Taking a clone costs a few kilobytes plus a pointer per 64 elements. The recipe and every LIB-EDIT-011 guarantee are unchanged: a restored copy is `==` to the document before the change and writes the same XMI, preserved content included; it keeps its revision and generated-id counters; one atomic call or an accepted draft is one step; it works in `wasm32-unknown-unknown` with no threads. No public API changes, and the library gains no dependency."
 source = "GitHub issue #133 (Assurance Forge, 2026-12-04: 100 one-statement edits at 17,730 elements hold 1.63 GB, 0.99 of a whole clone per step); ADR 0037 amendment 1 and ADR 0036 amendment 2 (accepted by the maintainer, 2026-12-04); LIB-EDIT-011; the `cap` dev-dependency approved by the maintainer, 2026-12-04"
 kind = "editing"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0097-shared-snapshots.md"
 depends_on = ["LIB-EDIT-011", "LIB-EDIT-014"]
 code = ["crates/sacm/src/model/shared.rs", "crates/sacm/src/model/document.rs", "crates/sacm/src/model.rs", "crates/sacm/src/edit.rs", "crates/sacm/Cargo.toml", "docs/adr/0037-undo-is-the-applications.md", "docs/adr/0036-moving-and-copying-elements.md"]
 tests = [

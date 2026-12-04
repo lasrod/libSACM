@@ -1,8 +1,8 @@
 ---
 slice: 0097
 name: shared-snapshots
-state: in-progress
-step: verification
+state: done
+step: close
 rows: [LIB-EDIT-027]
 mode: pr
 ---
@@ -46,3 +46,6 @@ amendment 1 and ADR 0036 amendment 2. Tests count memory with the `cap` dev-depe
 - 2026-12-04 implementation: builder step 2; snapshot_memory passes (text ~6-7 KB per step,
   ratios 1.11 text and 1.44 structure). The design's 5-line Cost bullet broke the 4-line
   docs-style limit (lib_doc_011): split into "Cost." and "Clone and depth." (lead's wording).
+- 2026-12-04 verification: PASS (LIB-EDIT-027; LIB-EDIT-011 re-checked), no blocking
+  findings. Fix round by the lead: mutants exclusions re-pinned and `release_holder`
+  unexcluded, ADR 0031 note, read cost recorded in ADR 0037 amendment 1; three follow-ups.

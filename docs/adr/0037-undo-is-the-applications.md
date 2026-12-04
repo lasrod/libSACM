@@ -114,6 +114,10 @@ Replaces Decision 3:
   shared chunks of 64, each element shared on its own; each id index in 256 shared shards;
   the document's own preserved content shared. Deleting no longer compacts the storage: a
   deleted element leaves 16 bytes until the document is dropped.
+- **Cost to reads.** Each element sits behind its own pointer, and each id lookup hashes the
+  id for its shard and again in it. Measured in slice 0097 (release build, a loaded machine,
+  17,760 elements): `xmi::write` 17.6 to 39.3 ms, `==` 13.9 to 17.2 ms, a lookup of every id
+  0.49 to 0.92 ms; `Document::clone` 13 ms to 5 µs.
 - **Unchanged:** Decisions 1, 2 and 4, the recipe, its tests and the public API. This is the
   alternative "Cheaper copies through structural sharing" above. Inverse operations stay out.
 

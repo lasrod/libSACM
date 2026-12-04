@@ -135,7 +135,9 @@ SACM 2.3 is silent on editing, so the assurance-forge C++ library's design is th
 ## Consequences
 
 - The arena compacts on delete. Handles are remapped, and reference counts are released.
-  This is O(n) per delete.
+  This is O(n) per delete. *(Superseded by ADR 0037 amendment 1, LIB-EDIT-027: a delete
+  frees the deleted elements' entries and remaps no handle; reference counts are still
+  released.)*
 - `edit::apply`, `apply_preview`, `batch` and `apply_all` (ADR 0032) are the public
   mutations, and each is atomic.
 - Revision values depend on how many documents the process has made. Tests compare them only
