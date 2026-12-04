@@ -48,4 +48,5 @@ exclude_re = [
   '^crates/sacm/src/validation/metadata\.rs:191:71: replace == with != in walk_fragments$',
   '^crates/sacm/src/model/document\.rs:\d+:\d+: replace && with \|\| in Document::remove_elements$',
   '^crates/sacm/src/model/shared\.rs:\d+:\d+: replace Shards<V>::values -> impl Iterator<Item =&V> with ::std::iter::empty\(\)$',
+  '^crates/sacm/src/model/document\.rs:\d+:\d+: replace Document::check_handles with \(\)$',
 ]

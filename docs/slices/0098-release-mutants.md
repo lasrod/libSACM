@@ -32,3 +32,6 @@ Quality rows: acceptance by the lead. docs/releasing.md step 3; ADR 0006 amendme
 - 2026-12-05 lead: a seventh shard missed `shared.rs:297:9 Shards<V>::values -> empty()`,
   which only feeds the debug-only `check_handles` (equivalent). Both equivalents triaged
   and excluded by the lead; the `is_unused` gap goes to the builder.
+- 2026-12-05 lead: shard 26, the last, missed the seventh re-pinned equivalent
+  (`Text::holds_fragment`) and `document.rs:1577:9 replace Document::check_handles with ()`,
+  the debug-only check itself (equivalent; triaged and excluded). The run is fully accounted.
