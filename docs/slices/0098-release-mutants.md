@@ -1,8 +1,8 @@
 ---
 slice: 0098
 name: release-mutants
-state: in-progress
-step: tests
+state: done
+step: close
 rows: [LIB-QA-007, LIB-COMPAT-003]
 mode: pr
 ---
@@ -35,3 +35,5 @@ Quality rows: acceptance by the lead. docs/releasing.md step 3; ADR 0006 amendme
 - 2026-12-05 lead: shard 26, the last, missed the seventh re-pinned equivalent
   (`Text::holds_fragment`) and `document.rs:1577:9 replace Document::check_handles with ()`,
   the debug-only check itself (equivalent; triaged and excluded). The run is fully accounted.
+- 2026-12-05 verification: PASS at 53e4d0a (LIB-QA-007, LIB-COMPAT-003); 25c3f0a alone failed
+  the config check on an escape, fixed in 53e4d0a. Wording fixed with the verifier's text.
