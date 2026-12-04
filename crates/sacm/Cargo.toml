@@ -45,6 +45,9 @@ sacm = { path = ".", features = ["test-support"] }
 serde_json = "1.0.128"
 # Property tests with shrinking (LIB-RT-004, ADR 0046 D1). 1.12 needs Rust 1.88; MSRV is 1.85.
 proptest = { version = "1.11", default-features = false, features = ["std"] }
+# Counts live heap bytes in tests/snapshot_memory.rs (LIB-EDIT-027) without unsafe code in
+# the crate (the maintainer, 2026-12-04). MIT OR Apache-2.0, no dependencies.
+cap = "0.1.2"
 
 [lints]
 workspace = true

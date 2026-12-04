@@ -92,7 +92,8 @@ A `Document` is the centre. Each call below takes one or returns one.
 
 - **Ownership.** A `Document` owns its root packages, in document order, and every
   element under them.
-- **Storage.** Elements live in a private arena with an `ElementId` index.
+- **Storage.** Elements live in a private arena with an `ElementId` index; clones share
+  both until an edit writes (LIB-EDIT-027).
 - **Containment.** An ordered list of children, each admitted by a SACM composite role of
   its parent (LIB-API-008; the role table is crate-private).
 - **References.** They are ids.

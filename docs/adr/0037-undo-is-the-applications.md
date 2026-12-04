@@ -94,3 +94,31 @@ undo and a collaboration design.
   editing becomes a requirement. The maintainer is unsure whether it will.
 - **Cheaper copies through structural sharing inside `Document`.** Internal, with no API
   change. It can be done later as a performance row.
+
+## Amendment 1 (2026-12-04): a step holds what it changed (LIB-EDIT-027)
+
+Replaces Decision 3:
+
+3. **Cost:** a step holds what its call changed, not a copy of the document. A
+   `Document::clone` shares the elements and the id indexes with the original, and an edit
+   copies only the parts it writes. The application chooses the depth.
+
+- **Why.** Assurance Forge measured 0.5.0 (GitHub issue #133): a clone held as much as the
+  document (16.5 MB at 17,730 elements), so 100 one-statement edits held 1.63 GB, and about
+  35,000 elements came near wasm32's 4 GB.
+- **What a step holds:** the elements it edits, adds or removes; the child list and sibling
+  slots of a parent whose children change; the index entries of the ids whose use
+  changes, in shards of about 1/256 of an index; and per clone, a pointer per 64 elements
+  and two tables of 256 pointers.
+- **How:** private copy-on-write storage on `std::sync::Arc`, no new dependency: elements in
+  shared chunks of 64, each element shared on its own; each id index in 256 shared shards;
+  the document's own preserved content shared. Deleting no longer compacts the storage: a
+  deleted element leaves 16 bytes until the document is dropped.
+- **Cost to reads.** Each element sits behind its own pointer, and each id lookup hashes the
+  id for its shard and again in it. Measured in slice 0097 (release build, a loaded machine,
+  17,760 elements): `xmi::write` 17.6 to 39.3 ms, `==` 13.9 to 17.2 ms, a lookup of every id
+  0.49 to 0.92 ms; `Document::clone` 13 ms to 5 µs.
+- **Unchanged:** Decisions 1, 2 and 4, the recipe, its tests and the public API. This is the
+  alternative "Cheaper copies through structural sharing" above. Inverse operations stay out.
+
+*Amendment 1 status: accepted (the maintainer, 2026-12-04).*

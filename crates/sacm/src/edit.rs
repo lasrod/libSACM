@@ -265,9 +265,12 @@
 //!   next create may generate the id an undone create had. An application that needs
 //!   ids unique across its history gives its own.
 //! - **Previews.** A preview taken before an undone change applies again after the undo.
-//! - **Cost.** A step costs one clone, in time and memory proportional to the document:
-//!   about 1.4 to 2.3 ms and 3.3 MiB at 5,500 elements in a release build. The
-//!   application chooses the limit.
+//! - **Cost.** A clone shares everything with the document, and an edit copies only what
+//!   it changes. So a step holds what its call changed (the elements it edits, adds or
+//!   removes, the child list of a parent whose children change, and the index entries of
+//!   the ids involved), not a copy of the document.
+//! - **Clone and depth.** Taking a clone costs a few kilobytes plus a pointer per 64
+//!   elements. The application chooses how many steps to keep.
 //!
 //! ```
 //! use std::collections::VecDeque;

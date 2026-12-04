@@ -108,6 +108,7 @@ mod lang_string;
 mod preserved;
 mod reference;
 mod revision;
+mod shared;
 mod subclass;
 
 pub use argumentation::{AssertionDeclaration, ParseAssertionDeclarationError};
