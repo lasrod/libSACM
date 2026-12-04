@@ -55,6 +55,11 @@ id = "M7"
 title = "1.0 candidate, released as 0.5.0"
 goal = "The API and docs meant for 1.0, released as 0.5.0 so consumers can try them before 1.0 freezes them: the breaking changes and additions Assurance Forge asked for (lasrod/libSACM#113), a public API review, short and structured documentation everywhere with a user guide and primer, property tests, fuzzing, coverage and semver checks (the maintainer, 2026-11-26)."
 
+[[milestone]]
+id = "M8"
+title = "Large cases"
+goal = "What Assurance Forge's 1.0 (February 2027) needs to keep cases of 20,000 to 35,000 SACM elements responsive, native and in `wasm32-unknown-unknown`: first, undo snapshots whose memory grows with what an edit changed, not with the document (lasrod/libSACM#133)."
+
 # ---------------------------------------------------------------------------
 # Areas
 # ---------------------------------------------------------------------------
@@ -7706,13 +7711,13 @@ id = "LIB-EDIT-011"
 area = "EDIT"
 milestone = "M3"
 title = "Undo: the decided approach"
-requirement = "Undo and redo are the application's: the `edit` module docs show a history of whole documents, a `Document::clone` taken before each successful `edit::apply`, `edit::apply_preview`, `edit::batch` or `edit::apply_all` and restored with `std::mem::replace`, so one operation, one batch or an accepted draft (`CopyElements` in a batch) is one step. A restored clone is `==` to the document before the change and writes the same XMI, preserved content included; it has the revision and the generated-id counters it had, so the next create generates the id an undone create had (D-ID; an application that needs ids unique across its history gives its own, ADR 0031), and a preview taken before an undone change applies again after the undo. The docs say a step costs one clone, in time and memory proportional to the document, and leave the depth to the application. The crate has no history type and no inverse operations (ADR 0037, D-UNDO)."
+requirement = "Undo and redo are the application's: the `edit` module docs show a history of whole documents, a `Document::clone` taken before each successful `edit::apply`, `edit::apply_preview`, `edit::batch` or `edit::apply_all` and restored with `std::mem::replace`, so one operation, one batch or an accepted draft (`CopyElements` in a batch) is one step. A restored clone is `==` to the document before the change and writes the same XMI, preserved content included; it has the revision and the generated-id counters it had, so the next create generates the id an undone create had (D-ID; an application that needs ids unique across its history gives its own, ADR 0031), and a preview taken before an undone change applies again after the undo. The docs say what a step costs (LIB-EDIT-027) and leave the depth to the application. The crate has no history type and no inverse operations (ADR 0037, D-UNDO)."
 source = "Q-UNDO and D-RESULT; D-UNDO; GitHub issue #61; ADR 0037 (accepted by the maintainer, 2026-11-17)"
 kind = "editing"
 status = "verified"
 verification = "docs/verification/0058-undo-recipe.md"
 depends_on = ["LIB-EDIT-005", "LIB-EDIT-009", "LIB-EDIT-014", "LIB-EDIT-018"]
-notes = "Requirements from Assurance Forge (GitHub issue #61, 2026-11-14), input to Q-UNDO: one user action, even a batch (LIB-EDIT-014), is one undo step; accepting a draft `Document` into the main one is one step; the generated ids after an undo are specified (reused or not); history is per document and in memory; memory use is bounded for cases of thousands of elements. The web client sends changes as operations, which favours inverse operations over snapshots. Measured 2026-11-15 (release build, flat package of claims): `Document::clone` 0.26 ms at 1,000 elements, 1.4 ms at 5,000, 7.8 ms at 20,000; `==` and `semantic_compare` 0.8 ms at 5,000 but 12-16 ms at 20,000 (super-linear)."
+notes = "Requirements from Assurance Forge (GitHub issue #61, 2026-11-14), input to Q-UNDO: one user action, even a batch (LIB-EDIT-014), is one undo step; accepting a draft `Document` into the main one is one step; the generated ids after an undo are specified (reused or not); history is per document and in memory; memory use is bounded for cases of thousands of elements. The web client sends changes as operations, which favours inverse operations over snapshots. Measured 2026-11-15 (release build, flat package of claims): `Document::clone` 0.26 ms at 1,000 elements, 1.4 ms at 5,000, 7.8 ms at 20,000; `==` and `semantic_compare` 0.8 ms at 5,000 but 12-16 ms at 20,000 (super-linear). Slice 0097: the cost per step is now LIB-EDIT-027's (ADR 0037 amendment 1); the requirement's cost sentence changes; re-check there."
 code = ["crates/sacm/src/edit.rs", "crates/sacm/tests/undo.rs", "docs/adr/0037-undo-is-the-applications.md"]
 tests = [
   "crates/sacm/tests/undo.rs::lib_edit_011_undoing_a_batch_restores_an_equal_document_that_writes_the_same_xmi_and_generates_the_same_next_id",
@@ -9891,6 +9896,31 @@ tests = [
   "crates/sacm/tests/freed_ids.rs::lib_edit_026_accepted_edits_keep_a_strictly_writable_document_strictly_writable",
 ]
 verification = "docs/verification/0090-named-ids.md"
+
+[[row]]
+id = "LIB-EDIT-027"
+area = "EDIT"
+milestone = "M8"
+title = "Undo snapshots share what did not change"
+requirement = "`Document::clone` shares everything with the original, and an edit of either copies only the parts it writes. So a history of N snapshots taken by the LIB-EDIT-011 recipe holds memory in proportion to what the N steps changed: the elements they edited, added or removed, the child list of each parent whose children they added, removed or reordered, and the index entries of the ids whose use changed. It does not hold N copies of the document. Taking a clone costs a few kilobytes plus a pointer per 64 elements. The recipe and every LIB-EDIT-011 guarantee are unchanged: a restored copy is `==` to the document before the change and writes the same XMI, preserved content included; it keeps its revision and generated-id counters; one atomic call or an accepted draft is one step; it works in `wasm32-unknown-unknown` with no threads. No public API changes, and the library gains no dependency."
+source = "GitHub issue #133 (Assurance Forge, 2026-12-04: 100 one-statement edits at 17,730 elements hold 1.63 GB, 0.99 of a whole clone per step); ADR 0037 amendment 1 and ADR 0036 amendment 2 (accepted by the maintainer, 2026-12-04); LIB-EDIT-011; the `cap` dev-dependency approved by the maintainer, 2026-12-04"
+kind = "editing"
+status = "implemented"
+depends_on = ["LIB-EDIT-011", "LIB-EDIT-014"]
+code = ["crates/sacm/src/model/shared.rs", "crates/sacm/src/model/document.rs", "crates/sacm/src/model.rs", "crates/sacm/src/edit.rs", "crates/sacm/Cargo.toml", "docs/adr/0037-undo-is-the-applications.md", "docs/adr/0036-moving-and-copying-elements.md"]
+tests = [
+  "crates/sacm/tests/shared_snapshots.rs::lib_edit_027_an_edit_of_a_clone_changes_neither_the_original_nor_another_clone",
+  "crates/sacm/tests/shared_snapshots.rs::lib_edit_027_a_long_history_of_shared_clones_undoes_and_redoes_exactly",
+  "crates/sacm/tests/shared_snapshots.rs::lib_edit_027_a_batch_that_fails_changes_neither_the_document_nor_its_clones",
+  "crates/sacm/tests/snapshot_memory.rs::lib_edit_027_a_history_of_clones_holds_memory_in_proportion_to_what_its_steps_changed",
+]
+acceptance = [
+  "`lib_edit_027_an_edit_of_a_clone_changes_neither_the_original_nor_another_clone`: on the slice's tolerant FIXTURE (preserved content on the document, a package and a claim; part ids; a reference), ten edits (SetName, SetContent, CreateClaim, recursive DeleteElement of a package, SetReferences, MoveElement, an accepted draft by CopyElements and SetName in one batch, SetFlag over a preserved attribute, ReorderElements of roots, ReorderElements of children), each made both on a clone while a sibling clone is kept and on the original after a clone is kept: the edited document differs from before; every unedited one is `==` to before, writes the same tolerant XMI bytes, and keeps its revision, next generated claim id, referrers of c1 and c2, `is_id_in_use` of the part ids and `contains` of every element.",
+  "`lib_edit_027_a_long_history_of_shared_clones_undoes_and_redoes_exactly`: 41 recipe steps (4 rounds of 10 edits of every kind, then a recursive delete) with a History of limit 100; undoing 41 times and redoing 41 times, each state is `==` to a tolerant re-read of its recorded XMI and writes the same bytes, with the recorded revision and next generated claim id; a 42nd redo returns false.",
+  "`lib_edit_027_a_batch_that_fails_changes_neither_the_document_nor_its_clones`: a batch that writes then returns `Err`, one that panics (caught), a `preview_batch`, and a refused `apply_all`, each leave the document and a kept clone `==` to before, writing the original bytes, with their revision and next generated claim id.",
+  "`lib_edit_027_a_history_of_clones_holds_memory_in_proportion_to_what_its_steps_changed`, alone in `tests/snapshot_memory.rs` with a `cap::Cap` global allocator: documents of 1,110 and 4,440 elements (packages of 100 claims and 10 inferences built with `apply_all`); 100 SetName steps, each after a kept clone, hold at most (step+1) x 16 x bytes-per-element after every step; 100 structural steps (create, delete with ScrubReferences, SetReferences, move) hold at most (step+1) x 48 x bytes-per-element; the held bytes at 4,440 elements are at most 1.5 times (text) and 2.5 times (structure) those at 1,110. On 0.5.0 code the text bound fails at step 0. The bounds are not raised.",
+  "Docs: the `edit` module's \"# Undo and redo\" Cost bullet and `Document`'s rustdoc say a clone shares everything and a step holds what it changed, with the slice brief's wording; the recipe doctest is unchanged and passes; every LIB-EDIT-011 test passes unchanged; ADR 0037 amendment 1 and ADR 0036 amendment 2 are in place.",
+]
 
 [[row]]
 id = "LIB-DOC-010"

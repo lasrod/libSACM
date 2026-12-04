@@ -1,12 +1,14 @@
 //! The document and its read-only element views.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::fmt;
+use std::sync::Arc;
 
 use super::containment::{Role, role};
 use super::lang_string::has_key;
+use super::shared::{Arena, Shards};
 use super::{
     AbstractClass, AssertionDeclaration, Attr, ElementId, ElementKind, Flag, Href, LangString,
     MultiLangString, Preserved, Proxy, ReferenceEnd, Revision, Subclass, declared_bindings,
@@ -31,8 +33,11 @@ use super::{
 ///   and the order of elements of every kind, and moves, copies and deletes them
 ///   ([`MoveElement`](crate::edit::MoveElement), [`CopyElements`](crate::edit::CopyElements),
 ///   [`DeleteElement`](crate::edit::DeleteElement)).
-/// - **Cloning** copies all of it, preserved content included, and the counters that
-///   generated ids continue from. The copy is independent of the original.
+/// - **Cloning is cheap.** A clone shares the original's elements and indexes, and an edit
+///   of either copies only what it changes: a few kilobytes plus a pointer per 64 elements
+///   per clone, then about what each edit changed ([undo](crate::edit#undo-and-redo)).
+/// - **A clone is independent.** It has the same content, preserved content included, and
+///   the counters that generated ids continue from; an edit of one never changes the other.
 /// - **No recursion.** Cloning, dropping and traversal do not recurse, so arbitrarily deep
 ///   nesting is safe, in preserved content too.
 ///
@@ -146,22 +151,25 @@ serializable::<sacm::edit::Operation>();
 )]
 #[derive(Clone)]
 pub struct Document {
-    /// Every element, in insertion order. A node's position is its handle.
-    nodes: Vec<Node>,
+    /// Every element by handle, in insertion order, with its slot (LIB-EDIT-027).
+    ///
+    /// Clones share it until one writes. A deleted element's handle stays empty and is not
+    /// reused.
+    nodes: Arena<Node>,
     /// The handles of the root elements, in document order.
     roots: Vec<usize>,
     /// The handle of each element by id. Only looked up, never iterated, so
     /// nothing observable depends on its order.
-    index: HashMap<ElementId, usize>,
+    index: Shards<usize>,
     /// How each id that is not in `index` is used. Derived from the nodes; only looked up,
-    /// never iterated. (One map, not two, keeps `Document` the size it was.)
+    /// never iterated.
     ///
     /// - **An id that identifies no element.** The `xmi:id` of a `name` (ADR 0024), of a
     ///   `content` or `key`, or of a `value` in one (ADR 0025). It shares the file's id
     ///   space though [`get`](Self::get) does not look in it.
     /// - **A target of references** (ADR 0026), so that a generated id never makes a
     ///   dangling reference resolve. An element id that references hold is counted here too.
-    other_ids: HashMap<ElementId, IdUse>,
+    other_ids: Shards<IdUse>,
     /// The `n` of the last id generated for each kind (`claim_<n>`, ADR 0019).
     ///
     /// A kind with none generated yet is absent. Advanced only when a generated id is used,
@@ -174,13 +182,14 @@ pub struct Document {
     ///
     /// It is the attributes of the `xmi:XMI` element besides its XMI metadata, and its
     /// children that are neither a root nor XMI metadata, such as an `xmi:foo` XMI does not
-    /// define, placed among the roots.
-    preserved: Option<Box<Preserved>>,
+    /// define, placed among the roots. Clones share it until one writes.
+    preserved: Option<Arc<Preserved>>,
     /// The XMI metadata outside every element (ADR 0042); `None` when it holds none.
     ///
     /// It is the metadata attributes of the `xmi:XMI` element, such as `xmi:uuid`, and its
-    /// XMI elements, such as `xmi:Documentation`, placed among the roots.
-    metadata: Option<Box<Preserved>>,
+    /// XMI elements, such as `xmi:Documentation`, placed among the roots. Clones share it
+    /// until one writes.
+    metadata: Option<Arc<Preserved>>,
 }
 
 impl Default for Document {
@@ -188,10 +197,10 @@ impl Default for Document {
     /// [`Document::new`].
     fn default() -> Self {
         Self {
-            nodes: Vec::new(),
+            nodes: Arena::default(),
             roots: Vec::new(),
-            index: HashMap::new(),
-            other_ids: HashMap::new(),
+            index: Shards::default(),
+            other_ids: Shards::default(),
             id_counters: BTreeMap::new(),
             revision: Revision::fresh(),
             preserved: None,
@@ -284,13 +293,9 @@ struct Node {
     ///
     /// They are no elements of this document, so no id use and no child list counts them.
     proxies: Vec<Proxy>,
-    /// The handle of the containing element; `None` for a root.
+    /// The handle of the containing element; `None` for a root. Its index among its
+    /// parent's children, or among the roots, is its slot in the arena (ADR 0036 D3).
     parent: Option<usize>,
-    /// The element's index among its parent's children, or among the roots.
-    ///
-    /// Derived from `children` and `roots`, so that [`Document::referrers`] can order
-    /// holders by document order without walking the document (ADR 0036 D3).
-    slot: usize,
     /// The role of the parent's class that holds the element: `Some` exactly
     /// when it has a parent.
     role: Option<Role>,
@@ -425,7 +430,7 @@ impl Document {
     /// ```
     #[must_use]
     pub fn element_count(&self) -> usize {
-        self.nodes.len()
+        self.nodes.live()
     }
 
     /// Every element in document order, pre-order (parents before children).
@@ -594,7 +599,7 @@ impl Document {
         let node = self.insert_handle(parent, kind, id, name, None, None)?;
         for &(flag, value) in flags {
             debug_assert!(flag.owner().admits(kind), "the kind has the flag");
-            *self.nodes[node].flag_mut(flag) = value;
+            *self.node_mut(node).flag_mut(flag) = value;
         }
         for (end, targets) in references {
             debug_assert!(
@@ -633,8 +638,9 @@ impl Document {
             "only a Resource has a location"
         );
         let node = self.insert_handle(parent, kind, id, Some(name), None, None)?;
-        self.nodes[node].strings = strings;
-        self.nodes[node].location = location.map(Text::new);
+        let added = self.node_mut(node);
+        added.strings = strings;
+        added.location = location.map(Text::new);
         self.refresh_expressions(node);
         Ok(())
     }
@@ -662,7 +668,7 @@ impl Document {
             "the kind holds each attribute"
         );
         let node = self.insert_handle(parent, kind, id, Some(name), None, None)?;
-        self.nodes[node].strings = strings;
+        self.node_mut(node).strings = strings;
         for (end, targets) in references {
             debug_assert!(
                 reference_problem(kind, end, &targets).is_none(),
@@ -692,7 +698,7 @@ impl Document {
         }
         let parent = match parent {
             None => None,
-            Some(parent_id) => match self.index.get(parent_id) {
+            Some(parent_id) => match self.index.get(parent_id.as_str()) {
                 Some(&parent) => Some(parent),
                 None => return Err(InsertError::UnknownParent(parent_id.clone())),
             },
@@ -720,42 +726,46 @@ impl Document {
             None
         };
 
-        let node = self.nodes.len();
+        let node = self.nodes.handles();
         let slot = if let Some(parent) = parent {
-            self.nodes[parent].children.push(node);
-            self.nodes[parent].children.len() - 1
+            let children = &mut self.node_mut(parent).children;
+            children.push(node);
+            children.len() - 1
         } else {
             self.roots.push(node);
             self.roots.len() - 1
         };
         self.index.insert(id.clone(), node);
-        self.nodes.push(Node {
-            id,
-            kind,
-            gid: None,
-            name,
-            name_id: None,
-            content: content.map(Text::new),
-            key: key.map(Text::new),
-            location: None,
-            strings: Vec::new(),
-            assertion_declaration: kind
-                .is_a(AbstractClass::Assertion)
-                .then(AssertionDeclaration::default),
-            is_citation: false,
-            is_abstract: false,
-            is_counter: false,
-            references: Vec::new(),
-            hrefs: Vec::new(),
-            proxies: Vec::new(),
-            parent,
+        let pushed = self.nodes.push(
+            Node {
+                id,
+                kind,
+                gid: None,
+                name,
+                name_id: None,
+                content: content.map(Text::new),
+                key: key.map(Text::new),
+                location: None,
+                strings: Vec::new(),
+                assertion_declaration: kind
+                    .is_a(AbstractClass::Assertion)
+                    .then(AssertionDeclaration::default),
+                is_citation: false,
+                is_abstract: false,
+                is_counter: false,
+                references: Vec::new(),
+                hrefs: Vec::new(),
+                proxies: Vec::new(),
+                parent,
+                role,
+                children: Vec::new(),
+                preserved: None,
+                metadata: None,
+                name_metadata: None,
+            },
             slot,
-            role,
-            children: Vec::new(),
-            preserved: None,
-            metadata: None,
-            name_metadata: None,
-        });
+        );
+        debug_assert_eq!(pushed, node, "the arena gives out the next handle");
         self.refresh_expressions(node);
         Ok(node)
     }
@@ -823,20 +833,18 @@ impl Document {
         id: &ElementId,
         declaration: AssertionDeclaration,
     ) -> Result<(), SetAssertionDeclarationError> {
-        let Some(&node) = self.index.get(id) else {
+        let Some(&node) = self.index.get(id.as_str()) else {
             return Err(SetAssertionDeclarationError::UnknownElement(id.clone()));
         };
-        let node = &mut self.nodes[node];
-        match node.assertion_declaration.as_mut() {
-            Some(current) => {
-                *current = declaration;
-                Ok(())
-            }
-            None => Err(SetAssertionDeclarationError::NotAnAssertion(
+        // Read first: a refusal copies nothing (LIB-EDIT-027).
+        if self.nodes[node].assertion_declaration.is_none() {
+            return Err(SetAssertionDeclarationError::NotAnAssertion(
                 id.clone(),
-                node.kind,
-            )),
+                self.nodes[node].kind,
+            ));
         }
+        self.node_mut(node).assertion_declaration = Some(declaration);
+        Ok(())
     }
 
     /// Sets the `xmi:id` of the name of the element `owner` (ADR 0024); on an
@@ -850,7 +858,7 @@ impl Document {
         owner: &ElementId,
         name_id: ElementId,
     ) -> Result<(), String> {
-        let Some(&node) = self.index.get(owner) else {
+        let Some(&node) = self.index.get(owner.as_str()) else {
             return Err(format!("the document has no element {:?}", owner.as_str()));
         };
         if self.nodes[node].name.is_none() {
@@ -862,8 +870,8 @@ impl Document {
         if self.is_id_in_use(name_id.as_str()) {
             return Err(format!("the id {:?} is already in use", name_id.as_str()));
         }
-        self.other_ids.entry(name_id.clone()).or_default().owner = Some(node);
-        self.nodes[node].name_id = Some(name_id);
+        self.other_ids.get_or_default(&name_id).owner = Some(node);
+        self.node_mut(node).name_id = Some(name_id);
         Ok(())
     }
 
@@ -881,7 +889,7 @@ impl Document {
         owner: &ElementId,
         preserved: Preserved,
     ) -> Result<(), String> {
-        let Some(&node) = self.index.get(owner) else {
+        let Some(&node) = self.index.get(owner.as_str()) else {
             return Err(format!("the document has no element {:?}", owner.as_str()));
         };
         if self.nodes[node].preserved.is_some() {
@@ -895,15 +903,15 @@ impl Document {
         }
         check_preserved_ids(self, &preserved)?;
         for id in &preserved.ids {
-            let used = self.other_ids.entry(id.clone()).or_default();
+            let used = self.other_ids.get_or_default(id);
             used.owner = Some(node);
             used.preserved = true;
         }
         for id in &preserved.references {
-            let used = self.other_ids.entry(id.clone()).or_default();
+            let used = self.other_ids.get_or_default(id);
             used.references = used.references.saturating_add(1);
         }
-        self.nodes[node].preserved = Some(Box::new(preserved));
+        self.node_mut(node).preserved = Some(Box::new(preserved));
         Ok(())
     }
 
@@ -924,7 +932,7 @@ impl Document {
         of_name: bool,
         metadata: Preserved,
     ) -> Result<(), String> {
-        let Some(&node) = self.index.get(owner) else {
+        let Some(&node) = self.index.get(owner.as_str()) else {
             return Err(format!("the document has no element {:?}", owner.as_str()));
         };
         let held = if of_name {
@@ -948,9 +956,9 @@ impl Document {
         self.hold_metadata(Some(node), &metadata);
         let metadata = Some(Box::new(metadata));
         if of_name {
-            self.nodes[node].name_metadata = metadata;
+            self.node_mut(node).name_metadata = metadata;
         } else {
-            self.nodes[node].metadata = metadata;
+            self.node_mut(node).metadata = metadata;
         }
         Ok(())
     }
@@ -960,7 +968,7 @@ impl Document {
     /// as a reference (ADR 0042 D5). The caller has checked its ids.
     fn hold_metadata(&mut self, owner: Option<usize>, metadata: &Preserved) {
         for id in &metadata.ids {
-            let used = self.other_ids.entry(id.clone()).or_default();
+            let used = self.other_ids.get_or_default(id);
             match owner {
                 Some(node) => {
                     used.owner = Some(node);
@@ -970,7 +978,7 @@ impl Document {
             }
         }
         for id in &metadata.references {
-            let used = self.other_ids.entry(id.clone()).or_default();
+            let used = self.other_ids.get_or_default(id);
             used.references = used.references.saturating_add(1);
         }
     }
@@ -996,10 +1004,10 @@ impl Document {
     /// checked (ADR 0025). Refuses, with the reason, an unknown element; on
     /// an error the document is unchanged.
     pub(crate) fn set_gid(&mut self, id: &ElementId, gid: Option<String>) -> Result<(), String> {
-        let Some(&node) = self.index.get(id) else {
+        let Some(&node) = self.index.get(id.as_str()) else {
             return Err(format!("the document has no element {:?}", id.as_str()));
         };
-        self.nodes[node].gid = gid;
+        self.node_mut(node).gid = gid;
         Ok(())
     }
 
@@ -1014,18 +1022,18 @@ impl Document {
         attribute: StringAttribute,
         value: Option<String>,
     ) -> Result<(), String> {
-        let Some(&node) = self.index.get(id) else {
+        let Some(&node) = self.index.get(id.as_str()) else {
             return Err(format!("the document has no element {:?}", id.as_str()));
         };
-        let node = &mut self.nodes[node];
-        if !attribute.is_held_by(node.kind) {
+        let kind = self.nodes[node].kind;
+        if !attribute.is_held_by(kind) {
             return Err(format!(
-                "the {} {:?} has no {}",
-                node.kind,
+                "the {kind} {:?} has no {}",
                 id.as_str(),
                 attribute.name()
             ));
         }
+        let node = self.node_mut(node);
         let held = node
             .strings
             .iter()
@@ -1050,7 +1058,7 @@ impl Document {
         flag: Flag,
         value: bool,
     ) -> Result<(), String> {
-        let Some(&node) = self.index.get(id) else {
+        let Some(&node) = self.index.get(id.as_str()) else {
             return Err(format!("the document has no element {:?}", id.as_str()));
         };
         let kind = self.nodes[node].kind;
@@ -1061,7 +1069,7 @@ impl Document {
                 flag.name()
             ));
         }
-        *self.nodes[node].flag_mut(flag) = value;
+        *self.node_mut(node).flag_mut(flag) = value;
         Ok(())
     }
 
@@ -1077,7 +1085,7 @@ impl Document {
         end: ReferenceEnd,
         targets: Vec<ElementId>,
     ) -> Result<(), String> {
-        let Some(&node) = self.index.get(owner) else {
+        let Some(&node) = self.index.get(owner.as_str()) else {
             return Err(format!("the document has no element {:?}", owner.as_str()));
         };
         if let Some(problem) = reference_problem(self.nodes[node].kind, end, &targets) {
@@ -1091,13 +1099,17 @@ impl Document {
     /// what it held, and counts each use of an id: the change of
     /// [`set_references`](Self::set_references), once it is checked.
     fn hold_references(&mut self, node: usize, end: ReferenceEnd, targets: Vec<ElementId>) {
-        let references = &mut self.nodes[node].references;
+        let references = &mut self
+            .nodes
+            .get_mut(node)
+            .expect("invariant: the document lists only handles it holds")
+            .references;
         let old = match references.iter().position(|(held, _)| *held == end) {
             Some(position) => references.remove(position).1,
             None => Vec::new(),
         };
         for target in &targets {
-            let used = self.other_ids.entry(target.clone()).or_default();
+            let used = self.other_ids.get_or_default(target);
             used.references = used.references.saturating_add(1);
             used.holders.push(node);
         }
@@ -1128,7 +1140,7 @@ impl Document {
         end: ReferenceEnd,
         hrefs: Vec<Href>,
     ) -> Result<(), String> {
-        let Some(&node) = self.index.get(owner) else {
+        let Some(&node) = self.index.get(owner.as_str()) else {
             return Err(format!("the document has no element {:?}", owner.as_str()));
         };
         let held = &self.nodes[node];
@@ -1148,7 +1160,7 @@ impl Document {
                 end.name()
             ));
         }
-        let ends = &mut self.nodes[node].hrefs;
+        let ends = &mut self.node_mut(node).hrefs;
         ends.retain(|(end_held, _)| *end_held != end);
         if !hrefs.is_empty() {
             ends.push((end, hrefs));
@@ -1166,7 +1178,7 @@ impl Document {
         owner: &ElementId,
         proxies: Vec<Proxy>,
     ) -> Result<(), String> {
-        let Some(&node) = self.index.get(owner) else {
+        let Some(&node) = self.index.get(owner.as_str()) else {
             return Err(format!("the document has no element {:?}", owner.as_str()));
         };
         let kind = self.nodes[node].kind;
@@ -1180,7 +1192,7 @@ impl Document {
                 proxy.role()
             ));
         }
-        self.nodes[node].proxies = proxies;
+        self.node_mut(node).proxies = proxies;
         Ok(())
     }
 
@@ -1199,10 +1211,10 @@ impl Document {
     /// Applies `release` to the use of `id` in `other_ids`, and drops the
     /// entry once nothing uses the id.
     fn release(&mut self, id: &ElementId, release: impl FnOnce(&mut IdUse)) {
-        if let Some(used) = self.other_ids.get_mut(id) {
+        if let Some(used) = self.other_ids.get_mut(id.as_str()) {
             release(used);
             if used.is_unused() {
-                self.other_ids.remove(id);
+                self.other_ids.remove(id.as_str());
             }
         }
     }
@@ -1222,7 +1234,7 @@ impl Document {
         role: TextRole,
         text: Text,
     ) -> Result<(), String> {
-        let Some(&node) = self.index.get(owner) else {
+        let Some(&node) = self.index.get(owner.as_str()) else {
             return Err(format!("the document has no element {:?}", owner.as_str()));
         };
         let kind = self.nodes[node].kind;
@@ -1258,16 +1270,16 @@ impl Document {
                 return Err(format!("the id {:?} is already in use", id.as_str()));
             }
         }
-        if let Some(held) = self.nodes[node].text_mut(role).take() {
+        if let Some(held) = self.node_mut(node).text_mut(role).take() {
             self.release_text(&held);
         }
         for id in text.ids() {
-            self.other_ids.entry(id.clone()).or_default().owner = Some(node);
+            self.other_ids.get_or_default(id).owner = Some(node);
         }
         for metadata in text.metadata() {
             self.hold_metadata(Some(node), metadata);
         }
-        *self.nodes[node].text_mut(role) = Some(text);
+        *self.node_mut(node).text_mut(role) = Some(text);
         self.refresh_expressions(node);
         Ok(())
     }
@@ -1275,11 +1287,14 @@ impl Document {
     /// Removes the `role` of the element `owner`, and frees its ids (ADR
     /// 0029). Changes nothing when the document has no element `owner`.
     pub(crate) fn remove_text(&mut self, owner: &ElementId, role: TextRole) {
-        let Some(&node) = self.index.get(owner) else {
+        let Some(&node) = self.index.get(owner.as_str()) else {
             return;
         };
-        if let Some(old) = self.nodes[node].text_mut(role).take() {
-            self.release_text(&old);
+        // Read first: removing a text it lacks copies nothing (LIB-EDIT-027).
+        if self.nodes[node].text(role).is_some() {
+            if let Some(old) = self.node_mut(node).text_mut(role).take() {
+                self.release_text(&old);
+            }
         }
         self.refresh_expressions(node);
     }
@@ -1301,12 +1316,12 @@ impl Document {
     /// `ModelElement`; changes nothing when the document has no element
     /// `id`.
     pub(crate) fn replace_name(&mut self, id: &ElementId, name: LangString) {
-        if let Some(&node) = self.index.get(id) {
+        if let Some(&node) = self.index.get(id.as_str()) {
             debug_assert!(
                 self.nodes[node].kind.is_a(AbstractClass::ModelElement),
                 "only a ModelElement has a name"
             );
-            self.nodes[node].name = Some(name);
+            self.node_mut(node).name = Some(name);
             self.refresh_expressions(node);
         }
     }
@@ -1322,18 +1337,18 @@ impl Document {
     pub(crate) fn reorder(&mut self, parent: Option<&ElementId>, order: &[ElementId]) -> bool {
         let handles: Vec<usize> = order
             .iter()
-            .filter_map(|id| self.index.get(id).copied())
+            .filter_map(|id| self.index.get(id.as_str()).copied())
             .collect();
         let parent = match parent {
             None => None,
-            Some(parent) => match self.index.get(parent) {
+            Some(parent) => match self.index.get(parent.as_str()) {
                 Some(&parent) => Some(parent),
                 None => return false,
             },
         };
         let held = match parent {
             None => &mut self.roots,
-            Some(parent) => &mut self.nodes[parent].children,
+            Some(parent) => &mut self.node_mut(parent).children,
         };
         let named: BTreeSet<usize> = handles.iter().copied().collect();
         let mut next = handles.into_iter();
@@ -1356,27 +1371,78 @@ impl Document {
     /// The caller has checked that `deleted` is closed under containment
     /// (each element's children are in it too) and that no holder is in it.
     /// The references the deleted elements held, and the ids of their names,
-    /// `content`s, `key`s and `value`s, are released, so those ids are free;
-    /// the generated-id counters are not rewound, so generation stays
-    /// deterministic. The arena is compacted and every
-    /// handle remapped, in time linear in the size of the document. Ids the
-    /// document does not hold are ignored.
+    /// `content`s, `key`s, `value`s, preserved content and XMI metadata, are
+    /// released, so those ids are free; the generated-id counters are not
+    /// rewound, so generation stays deterministic. Ids the document does not
+    /// hold are ignored.
+    ///
+    /// Every other handle stays as it is, and the deleted ones are not reused
+    /// (LIB-EDIT-027): only the parents that lose a child, the elements that
+    /// held a reference to a deleted one and the index entries of the ids
+    /// involved are written.
     pub(crate) fn remove_elements(&mut self, deleted: &[ElementId], holders: &[ElementId]) {
-        let mut doomed = vec![false; self.nodes.len()];
+        let mut doomed = vec![false; self.nodes.handles()];
+        // The deleted handles, each once, in the order `deleted` gives.
+        let mut order: Vec<usize> = Vec::with_capacity(deleted.len());
         for id in deleted {
-            if let Some(slot) = self.index.get(id).and_then(|&node| doomed.get_mut(node)) {
-                *slot = true;
+            if let Some(&node) = self.index.get(id.as_str()) {
+                if let Some(mark) = doomed.get_mut(node).filter(|mark| !**mark) {
+                    *mark = true;
+                    order.push(node);
+                }
             }
         }
         for holder in holders {
             self.drop_references_to(holder, &doomed);
         }
-        for (node, &gone) in doomed.iter().enumerate() {
-            if gone {
-                self.release_node(node);
+        let is_gone = |node: usize| doomed.get(node).copied().unwrap_or(false);
+        // The parents that lose a child, among the roots for `None`, in the
+        // order first met.
+        let mut parents: Vec<Option<usize>> = Vec::new();
+        let mut seen: BTreeSet<Option<usize>> = BTreeSet::new();
+        for &node in &order {
+            let parent = self.nodes[node].parent;
+            if !parent.is_some_and(is_gone) && seen.insert(parent) {
+                parents.push(parent);
             }
         }
-        self.compact(&doomed);
+        for parent in parents {
+            self.remove_children(parent, &doomed);
+        }
+        for node in order {
+            self.release_node(node);
+        }
+        #[cfg(debug_assertions)]
+        self.check_handles();
+    }
+
+    /// Removes the doomed children of `parent`, or the doomed roots for
+    /// `None`, and renumbers the survivors after the first one removed. A
+    /// preserved child, and an XMI metadata child, keeps its place among the
+    /// typed children that survive (ADR 0033, ADR 0035 D3, ADR 0042).
+    fn remove_children(&mut self, parent: Option<usize>, doomed: &[bool]) {
+        let is_gone = |node: usize| doomed.get(node).copied().unwrap_or(false);
+        let held = match parent {
+            Some(parent) => &self.nodes[parent].children,
+            None => &self.roots,
+        };
+        let kept: Vec<bool> = held.iter().map(|&child| !is_gone(child)).collect();
+        let Some(first) = kept.iter().position(|&alive| !alive) else {
+            return;
+        };
+        let survivors: Vec<usize> = held
+            .iter()
+            .copied()
+            .filter(|&child| !is_gone(child))
+            .collect();
+        for placed in self.placed_mut(parent).into_iter().flatten() {
+            placed.shift(&kept);
+        }
+        match parent {
+            Some(parent) => self.node_mut(parent).children = survivors,
+            None => self.roots = survivors,
+        }
+        self.renumber_children(parent, first);
     }
 
     /// Removes from each end of the element `holder`, unless it is doomed
@@ -1386,15 +1452,18 @@ impl Document {
     fn drop_references_to(&mut self, holder: &ElementId, doomed: &[bool]) {
         let is_gone = |node: usize| doomed.get(node).copied().unwrap_or(false);
         let is_doomed = |document: &Self, id: &ElementId| {
-            document.index.get(id).is_some_and(|&node| is_gone(node))
+            document
+                .index
+                .get(id.as_str())
+                .is_some_and(|&node| is_gone(node))
                 || document
                     .other_ids
-                    .get(id)
+                    .get(id.as_str())
                     .filter(|used| used.preserved)
                     .and_then(|used| used.owner)
                     .is_some_and(is_gone)
         };
-        let Some(&node) = self.index.get(holder) else {
+        let Some(&node) = self.index.get(holder.as_str()) else {
             return;
         };
         if is_doomed(self, holder) {
@@ -1408,7 +1477,11 @@ impl Document {
                 .filter(|target| is_doomed(self, target))
                 .cloned()
                 .collect();
-        if !gone.is_empty() && self.nodes[node].plain_expressions(|id| gone.contains(id)) {
+        if !gone.is_empty()
+            && self
+                .node_mut(node)
+                .plain_expressions(|id| gone.contains(id))
+        {
             self.refresh_expressions(node);
         }
         let kept: Vec<(ReferenceEnd, Vec<ElementId>)> = self.nodes[node]
@@ -1429,124 +1502,94 @@ impl Document {
         }
     }
 
-    /// Releases the references the node `node` holds, in its ends and its
-    /// preserved content, and its own id. The node stays in the arena until
-    /// [`compact`](Self::compact), which also frees the ids it owns.
+    /// Releases what the node `node` holds and frees it: the references in its
+    /// ends, its preserved content and its XMI metadata, the ids it owns (of its
+    /// name, `content`, `key`, `location`, `value`s, preserved content and XMI
+    /// metadata, ADR 0042 D6), and its own id. An id it owned is freed unless a
+    /// reference still holds it.
+    ///
+    /// Reads the node and never writes it, so a node a clone shares is not
+    /// copied only to be freed (LIB-EDIT-027).
     fn release_node(&mut self, node: usize) {
-        let references = std::mem::take(&mut self.nodes[node].references);
-        let preserved = self.nodes[node].preserved.take();
-        // The references its XMI metadata may hold go with it too; the ids of
-        // the metadata it owns are freed by `compact`, as its parts' are
-        // (ADR 0042 D6).
-        let metadata: Vec<ElementId> = self.nodes[node]
-            .metadata_parts()
-            .flat_map(|metadata| metadata.references.iter().cloned())
+        let held = &self.nodes[node];
+        let references: Vec<ElementId> = held
+            .references
+            .iter()
+            .flat_map(|(_, targets)| targets)
+            .cloned()
             .collect();
-        for target in references.iter().flat_map(|(_, targets)| targets) {
+        let counted: Vec<ElementId> = held
+            .preserved
+            .iter()
+            .flat_map(|preserved| preserved.references.iter())
+            .chain(
+                held.metadata_parts()
+                    .flat_map(|metadata| metadata.references.iter()),
+            )
+            .cloned()
+            .collect();
+        let owned: Vec<ElementId> = held
+            .name_id
+            .iter()
+            .chain(
+                TextRole::ALL
+                    .iter()
+                    .filter_map(|&role| held.text(role))
+                    .flat_map(Text::ids),
+            )
+            .chain(
+                held.metadata_parts()
+                    .flat_map(|metadata| metadata.ids.iter()),
+            )
+            .chain(
+                held.preserved
+                    .iter()
+                    .flat_map(|preserved| preserved.ids.iter()),
+            )
+            .cloned()
+            .collect();
+        let id = held.id.clone();
+        for target in &references {
             self.release(target, |used| {
                 used.references = used.references.saturating_sub(1);
                 release_holder(&mut used.holders, node);
             });
         }
-        for target in preserved
-            .iter()
-            .flat_map(|held| held.references.iter())
-            .chain(&metadata)
-        {
+        for target in &counted {
             self.release(target, |used| {
                 used.references = used.references.saturating_sub(1);
             });
         }
-        let id = self.nodes[node].id.clone();
-        self.index.remove(&id);
+        for part in &owned {
+            self.release(part, |used| {
+                used.owner = None;
+                used.preserved = false;
+            });
+        }
+        self.index.remove(id.as_str());
+        self.nodes.free(node);
     }
 
-    /// Removes the doomed nodes from the arena, where the survivors keep
-    /// their order, and remaps every handle. An id a doomed node owned, of
-    /// its name, `content`, `key`, `value`s or preserved content, loses its
-    /// owner, and is freed unless a reference still holds it.
-    fn compact(&mut self, doomed: &[bool]) {
-        let mut remap: Vec<Option<usize>> = Vec::with_capacity(doomed.len());
-        let mut next = 0;
-        for &gone in doomed {
-            if gone {
-                remap.push(None);
-            } else {
-                remap.push(Some(next));
-                next += 1;
-            }
-        }
-        let new = |node: usize| remap.get(node).copied().flatten();
-        let old = std::mem::take(&mut self.nodes);
-        self.nodes = old
-            .into_iter()
-            .zip(doomed)
-            .filter(|(_, gone)| !**gone)
-            .map(|(mut node, _)| {
-                debug_assert!(
-                    node.parent.is_none_or(|parent| new(parent).is_some()),
-                    "the deleted elements are closed under containment"
-                );
-                node.parent = node.parent.and_then(new);
-                // A preserved child, and an XMI metadata child, keeps its place
-                // among the typed children that survive (ADR 0033, ADR 0042).
-                if node.preserved.is_some() || node.metadata.is_some() {
-                    let kept: Vec<bool> = node
-                        .children
-                        .iter()
-                        .map(|&child| new(child).is_some())
-                        .collect();
-                    for placed in [node.preserved.as_mut(), node.metadata.as_mut()]
-                        .into_iter()
-                        .flatten()
-                    {
-                        placed.shift(&kept);
-                    }
-                }
-                node.children = node
-                    .children
-                    .iter()
-                    .filter_map(|&child| new(child))
-                    .collect();
-                node
-            })
-            .collect();
-        // Content and XMI metadata outside every element keep their place
-        // among the roots that survive (ADR 0035 D3, ADR 0042).
-        if self.preserved.is_some() || self.metadata.is_some() {
-            let kept: Vec<bool> = self.roots.iter().map(|&root| new(root).is_some()).collect();
-            for placed in [self.preserved.as_mut(), self.metadata.as_mut()]
-                .into_iter()
-                .flatten()
-            {
-                placed.shift(&kept);
-            }
-        }
-        self.roots = self.roots.iter().filter_map(|&root| new(root)).collect();
-        for node in self.index.values_mut() {
-            if let Some(moved) = new(*node) {
-                *node = moved;
-            }
-        }
-        self.other_ids.retain(|_, used| {
-            used.owner = used.owner.and_then(new);
-            used.preserved &= used.owner.is_some();
-            // A doomed holder released its references first.
-            used.holders = used
-                .holders
-                .iter()
-                .filter_map(|&holder| new(holder))
-                .collect();
-            !used.is_unused()
-        });
-        for parent in 0..self.nodes.len() {
-            self.renumber_children(Some(parent), 0);
-        }
-        self.renumber_children(None, 0);
+    /// Checks, in debug builds, that no index entry, id owner or holder names a
+    /// handle the arena no longer holds.
+    #[cfg(debug_assertions)]
+    fn check_handles(&self) {
+        let held = |node: usize| self.nodes.get(node).is_some();
+        debug_assert!(
+            self.index.values().all(|&node| held(node)),
+            "the index names only handles the arena holds"
+        );
+        debug_assert!(
+            self.other_ids.values().all(|used| {
+                used.owner.is_none_or(held) && used.holders.iter().all(|&holder| held(holder))
+            }),
+            "an id's owner and holders are handles the arena holds"
+        );
     }
 
-    /// Sets the `slot` of each child of `parent`, or of each root for
-    /// `None`, from the index `from` on, to its index.
+    /// Sets the slot of each child of `parent`, or of each root for `None`,
+    /// from the index `from` on, to its index. A slot that is right already is
+    /// not written (LIB-EDIT-027).
     fn renumber_children(&mut self, parent: Option<usize>, from: usize) {
         let held = match parent {
             Some(parent) => &self.nodes[parent].children,
@@ -1554,7 +1597,7 @@ impl Document {
         };
         let handles: Vec<usize> = held.iter().skip(from).copied().collect();
         for (offset, handle) in handles.into_iter().enumerate() {
-            self.nodes[handle].slot = from + offset;
+            self.nodes.set_slot(handle, from + offset);
         }
     }
 
@@ -1602,7 +1645,7 @@ impl Document {
     /// that is no literal (ADR 0035).
     pub(crate) fn has_preserved_attribute(&self, owner: &ElementId, local: &str) -> bool {
         self.index
-            .get(owner)
+            .get(owner.as_str())
             .and_then(|&node| self.nodes[node].preserved.as_deref())
             .is_some_and(|preserved| preserved.has_unqualified(local))
     }
@@ -1613,15 +1656,25 @@ impl Document {
     /// property twice (ADR 0033, ADR 0035). The ids it named as a reference
     /// are released. Changes nothing otherwise.
     pub(crate) fn replace_preserved_attribute(&mut self, owner: &ElementId, local: &str) {
-        let Some(&node) = self.index.get(owner) else {
+        let Some(&node) = self.index.get(owner.as_str()) else {
             return;
         };
-        let Some(preserved) = self.nodes[node].preserved.as_mut() else {
+        // Read first: an element that holds no such attribute is not copied
+        // (LIB-EDIT-027).
+        if !self.nodes[node]
+            .preserved
+            .as_deref()
+            .is_some_and(|preserved| preserved.has_unqualified(local))
+        {
+            return;
+        }
+        let held = &mut self.node_mut(node).preserved;
+        let Some(preserved) = held.as_mut() else {
             return;
         };
         let released = preserved.remove_unqualified(local);
         if preserved.is_empty() {
-            self.nodes[node].preserved = None;
+            *held = None;
         }
         for id in &released {
             self.release(id, |used| {
@@ -1696,14 +1749,14 @@ impl Document {
         }
         check_preserved_ids(self, &preserved)?;
         for id in &preserved.ids {
-            let used = self.other_ids.entry(id.clone()).or_default();
+            let used = self.other_ids.get_or_default(id);
             used.document = true;
         }
         for id in &preserved.references {
-            let used = self.other_ids.entry(id.clone()).or_default();
+            let used = self.other_ids.get_or_default(id);
             used.references = used.references.saturating_add(1);
         }
-        self.preserved = Some(Box::new(preserved));
+        self.preserved = Some(Arc::new(preserved));
         Ok(())
     }
 
@@ -1731,7 +1784,7 @@ impl Document {
         }
         check_preserved_ids(self, &metadata)?;
         self.hold_metadata(None, &metadata);
-        self.metadata = Some(Box::new(metadata));
+        self.metadata = Some(Arc::new(metadata));
         Ok(())
     }
 
@@ -1761,7 +1814,7 @@ impl Document {
         // `other_ids`, each counted once here, and the candidates are
         // distinct, so one of the first `taken + 1` is free: the last
         // candidate needs no check, and the loop is bounded.
-        let taken = self.nodes.len() + self.other_ids.len();
+        let taken = self.nodes.live() + self.other_ids.len();
         for _ in 0..taken {
             if !self.is_id_in_use(id.as_str()) && !self.is_referenced(id.as_str()) {
                 break;
@@ -1818,6 +1871,14 @@ impl Document {
             document: self,
             node,
         }
+    }
+
+    /// The node with handle `node`, to change: copied first if a clone shares
+    /// it (LIB-EDIT-027). The only way to write a node.
+    fn node_mut(&mut self, node: usize) -> &mut Node {
+        self.nodes
+            .get_mut(node)
+            .expect("invariant: the document lists only handles it holds")
     }
 }
 
@@ -1901,7 +1962,7 @@ impl Document {
         let mut path = Vec::new();
         let mut current = Some(node);
         while let Some(handle) = current {
-            path.push(self.nodes[handle].slot);
+            path.push(self.nodes.slot(handle));
             current = self.nodes[handle].parent;
         }
         path.reverse();
@@ -1930,13 +1991,13 @@ impl Document {
         parent: Option<&ElementId>,
         position: usize,
     ) -> Option<Vec<ElementId>> {
-        let moved = *self.index.get(element)?;
+        let moved = *self.index.get(element.as_str())?;
         let new_parent = match parent {
-            Some(parent) => Some(*self.index.get(parent)?),
+            Some(parent) => Some(*self.index.get(parent.as_str())?),
             None => None,
         };
         let old_parent = self.nodes[moved].parent;
-        let old_index = self.nodes[moved].slot;
+        let old_index = self.nodes.slot(moved);
         if old_parent == new_parent {
             if old_index == position {
                 return None;
@@ -1981,7 +2042,7 @@ impl Document {
                     self.slot_path(old) < self.slot_path(new)
                 } else {
                     let branch = self.branch_under(old, new_parent);
-                    self.nodes[branch].slot < position
+                    self.nodes.slot(branch) < position
                 };
             let at = if before_element {
                 // After the new parent, if that is listed and comes first.
@@ -2038,11 +2099,11 @@ impl Document {
         parent: Option<&ElementId>,
         position: usize,
     ) {
-        let Some(&moved) = self.index.get(element) else {
+        let Some(&moved) = self.index.get(element.as_str()) else {
             return;
         };
         let new_parent = match parent {
-            Some(parent) => match self.index.get(parent) {
+            Some(parent) => match self.index.get(parent.as_str()) {
                 Some(&parent) => Some(parent),
                 None => return,
             },
@@ -2050,7 +2111,7 @@ impl Document {
         };
         let old_parent = self.nodes[moved].parent;
         let siblings = match old_parent {
-            Some(parent) => &mut self.nodes[parent].children,
+            Some(parent) => &mut self.node_mut(parent).children,
             None => &mut self.roots,
         };
         let Some(old_index) = siblings.iter().position(|&sibling| sibling == moved) else {
@@ -2064,7 +2125,7 @@ impl Document {
         self.renumber_children(old_parent, old_index);
 
         let siblings = match new_parent {
-            Some(parent) => &mut self.nodes[parent].children,
+            Some(parent) => &mut self.node_mut(parent).children,
             None => &mut self.roots,
         };
         let at = position.min(siblings.len());
@@ -2073,21 +2134,27 @@ impl Document {
             placed.make_room(at);
         }
         let kind = self.nodes[moved].kind;
-        self.nodes[moved].role = new_parent.and_then(|parent| role(self.nodes[parent].kind, kind));
-        self.nodes[moved].parent = new_parent;
+        let held = new_parent.and_then(|parent| role(self.nodes[parent].kind, kind));
+        let node = self.node_mut(moved);
+        node.role = held;
+        node.parent = new_parent;
         self.renumber_children(new_parent, at);
     }
 
     /// What `parent`, or the document for `None`, places among its typed
     /// children: its preserved content and its XMI metadata (ADR 0033, ADR
-    /// 0042).
+    /// 0042). The document's is copied, if a clone shares it, only when it
+    /// holds some (LIB-EDIT-027).
     fn placed_mut(&mut self, parent: Option<usize>) -> [Option<&mut Preserved>; 2] {
         match parent {
             Some(parent) => {
-                let node = &mut self.nodes[parent];
+                let node = self.node_mut(parent);
                 [node.preserved.as_deref_mut(), node.metadata.as_deref_mut()]
             }
-            None => [self.preserved.as_deref_mut(), self.metadata.as_deref_mut()],
+            None => [
+                self.preserved.as_mut().map(Arc::make_mut),
+                self.metadata.as_mut().map(Arc::make_mut),
+            ],
         }
     }
 }
@@ -2161,13 +2228,15 @@ impl Document {
     /// fragments gained a binding, in pre-order. Nothing for an id that names no
     /// element.
     pub(crate) fn complete_scopes(&mut self, top: &ElementId) -> Vec<ElementId> {
-        let Some(&top) = self.index.get(top) else {
+        let Some(&top) = self.index.get(top.as_str()) else {
             return Vec::new();
         };
         let scope = self.content_scope(self.nodes[top].parent);
         let mut changed = Vec::new();
         for node in self.subtree(top) {
-            if self.nodes[node].complete_scope(&scope) {
+            // Read first: an element whose fragments lack no binding is not
+            // copied (LIB-EDIT-027).
+            if self.nodes[node].lacks_scope(&scope) && self.node_mut(node).complete_scope(&scope) {
                 changed.push(self.nodes[node].id.clone());
             }
         }
@@ -2185,7 +2254,7 @@ impl Document {
     pub(crate) fn snapshot(&self, listed: &[ElementId]) -> Result<Snapshot, ElementId> {
         let mut handles = Vec::with_capacity(listed.len());
         for id in listed {
-            match self.index.get(id) {
+            match self.index.get(id.as_str()) {
                 Some(&handle) => handles.push(handle),
                 None => return Err(id.clone()),
             }
@@ -2245,8 +2314,6 @@ impl Document {
             proxies,
             // Replaced by the place in the capture.
             parent: _,
-            // Set where the copy is added.
-            slot: _,
             // Recomputed from the copy's parent.
             role: _,
             // Captured as the elements that follow, in pre-order.
@@ -2300,7 +2367,7 @@ impl Document {
         let mut id = generated_id(&prefix, n);
         // Each candidate taken is distinct and taken by one of these, so one
         // of the first `taken + 1` is free, and the loop is bounded.
-        let taken = self.nodes.len() + self.other_ids.len() + avoid.len();
+        let taken = self.nodes.live() + self.other_ids.len() + avoid.len();
         for _ in 0..taken {
             if self.is_free(id.as_str()) && !avoid.contains(&id) {
                 break;
@@ -2333,7 +2400,7 @@ impl Document {
         kept: &BTreeSet<ElementId>,
     ) {
         let parent = match parent {
-            Some(parent) => match self.index.get(parent) {
+            Some(parent) => match self.index.get(parent.as_str()) {
                 Some(&parent) => Some(parent),
                 None => return,
             },
@@ -2353,56 +2420,60 @@ impl Document {
                 Some(index) => handles.get(index).copied(),
                 None => parent,
             };
-            let node = self.nodes.len();
+            let node = self.nodes.handles();
             let slot = if let Some(holder) = holder {
-                self.nodes[holder].children.push(node);
-                self.nodes[holder].children.len() - 1
+                let children = &mut self.node_mut(holder).children;
+                children.push(node);
+                children.len() - 1
             } else {
                 self.roots.push(node);
                 self.roots.len() - 1
             };
             let role = holder.and_then(|holder| role(self.nodes[holder].kind, captured.kind));
             self.index.insert(id.clone(), node);
-            self.nodes.push(Node {
-                id: id.clone(),
-                kind: captured.kind,
-                gid: captured.gid.clone(),
-                name: captured.name.as_ref().map(remap),
-                name_id: keep(&captured.name_id),
-                content: keep_text(&captured.content),
-                key: keep_text(&captured.key),
-                location: keep_text(&captured.location),
-                strings: captured.strings.clone(),
-                assertion_declaration: captured.assertion_declaration,
-                is_citation: captured.is_citation,
-                is_abstract: captured.is_abstract,
-                is_counter: captured.is_counter,
-                references: Vec::new(),
-                // An href names an element of another document, which a copy
-                // never copies, so it is kept as it is (ADR 0040 D7).
-                hrefs: captured.hrefs.clone(),
-                // A proxy names a child held in another document, which a
-                // copy never copies either: the copy holds the same proxy
-                // (ADR 0040 amendment 1).
-                proxies: captured.proxies.clone(),
-                parent: holder,
+            let pushed = self.nodes.push(
+                Node {
+                    id: id.clone(),
+                    kind: captured.kind,
+                    gid: captured.gid.clone(),
+                    name: captured.name.as_ref().map(remap),
+                    name_id: keep(&captured.name_id),
+                    content: keep_text(&captured.content),
+                    key: keep_text(&captured.key),
+                    location: keep_text(&captured.location),
+                    strings: captured.strings.clone(),
+                    assertion_declaration: captured.assertion_declaration,
+                    is_citation: captured.is_citation,
+                    is_abstract: captured.is_abstract,
+                    is_counter: captured.is_counter,
+                    references: Vec::new(),
+                    // An href names an element of another document, which a copy
+                    // never copies, so it is kept as it is (ADR 0040 D7).
+                    hrefs: captured.hrefs.clone(),
+                    // A proxy names a child held in another document, which a
+                    // copy never copies either: the copy holds the same proxy
+                    // (ADR 0040 amendment 1).
+                    proxies: captured.proxies.clone(),
+                    parent: holder,
+                    role,
+                    children: Vec::new(),
+                    preserved: None,
+                    // A copy is a new object: its XMI metadata is kept, but not
+                    // the `xmi:uuid`s, which identify the original (XMI 2.5.1
+                    // §7.6.1: elements with one `xmi:uuid` "are all deemed to
+                    // reference the same MOF element"; ADR 0042 D6).
+                    metadata: captured
+                        .metadata
+                        .as_deref()
+                        .and_then(Preserved::without_uuid),
+                    name_metadata: captured
+                        .name_metadata
+                        .as_deref()
+                        .and_then(Preserved::without_uuid),
+                },
                 slot,
-                role,
-                children: Vec::new(),
-                preserved: None,
-                // A copy is a new object: its XMI metadata is kept, but not
-                // the `xmi:uuid`s, which identify the original (XMI 2.5.1
-                // §7.6.1: elements with one `xmi:uuid` "are all deemed to
-                // reference the same MOF element"; ADR 0042 D6).
-                metadata: captured
-                    .metadata
-                    .as_deref()
-                    .and_then(Preserved::without_uuid),
-                name_metadata: captured
-                    .name_metadata
-                    .as_deref()
-                    .and_then(Preserved::without_uuid),
-            });
+            );
+            debug_assert_eq!(pushed, node, "the arena gives out the next handle");
             let parts: Vec<ElementId> = {
                 let added = &self.nodes[node];
                 added
@@ -2417,8 +2488,8 @@ impl Document {
                     .cloned()
                     .collect()
             };
-            for part in parts {
-                self.other_ids.entry(part).or_default().owner = Some(node);
+            for part in &parts {
+                self.other_ids.get_or_default(part).owner = Some(node);
             }
             let metadata: Vec<Preserved> = self.nodes[node].metadata_parts().cloned().collect();
             for metadata in &metadata {
@@ -2438,15 +2509,15 @@ impl Document {
             self.refresh_expressions(node);
             if let Some(preserved) = &captured.preserved {
                 for id in &preserved.ids {
-                    let used = self.other_ids.entry(id.clone()).or_default();
+                    let used = self.other_ids.get_or_default(id);
                     used.owner = Some(node);
                     used.preserved = true;
                 }
                 for id in &preserved.references {
-                    let used = self.other_ids.entry(id.clone()).or_default();
+                    let used = self.other_ids.get_or_default(id);
                     used.references = used.references.saturating_add(1);
                 }
-                self.nodes[node].preserved = Some(preserved.clone());
+                self.node_mut(node).preserved = Some(preserved.clone());
             }
             handles.push(node);
         }
@@ -4174,9 +4245,6 @@ impl<'a> SacmElement<'a> {
             proxies,
             // Compared, as the parent's id.
             parent,
-            // Derived from the parent's children (or the roots), which are
-            // compared as the child order.
-            slot: _,
             // Derived from the parent's kind and the element's kind
             // (`containment::role`), both compared.
             role: _,
@@ -5914,5 +5982,123 @@ mod tests {
             read(&text) == doc,
             "LIB-COMPAT-023: the moved document reads back equal:\n{text}"
         );
+    }
+
+    /// A tolerant read of `input` for the sharing tests (LIB-EDIT-027).
+    fn read_shared(input: &str) -> Document {
+        use crate::xmi::{self, Mode, ReadOptions};
+        let options = ReadOptions::default().with_mode(Mode::Tolerant);
+        match xmi::read(input.as_bytes(), &options) {
+            Ok(output) => output.into_document(),
+            Err(error) => panic!("LIB-EDIT-027: the read refuses it: {error}"),
+        }
+    }
+
+    /// Whether `a` and `b` share the node of the element `id`, as clones do until one
+    /// writes it (LIB-EDIT-027).
+    fn shared(a: &Document, b: &Document, id: &str) -> bool {
+        match (a.index.get(id), b.index.get(id)) {
+            (Some(&mine), Some(&theirs)) => mine == theirs && a.nodes.shares(&b.nodes, mine),
+            _ => false,
+        }
+    }
+
+    /// A package `p` whose Claim `c1` keeps a vendor attribute, with a Claim `c2`, a Note
+    /// `n1` without content and a package `q`; `xmi:XMI` binds the vendor prefix.
+    const SHARING: &str = "<xmi:XMI xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" \
+                           xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
+                           xmlns:v=\"urn:v\" v:w=\"1\">\
+                           <sacm:ArgumentPackage xmi:id=\"p\"><name content=\"P\"/>\
+                           <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c1\" v:weight=\"3\">\
+                           <name content=\"C1\"/></argumentElement>\
+                           <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c2\">\
+                           <name content=\"C2\"/></argumentElement>\
+                           <note xmi:id=\"n1\"/></sacm:ArgumentPackage>\
+                           <sacm:ArgumentPackage xmi:id=\"q\"><name content=\"Q\"/>\
+                           </sacm:ArgumentPackage></xmi:XMI>";
+
+    #[test]
+    fn a_call_that_changes_nothing_copies_no_element() {
+        let original = read_shared(SHARING);
+        let mut edited = original.clone();
+        let id = ElementId::new;
+        // n1 holds no content; c1's preserved content holds no isAbstract, c2 none at
+        // all; no fragment under p lacks a binding.
+        edited.remove_text(&id("n1"), TextRole::Content);
+        edited.replace_preserved_attribute(&id("c1"), "isAbstract");
+        edited.replace_preserved_attribute(&id("c2"), "isAbstract");
+        assert_eq!(edited.complete_scopes(&id("p")), Vec::<ElementId>::new());
+        assert!(edited == original, "LIB-EDIT-027: nothing changed");
+        for element in ["p", "c1", "c2", "n1", "q"] {
+            assert!(
+                shared(&original, &edited, element),
+                "LIB-EDIT-027: {element} is still shared"
+            );
+        }
+    }
+
+    #[test]
+    fn an_edit_copies_the_elements_it_writes_and_shares_the_rest() {
+        let original = read_shared(SHARING);
+        let mut edited = original.clone();
+        let id = ElementId::new;
+        assert_eq!(edited.set_gid(&id("c1"), Some("g".to_owned())), Ok(()));
+        assert!(
+            !shared(&original, &edited, "c1"),
+            "LIB-EDIT-027: c1 is copied"
+        );
+        for element in ["p", "c2", "n1", "q"] {
+            assert!(
+                shared(&original, &edited, element),
+                "LIB-EDIT-027: {element} is still shared"
+            );
+        }
+        assert_eq!(original.get("c1").and_then(SacmElement::gid), None);
+        assert_eq!(edited.get("c1").and_then(SacmElement::gid), Some("g"));
+
+        // A delete writes the parent and frees the element; the siblings stay shared,
+        // and the id is free in the clone only.
+        let mut deleted = original.clone();
+        deleted.remove_elements(&[id("c1")], &[]);
+        assert!(
+            !shared(&original, &deleted, "p"),
+            "LIB-EDIT-027: p is copied"
+        );
+        for element in ["c2", "n1", "q"] {
+            assert!(
+                shared(&original, &deleted, element),
+                "LIB-EDIT-027: {element} is still shared"
+            );
+        }
+        assert!(original.contains("c1") && !deleted.contains("c1"));
+        assert_eq!((original.element_count(), deleted.element_count()), (5, 4));
+        let children = |doc: &Document| -> Vec<String> {
+            doc.get("p")
+                .map(|p| p.children().map(|c| c.id().as_str().to_owned()).collect())
+                .unwrap_or_default()
+        };
+        assert_eq!(children(&original), ["c1", "c2", "n1"]);
+        assert_eq!(children(&deleted), ["c2", "n1"]);
+        // The survivors' slots are their new places; the original keeps its own.
+        let slot = |doc: &Document, id: &str| doc.index.get(id).map(|&node| doc.nodes.slot(node));
+        assert_eq!(
+            (slot(&deleted, "c2"), slot(&deleted, "n1")),
+            (Some(0), Some(1))
+        );
+        assert_eq!(
+            (slot(&original, "c2"), slot(&original, "n1")),
+            (Some(1), Some(2))
+        );
+        // A moved element is copied; the elements of its subtree are not.
+        let mut moved = original.clone();
+        moved.move_element(&id("p"), Some(&id("q")), 0);
+        assert!(!shared(&original, &moved, "p") && !shared(&original, &moved, "q"));
+        assert_eq!(moved.complete_scopes(&id("p")), Vec::<ElementId>::new());
+        for element in ["c1", "c2", "n1"] {
+            assert!(
+                shared(&original, &moved, element),
+                "LIB-EDIT-027: {element} is still shared"
+            );
+        }
     }
 }

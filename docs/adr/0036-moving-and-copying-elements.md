@@ -114,3 +114,9 @@ in document order; `semantic_compare` reports those elements too.
 
 *Amendment 1 status: accepted (the lead, 2026-11-28, on the maintainer's decision of that day).*
 
+## Amendment 2 (2026-12-04): slots beside the elements (LIB-EDIT-027)
+
+The sibling slot is held beside each element, not in it, so renumbering siblings copies no
+element a clone shares (ADR 0037 amendment 1). D3's cost is unchanged.
+
+*Amendment 2 status: accepted (the maintainer, 2026-12-04).*
