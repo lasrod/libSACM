@@ -78,12 +78,16 @@ fn lib_perf_003_validate_and_the_schema_check_walk_the_document_once() {
         "LIB-PERF-003: validate finds something in the walked document"
     );
     // The metadata of the document and of the element are both held and
-    // checked: each dangling `xmi:idref` is one SACM-REF-001.
-    assert!(
-        schema
-            .iter()
-            .any(|found| found.code() == Code::REF_DANGLING && affected(found) == ["elsewhere"]),
-        "LIB-PERF-003: the schema check finds the document metadata's dangling xmi:idref: {schema:?}"
+    // checked: each dangling `xmi:idref` is one SACM-REF-001. The document's
+    // is reported exactly once, so its check runs once, not once per walk.
+    let of_document = schema
+        .iter()
+        .filter(|found| found.code() == Code::REF_DANGLING && affected(found) == ["elsewhere"])
+        .count();
+    assert_eq!(
+        of_document, 1,
+        "LIB-PERF-003: the schema check finds the document metadata's dangling xmi:idref \
+         exactly once, not {of_document} times: {schema:?}"
     );
     assert!(
         schema.iter().any(|found| {

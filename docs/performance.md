@@ -56,3 +56,8 @@ busy with other work; the figures will be re-measured on a quiet machine.
 Slice 0099 boxes the records a read holds before adding them to the document
 (LIB-PERF-001): a read now peaks at about 2.6 times the document it returns, down from
 about 5, and is about a quarter faster.
+
+Slice 0100 runs every validation rule, and the strict write's schema check, in one walk
+of the elements (LIB-PERF-003). In one alternating run on the same machine (busy;
+provisional), `validate` took 9.6 and 21.7 ms at 17,760 and 35,520 elements, against
+12.5 and 42.0 ms for slice 0099.

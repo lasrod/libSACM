@@ -9971,10 +9971,11 @@ id = "LIB-PERF-003"
 area = "PERF"
 milestone = "M8"
 title = "Validation walks the document once"
-requirement = "`validation::validate` walks the document's elements once, in document order, and runs every rule on each element as the walk reaches it, so each element is read from memory once instead of once per rule. The duplicate-`gid` rule collects during the same walk and reports after it. The schema check a strict `xmi::write` runs (LIB-COMPAT-007) walks the elements once in the same way; the XMI metadata outside every element is checked before its walk. The findings, their order and their contents are exactly those of running the rules one after another: each rule's findings are collected apart and joined in today's rule order before the stable sort."
+requirement = "`validation::validate` walks the document's elements once, in document order, and runs every rule on each element as the walk reaches it, so the document's elements are walked once instead of once per rule. The duplicate-`gid` rule collects during the same walk and reports after it. The schema check a strict `xmi::write` runs (LIB-COMPAT-007) walks the elements once in the same way; the XMI metadata outside every element is checked before its walk. The findings, their order and their contents are exactly those of running the rules one after another: each rule's findings are collected apart and joined in today's rule order before the stable sort."
 source = "Slice 0099 profiles (2026-12-05, 17,760 elements): `validate` walked the document 22 times, once per rule, and a strict write 6 times (3 of them the schema check); with each element behind its own pointer since 0.5.1 (LIB-EDIT-027), every walk waits on memory for every element, so `validate` cost about 2.4 times what it did in 0.5.0. Fable 5.2 review (2026-12-05): fuse the walks. The maintainer, 2026-12-05: normal use first."
 kind = "quality"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0100-validate-one-walk.md"
 depends_on = ["LIB-PERF-002"]
 code = [
   "crates/sacm/src/validation.rs",

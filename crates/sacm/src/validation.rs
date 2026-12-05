@@ -333,8 +333,8 @@ pub(crate) fn schema_errors(document: &Document) -> Vec<Diagnostic> {
 
 /// The findings of `rules` about `document`, sorted.
 ///
-/// - **One walk.** All the rules run in one walk of the elements, so each
-///   element is read from memory once, not once per rule (LIB-PERF-003).
+/// - **One walk.** All the rules run in one walk of the elements, so the
+///   elements are walked once, not once per rule (LIB-PERF-003).
 /// - **Independent of the walk.** Each rule pushes into its own buffer, and
 ///   the buffers are joined in the order of `rules` before the stable sort:
 ///   the result, ties included, is what running the rules one after another
@@ -384,7 +384,7 @@ pub fn schema_check(document: &Document) -> Vec<Diagnostic> {
 /// What [`validate`] finds, found the reference way: each rule over every
 /// element before the next, in the rules' order, then the stable sort.
 ///
-/// - **For.** The reference [`validate`]'s single walk is compared with
+/// - **For.** A test compares [`validate`]'s single walk with it
 ///   (LIB-PERF-003): both must give the same diagnostics in the same order.
 /// - **Not part of the stable API.** Public only under the `test-support`
 ///   feature; it may change or disappear in any release.
@@ -398,7 +398,7 @@ pub fn validate_rule_by_rule(document: &Document) -> Vec<Diagnostic> {
 /// What [`schema_check`] finds, found the reference way: each rule over
 /// every element before the next, in the rules' order, then the stable sort.
 ///
-/// - **For.** The reference the schema check's single walk is compared with
+/// - **For.** A test compares the schema check's single walk with it
 ///   (LIB-PERF-003).
 /// - **Not part of the stable API.** Public only under the `test-support`
 ///   feature; it may change or disappear in any release.

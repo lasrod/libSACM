@@ -1,8 +1,8 @@
 ---
 slice: 0100
 name: validate-one-walk
-state: in-progress
-step: verification
+state: done
+step: close
 rows: [LIB-PERF-003]
 mode: pr
 ---
@@ -58,3 +58,6 @@ No public API change. Design fixed by the lead for the builder:
   walking on its own and skipping the document-level metadata part are caught; reversing or
   merging the buffers is equivalent, because `Diagnostic`'s `Ord` is total and agrees with
   `Eq`. Bench (busy machine): `validate` at 35,520 elements 48.3 → 26.9 ms.
+- 2026-12-05 verification: PASS (`docs/verification/0100-validate-one-walk.md`). Byte-identical
+  `validate` and strict-write output against `main` on 97 files and 7 built documents. One fix
+  round for the non-blocking findings, using the verifier's text. LIB-PERF-003 verified.
