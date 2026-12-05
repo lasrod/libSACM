@@ -68,3 +68,4 @@ acceptance, against the test's own reference escape and NCName check.
   `repeats::repeated_references`; `escape_text_into` shares the run escape with
   `escape_into`; one shared `first_time` helper makes the lazy set. 15 hand mutants, all
   caught. Gate green (builder and lead). Row `implemented`.
+- 2026-12-06 figures: lead's five alternating rounds against 0.5.2 (write -36% / -31%, validate -51% / -39%, memory identical), recorded in `docs/performance.md` by the builder.

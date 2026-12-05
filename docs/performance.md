@@ -62,3 +62,19 @@ What changed in 0.5.2:
 - **Validate** (slice 0100, LIB-PERF-003): every validation rule runs in one walk of the
   elements, and so does the strict write's schema check. `validate` takes about half the
   time at 35,520 elements; a strict write is about a tenth faster.
+
+Since 0.5.2 (slice 0102, LIB-PERF-004): writing and validation do less work per element, and
+what they return is unchanged. An element view looks its record up once, not on each read;
+reference checks skip elements that hold no references; values are escaped run by run; and an
+ASCII id is checked as an XML name byte by byte. Measured 2026-12-06 on the same machine,
+five rounds alternately, best of each figure. The 0.5.2 figures are from this run, not the
+table above: times differ between runs, so compare figures within one table only.
+
+| Figure | 0.5.2, 17,760 | Unreleased, 17,760 | 0.5.2, 35,520 | Unreleased, 35,520 |
+|---|--:|--:|--:|--:|
+| write (ms) | 17.4 | 11.2 | 46.3 | 32.0 |
+| validate (ms) | 9.20 | 4.53 | 21.6 | 13.2 |
+| read (ms) | 93.6 | 88.3 | 192.7 | 182.3 |
+| read peak (MB) | 48.2 | 48.2 | 96.6 | 96.6 |
+
+The other figures did not change beyond noise.
