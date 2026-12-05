@@ -18,6 +18,8 @@ All notable changes to this project are documented here. The format follows
   strict read of 35,520 elements peaked at 97 MB instead of 178 MB, and took 193 ms instead
   of 260 ms, in one release-build measurement. What a read returns, refuses and reports is
   unchanged [LIB-PERF-001].
+- `validation::validate`, and the schema check of a strict `xmi::write`, read each element
+  once instead of once per rule; what they report is unchanged [LIB-PERF-003].
 
 ### Added
 

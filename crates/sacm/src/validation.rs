@@ -105,35 +105,48 @@ mod repeats;
 mod terminology;
 
 use crate::diagnostic::Diagnostic;
-use crate::model::Document;
+use crate::model::{Document, SacmElement};
 
-/// A rule: pushes its findings about the document.
-type Rule = fn(&Document, &mut Vec<Diagnostic>);
+/// A check of one element of the document: pushes its findings about it.
+type Check = fn(&Document, SacmElement<'_>, &mut Vec<Diagnostic>);
 
-/// Every rule, run in turn by [`validate`].
+/// A rule, as [`run`] runs it in its one walk of the elements.
+#[derive(Clone, Copy)]
+enum Rule {
+    /// A check of each element on its own.
+    Each(Check),
+    /// A check of the document itself before the walk, then of each element.
+    DocumentThenEach(fn(&Document, &mut Vec<Diagnostic>), Check),
+    /// [`gid::DuplicateGid`]: collects each element's gid during the walk and
+    /// reports after it.
+    DuplicateGid,
+}
+
+/// Every rule [`validate`] runs. Their findings are joined in this order
+/// before the sort.
 const RULES: &[Rule] = &[
-    names::missing_name,
-    multi_lang::multi_lang_strings,
-    expressions::expression_lang_strings,
-    ids::invalid_id,
-    gid::duplicate_gid,
-    descriptions::repeated_description,
-    homogeneity::argument_package_homogeneity,
-    modularity::interface_and_binding_content,
-    modularity::assurance_case_interface_content,
-    modularity::implements_and_participants,
-    modularity::interface_placement,
-    references::dangling_references,
-    references::wrongly_typed_references,
-    references::citation,
-    references::as_cited,
-    references::abstract_form,
-    constraints::implementation_constraints,
-    relationships::relationship_ends,
-    relationships::artifact_reference_kinds,
-    repeats::repeated_references,
-    terminology::missing_values,
-    terminology::concrete_expressions,
+    Rule::Each(names::missing_name),
+    Rule::Each(multi_lang::multi_lang_strings),
+    Rule::Each(expressions::expression_lang_strings),
+    Rule::Each(ids::invalid_id),
+    Rule::DuplicateGid,
+    Rule::Each(descriptions::repeated_description),
+    Rule::Each(homogeneity::argument_package_homogeneity),
+    Rule::Each(modularity::interface_and_binding_content),
+    Rule::Each(modularity::assurance_case_interface_content),
+    Rule::Each(modularity::implements_and_participants),
+    Rule::Each(modularity::interface_placement),
+    Rule::Each(references::dangling_references),
+    Rule::Each(references::wrongly_typed_references),
+    Rule::Each(references::citation),
+    Rule::Each(references::as_cited),
+    Rule::Each(references::abstract_form),
+    Rule::Each(constraints::implementation_constraints),
+    Rule::Each(relationships::relationship_ends),
+    Rule::Each(relationships::artifact_reference_kinds),
+    Rule::Each(repeats::repeated_references),
+    Rule::Each(terminology::missing_values),
+    Rule::Each(terminology::concrete_expressions),
 ];
 
 /// Checks `document` against the SACM rules this release knows and returns
@@ -304,9 +317,9 @@ pub fn validate(document: &Document) -> Vec<Diagnostic> {
 /// writes (Part 1 §3.3.4, XMI 2.5.1 rule 4i), of an element or in its XMI
 /// metadata (SACM23-XMI-019, ADR 0042).
 const SCHEMA_RULES: &[Rule] = &[
-    ids::invalid_id,
-    references::unwritten_references,
-    metadata::unwritten,
+    Rule::Each(ids::invalid_id),
+    Rule::Each(references::unwritten_references),
+    Rule::DocumentThenEach(metadata::unwritten_of_document, metadata::unwritten),
 ];
 
 /// The Errors that make the XMI output of `document` schema-invalid, sorted
@@ -319,10 +332,109 @@ pub(crate) fn schema_errors(document: &Document) -> Vec<Diagnostic> {
 }
 
 /// The findings of `rules` about `document`, sorted.
+///
+/// - **One walk.** All the rules run in one walk of the elements, so each
+///   element is read from memory once, not once per rule (LIB-PERF-003).
+/// - **Independent of the walk.** Each rule pushes into its own buffer, and
+///   the buffers are joined in the order of `rules` before the stable sort:
+///   the result, ties included, is what running the rules one after another
+///   gives.
 fn run(document: &Document, rules: &[Rule]) -> Vec<Diagnostic> {
+    let mut buffers: Vec<Vec<Diagnostic>> = vec![Vec::new(); rules.len()];
+    let mut gids = gid::DuplicateGid::default();
+    for (rule, found) in rules.iter().zip(&mut buffers) {
+        if let Rule::DocumentThenEach(before, _) = rule {
+            before(document, found);
+        }
+    }
+    for element in document.elements() {
+        for (rule, found) in rules.iter().zip(&mut buffers) {
+            match rule {
+                Rule::Each(check) | Rule::DocumentThenEach(_, check) => {
+                    check(document, element, found);
+                }
+                Rule::DuplicateGid => gids.collect(element),
+            }
+        }
+    }
+    for (rule, found) in rules.iter().zip(&mut buffers) {
+        if let Rule::DuplicateGid = rule {
+            std::mem::take(&mut gids).report(found);
+        }
+    }
+    let mut found: Vec<Diagnostic> = buffers.into_iter().flatten().collect();
+    found.sort();
+    found
+}
+
+/// The schema check a strict [`xmi::write`](crate::xmi::write) runs: the
+/// Errors that make the XMI output of `document` schema-invalid, sorted.
+///
+/// - **For.** A test can check what a strict save would refuse, and how it
+///   walks the document (LIB-PERF-003), without writing.
+/// - **Not part of the stable API.** Public only under the `test-support`
+///   feature; it may change or disappear in any release.
+#[cfg(feature = "test-support")]
+#[cfg_attr(docsrs, doc(cfg(feature = "test-support")))]
+#[must_use]
+pub fn schema_check(document: &Document) -> Vec<Diagnostic> {
+    schema_errors(document)
+}
+
+/// What [`validate`] finds, found the reference way: each rule over every
+/// element before the next, in the rules' order, then the stable sort.
+///
+/// - **For.** The reference [`validate`]'s single walk is compared with
+///   (LIB-PERF-003): both must give the same diagnostics in the same order.
+/// - **Not part of the stable API.** Public only under the `test-support`
+///   feature; it may change or disappear in any release.
+#[cfg(feature = "test-support")]
+#[cfg_attr(docsrs, doc(cfg(feature = "test-support")))]
+#[must_use]
+pub fn validate_rule_by_rule(document: &Document) -> Vec<Diagnostic> {
+    rule_by_rule(document, RULES)
+}
+
+/// What [`schema_check`] finds, found the reference way: each rule over
+/// every element before the next, in the rules' order, then the stable sort.
+///
+/// - **For.** The reference the schema check's single walk is compared with
+///   (LIB-PERF-003).
+/// - **Not part of the stable API.** Public only under the `test-support`
+///   feature; it may change or disappear in any release.
+#[cfg(feature = "test-support")]
+#[cfg_attr(docsrs, doc(cfg(feature = "test-support")))]
+#[must_use]
+pub fn schema_check_rule_by_rule(document: &Document) -> Vec<Diagnostic> {
+    rule_by_rule(document, SCHEMA_RULES)
+}
+
+/// The findings of `rules` about `document`, each rule over every element
+/// before the next, in the order of `rules`, then the stable sort.
+#[cfg(feature = "test-support")]
+fn rule_by_rule(document: &Document, rules: &[Rule]) -> Vec<Diagnostic> {
     let mut found = Vec::new();
     for rule in rules {
-        rule(document, &mut found);
+        match *rule {
+            Rule::Each(check) => {
+                for element in document.elements() {
+                    check(document, element, &mut found);
+                }
+            }
+            Rule::DocumentThenEach(before, check) => {
+                before(document, &mut found);
+                for element in document.elements() {
+                    check(document, element, &mut found);
+                }
+            }
+            Rule::DuplicateGid => {
+                let mut gids = gid::DuplicateGid::default();
+                for element in document.elements() {
+                    gids.collect(element);
+                }
+                gids.report(&mut found);
+            }
+        }
     }
     found.sort();
     found

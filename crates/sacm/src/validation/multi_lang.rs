@@ -21,23 +21,25 @@ const ROW: &str = "SACM23-VAL-010";
 /// A `TaggedValue` with no `key` is one more (§8.12 `key:MultiLangString[1]`).
 /// An absent `content` gives no finding (ADR 0025), nor does an absent
 /// `location`, which the text gives no multiplicity (D-SEV).
-pub(super) fn multi_lang_strings(document: &Document, found: &mut Vec<Diagnostic>) {
-    for element in document.elements() {
-        for role in TextRole::ALL {
-            if let Some(text) = element.text(role) {
-                check(element, role, text.value().values(), found);
-            }
+pub(super) fn multi_lang_strings(
+    _: &Document,
+    element: SacmElement<'_>,
+    found: &mut Vec<Diagnostic>,
+) {
+    for role in TextRole::ALL {
+        if let Some(text) = element.text(role) {
+            check(element, role, text.value().values(), found);
         }
-        if element.kind() == ElementKind::TaggedValue && element.key().is_none() {
-            let arguments = vec![
-                Argument::text("class", element.kind().name()),
-                Argument::text("id", element.id().as_str()),
-                Argument::text("property", "key"),
-                Argument::text("type", "MultiLangString"),
-                Argument::text("multiplicity", "1"),
-            ];
-            found.push(finding(&MULT_001_MISSING, arguments, "8.12", element.id()));
-        }
+    }
+    if element.kind() == ElementKind::TaggedValue && element.key().is_none() {
+        let arguments = vec![
+            Argument::text("class", element.kind().name()),
+            Argument::text("id", element.id().as_str()),
+            Argument::text("property", "key"),
+            Argument::text("type", "MultiLangString"),
+            Argument::text("multiplicity", "1"),
+        ];
+        found.push(finding(&MULT_001_MISSING, arguments, "8.12", element.id()));
     }
 }
 

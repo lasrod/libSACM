@@ -27,18 +27,20 @@ const CONTENT_ROW: &str = "SACM23-VAL-009";
 ///
 /// Each has clause 8.4 and no location, and affects the element that holds
 /// the name or the text.
-pub(super) fn expression_lang_strings(document: &Document, found: &mut Vec<Diagnostic>) {
-    for element in document.elements() {
-        if let Some(name) = element.name() {
-            check(element, name, None, found);
-        }
-        for role in TextRole::ALL {
-            let Some(text) = element.text(role) else {
-                continue;
-            };
-            for (index, value) in text.value().values().iter().enumerate() {
-                check(element, value, Some((index + 1, role)), found);
-            }
+pub(super) fn expression_lang_strings(
+    _: &Document,
+    element: SacmElement<'_>,
+    found: &mut Vec<Diagnostic>,
+) {
+    if let Some(name) = element.name() {
+        check(element, name, None, found);
+    }
+    for role in TextRole::ALL {
+        let Some(text) = element.text(role) else {
+            continue;
+        };
+        for (index, value) in text.value().values().iter().enumerate() {
+            check(element, value, Some((index + 1, role)), found);
         }
     }
 }

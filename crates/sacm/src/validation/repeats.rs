@@ -14,55 +14,57 @@ use crate::model::{Document, ReferenceEnd, SacmElement};
 /// `xsd:IDREFS` may repeat an id (XMI 2.5.1 §7.8.5): the repeat is kept, and
 /// a Warning (the maintainer, 2026-11-14) lets a strict save write it. It is
 /// reported whatever else applies to the id.
-pub(super) fn repeated_references(document: &Document, found: &mut Vec<Diagnostic>) {
-    for element in document.elements() {
-        for end in ReferenceEnd::ALL
-            .iter()
-            .copied()
-            // The derived `expression` repeats an id when two texts link
-            // one ExpressionElement, which is no repeat (SACM23-BASE-009).
-            .filter(|end| end.is_many() && !end.is_derived())
-        {
-            repeated_hrefs(element, end, found);
-            let targets = element.references(end);
-            if targets.len() < 2 {
+pub(super) fn repeated_references(
+    _: &Document,
+    element: SacmElement<'_>,
+    found: &mut Vec<Diagnostic>,
+) {
+    for end in ReferenceEnd::ALL
+        .iter()
+        .copied()
+        // The derived `expression` repeats an id when two texts link
+        // one ExpressionElement, which is no repeat (SACM23-BASE-009).
+        .filter(|end| end.is_many() && !end.is_derived())
+    {
+        repeated_hrefs(element, end, found);
+        let targets = element.references(end);
+        if targets.len() < 2 {
+            continue;
+        }
+        // How often each id occurs: only looked up and removed, never
+        // iterated, so the findings follow the end's order, in time
+        // linear in its ids.
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for id in targets {
+            let count = counts.entry(id.as_str()).or_insert(0);
+            *count = count.saturating_add(1);
+        }
+        for id in targets {
+            // Taken out at its first occurrence, so each id is reported
+            // once.
+            let Some(count) = counts.remove(id.as_str()) else {
+                continue;
+            };
+            if count < 2 {
                 continue;
             }
-            // How often each id occurs: only looked up and removed, never
-            // iterated, so the findings follow the end's order, in time
-            // linear in its ids.
-            let mut counts: HashMap<&str, usize> = HashMap::new();
-            for id in targets {
-                let count = counts.entry(id.as_str()).or_insert(0);
-                *count = count.saturating_add(1);
-            }
-            for id in targets {
-                // Taken out at its first occurrence, so each id is reported
-                // once.
-                let Some(count) = counts.remove(id.as_str()) else {
-                    continue;
-                };
-                if count < 2 {
-                    continue;
-                }
-                let arguments = vec![
-                    Argument::text("class", element.kind().name()),
-                    Argument::text("id", element.id().as_str()),
-                    Argument::text("target", id.as_str()),
-                    Argument::count_of("count", count),
-                    Argument::text("end", end.name()),
-                ];
-                found.push(
-                    Diagnostic::emit(
-                        &MULT_001_REPEATED_REFERENCE,
-                        Severity::Warning,
-                        "SACM23-VAL-022",
-                        arguments,
-                    )
-                    .set_clause(Specification::Sacm23, end.clause_on(element.kind()))
-                    .set_affected([element.id().clone(), id.clone()]),
-                );
-            }
+            let arguments = vec![
+                Argument::text("class", element.kind().name()),
+                Argument::text("id", element.id().as_str()),
+                Argument::text("target", id.as_str()),
+                Argument::count_of("count", count),
+                Argument::text("end", end.name()),
+            ];
+            found.push(
+                Diagnostic::emit(
+                    &MULT_001_REPEATED_REFERENCE,
+                    Severity::Warning,
+                    "SACM23-VAL-022",
+                    arguments,
+                )
+                .set_clause(Specification::Sacm23, end.clause_on(element.kind()))
+                .set_affected([element.id().clone(), id.clone()]),
+            );
         }
     }
 }

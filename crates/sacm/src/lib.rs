@@ -147,7 +147,10 @@
 //!   Enable it only under `[dev-dependencies]`. It makes these public, for tests:
 //!   - `Document::insert` and `Document::set_assertion_declaration`, to build documents;
 //!   - `edit::apply_unchecked_text`, to build one a write refuses;
-//!   - the constructors of diagnostics, to build diagnostics.
+//!   - the constructors of diagnostics, to build diagnostics;
+//!   - `Document::take_walks_started`, `validation::schema_check`,
+//!     `validation::validate_rule_by_rule` and `validation::schema_check_rule_by_rule`,
+//!     to check how validation walks a document.
 //!
 //! ## The `serde` feature
 //!
