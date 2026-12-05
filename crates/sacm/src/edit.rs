@@ -795,8 +795,8 @@ pub fn preview(document: &Document, operation: &Operation) -> Result<Preview, Ed
     Ok(Preview::new(document.revision(), mutation, dangling))
 }
 
-/// What [`preview`] gives for `delete`, found the reference way: the pre-order walks of
-/// 0.5.2 (LIB-PERF-005).
+/// What [`preview`] gave for `delete` in 0.5.2, which walked the whole document: the
+/// reference a test compares [`preview`] of a delete with (LIB-PERF-005).
 ///
 /// - **For.** A test compares [`preview`] of a delete with it: the same [`Preview`] or the
 ///   same [`EditError`].

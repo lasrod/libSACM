@@ -163,3 +163,12 @@ resolve a dangling `xmi:Add addition`. Probe it; if confirmed, it gets its own r
   survive, argued equivalent (they change only which nested bound holders are listed, never
   the outcome). Bench vs main 6848f50: delete claim 6.46 -> 0.005 ms at 17,760 and 25.9 ->
   0.004 ms at 35,520. Gate green (builder and lead). Row `implemented`.
+- 2026-12-06 verification: FAIL on one blocking test gap. CI mutant `delete.rs:597:60` (and hand
+  mutation 13) survived at `PROPTEST_CASES=16`, and it loses data (`source="c1 c1 c2"`). The
+  differential (199,536 deletes) was identical to 0.5.2, and the bench met the target.
+- 2026-12-06 fix round: new test `lib_perf_005_an_id_held_twice_in_one_end_counts_once` (kills
+  597:60 and mutation 13 at 16 cases); new fixture
+  `validation/invalid/citation-of-parts-through-two-ends.sacm.xmi` (6 golden lines) kills the
+  seam mutant `delete_by_walk.rs:465:85`; `delete.rs:579:76` and `check_fragment_holders` triaged
+  equivalent; 7 `document.rs` exclusions re-pinned; the verifier's wording applied. The
+  verifier's confirmed defect outside this row became LIB-COMPAT-026.

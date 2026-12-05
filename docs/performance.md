@@ -91,4 +91,5 @@ resolution.
 |---|--:|--:|--:|--:|
 | delete claim (ms) | 6.46 | 0.005 | 25.9 | 0.004 |
 
-The other figures did not change beyond noise.
+The other figures did not change beyond noise: write and validate, whose code this slice does
+not change, moved by up to about 9% either way between builds and runs.

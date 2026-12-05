@@ -10045,6 +10045,7 @@ code = [
 tests = [
   "crates/sacm/tests/delete_cost.rs::lib_perf_005_a_delete_costs_what_it_removes_not_the_document",
   "crates/sacm/tests/delete_plan.rs::lib_perf_005_every_repository_file_plans_each_delete_as_the_walk_does",
+  "crates/sacm/tests/delete_plan.rs::lib_perf_005_an_id_held_twice_in_one_end_counts_once",
   "crates/sacm/tests/properties.rs::lib_perf_005_a_built_document_plans_each_delete_as_the_walk_does",
 ]
 acceptance = [
@@ -10054,6 +10055,18 @@ acceptance = [
   "Every existing test passes unchanged; no public API changes beyond the unstable `test-support` seam `edit::preview_delete_by_walk`; `DeleteElement`'s docs gain a **Cost.** bullet.",
   "`cargo bench -p sacm --bench large_cases`, run alternately with `main` at the slice base (6848f50) on one machine: `delete claim` at most 0.05 ms at 17,760 and at 35,520 elements; every other figure no worse than `main` beyond run-to-run noise (5%). The figures are recorded in `docs/performance.md`.",
 ]
+
+[[row]]
+id = "LIB-COMPAT-026"
+area = "COMPAT"
+milestone = "M8"
+title = "Generated ids skip the ids XMI metadata references"
+requirement = "Generated ids, in the reader and in edits, skip every id that XMI metadata names through an IDREF attribute (a Difference's `container`, an `Add`'s `addition`, a `Replace`'s `replacement`), as they skip every other referenced id (ADR 0026). So a generated id never resolves a dangling metadata reference, and a strict write that refuses such a reference keeps refusing it after an edit."
+source = "Verification 0103 (sacm-verifier, 2026-12-06), confirmed on main 6848f50: `reference_tokens` (`xmi/roots.rs:1658`), which fills `Preserved.references` and the reserved ids, skips `container`, `addition` and `replacement`, which `validation/metadata.rs:85-92` types as IDREF. Reading `<xmi:Add addition=\"claim_1\"/>` beside an ArgumentPackage `p`, then `CreateClaim::new(\"p\", \"New\")`, gives the new Claim `claim_1`, and a strict write that refused the file before now succeeds; a Claim without `xmi:id` beside the same `xmi:Add` is read as `claim_1`. XMI 2.5.1 §7.10.2; ADR 0026; ADR 0042."
+kind = "xmi"
+status = "planned"
+depends_on = ["SACM23-XMI-019"]
+notes = "Found outside LIB-PERF-005, whose slice does not change it."
 
 [[row]]
 id = "LIB-DOC-010"

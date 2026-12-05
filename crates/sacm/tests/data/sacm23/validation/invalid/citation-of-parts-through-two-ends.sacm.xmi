@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LIB-PERF-005, LIB-EDIT-026: one remaining element names two part ids of another through two ends. The Claim c2 cites the name c1n of the Claim c1 (citedElement) and gives the value c1d of the content of c1's Description c1desc as its abstractForm. Deleting c1 under any policy refuses as PartReference, naming the first of the two by end order: c2's citedElement and c1n. The delete planner is compared with the walks of 0.5.2 on it (tests/delete_plan.rs). Invalid as SACM 2.3, which the planner does not need: citedElement and abstractForm name no element of the document (SACM-REF-001, twice). Hand-written; no third-party content. -->
+<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301" xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmi:id="arguments">
+  <name lang="en" content="Arguments"/>
+  <argumentElement xmi:type="sacm:Claim" xmi:id="c1">
+    <name xmi:id="c1n" lang="en" content="The pump is safe"/>
+    <description xmi:id="c1desc">
+      <content>
+        <value xmi:id="c1d" lang="en" content="The pump stops on overpressure"/>
+      </content>
+    </description>
+  </argumentElement>
+  <argumentElement xmi:type="sacm:Claim" xmi:id="c2" isCitation="true" citedElement="c1n" abstractForm="c1d">
+    <name lang="en" content="The supplier's pump is safe"/>
+  </argumentElement>
+</sacm:ArgumentPackage>

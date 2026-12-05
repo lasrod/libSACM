@@ -23,10 +23,10 @@ use crate::model::{
 ///   remaining element that names the `xmi:id` of a deleted name or text
 ///   ([`EditError::PartReference`]), and XMI metadata outside the deleted elements that
 ///   names an id they held ([`EditError::MetadataReference`]) (LIB-EDIT-026).
-/// - **Cost.** A delete costs about what it removes: the deleted elements, the references
-///   to them (through the index behind [`Document::referrers`]), their parents' child
-///   lists and any XMI metadata that elements hold as child elements, not the size of the
-///   document.
+/// - **Cost.** A delete costs about what it removes, not the size of the document: it looks
+///   at the deleted elements, the references to them (through the index behind
+///   [`Document::referrers`]), their parents' child lists, and the XMI metadata of each
+///   element whose metadata holds a child element.
 ///
 /// | Policy | Decides | Refusal (default) |
 /// |---|---|---|
