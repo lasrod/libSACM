@@ -46,8 +46,14 @@ serde_json = "1.0.128"
 # Property tests with shrinking (LIB-RT-004, ADR 0046 D1). 1.12 needs Rust 1.88; MSRV is 1.85.
 proptest = { version = "1.11", default-features = false, features = ["std"] }
 # Counts live heap bytes in tests/snapshot_memory.rs (LIB-EDIT-027) without unsafe code in
-# the crate (the maintainer, 2026-12-04). MIT OR Apache-2.0, no dependencies.
-cap = "0.1.2"
+# the crate (the maintainer, 2026-12-04). MIT OR Apache-2.0, no dependencies. `stats` adds
+# the peak and total counters tests/read_memory.rs and benches/large_cases.rs use (LIB-PERF-001/002).
+cap = { version = "0.1.2", features = ["stats"] }
+
+# The large-cases benchmark (LIB-PERF-002): std only, its own `main`, no harness.
+[[bench]]
+name = "large_cases"
+harness = false
 
 [lints]
 workspace = true

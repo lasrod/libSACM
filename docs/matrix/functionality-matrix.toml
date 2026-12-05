@@ -154,6 +154,11 @@ code = "TOOL"
 prefix = "LIB"
 title = "Repository tooling"
 
+[[area]]
+code = "PERF"
+prefix = "LIB"
+title = "Performance at large sizes"
+
 # ===========================================================================
 # M0 — Foundation
 # ===========================================================================
@@ -9922,6 +9927,43 @@ acceptance = [
   "`lib_edit_027_a_batch_that_fails_changes_neither_the_document_nor_its_clones`: a batch that writes then returns `Err`, one that panics (caught), a `preview_batch`, and a refused `apply_all`, each leave the document and a kept clone `==` to before, writing the original bytes, with their revision and next generated claim id.",
   "`lib_edit_027_a_history_of_clones_holds_memory_in_proportion_to_what_its_steps_changed`, alone in `tests/snapshot_memory.rs` with a `cap::Cap` global allocator: documents of 1,110 and 4,440 elements (packages of 100 claims and 10 inferences built with `apply_all`); 100 SetName steps, each after a kept clone, hold at most (step+1) x 16 x bytes-per-element after every step; 100 structural steps (create, delete with ScrubReferences, SetReferences, move) hold at most (step+1) x 48 x bytes-per-element; the held bytes at 4,440 elements are at most 1.5 times (text) and 2.5 times (structure) those at 1,110. On 0.5.0 code the text bound fails at step 0. The bounds are not raised.",
   "Docs: the `edit` module's \"# Undo and redo\" Cost bullet and `Document`'s rustdoc say a clone shares everything and a step holds what it changed, with the slice brief's wording; the recipe doctest is unchanged and passes; every LIB-EDIT-011 test passes unchanged; ADR 0037 amendment 1 and ADR 0036 amendment 2 are in place.",
+]
+
+[[row]]
+id = "LIB-PERF-001"
+area = "PERF"
+milestone = "M8"
+title = "Opening a file takes memory in proportion to the document"
+requirement = "`xmi::read` holds each element it has read but not yet added to the document behind its own pointer, so putting them in document order and growing the lists that hold them moves pointers, not whole records. For documents of root packages of 100 Claims and 10 inferences, checked at 1,110 and 4,440 elements, a read peaks at no more than 3.5 times the bytes the document it returns holds, and allocates no more than 6 times those bytes in total. The ratios depend on the document's shape: a package of Claims alone allocates about 6.3 times. What a read returns, refuses and reports is unchanged."
+source = "Slice 0099 profile (2026-12-05, 17,760 elements, release build): about 60% of `xmi::read` was copying and allocating the reader's per-element records, moved by value through a stable sort by document order, `Vec` growth and `hold`; a read of a 2.4 MB file peaked at 86 MB (4.9 times the document) and allocated 215 MB. The maintainer, 2026-12-05: normal use (open, save, validate, add, remove) comes before undo memory."
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0099-read-memory.md"
+depends_on = ["LIB-PERF-002"]
+code = ["crates/sacm/src/xmi/roots.rs"]
+tests = ["crates/sacm/tests/read_memory.rs::lib_perf_001_opening_a_file_takes_memory_in_proportion_to_the_document"]
+acceptance = [
+  "`lib_perf_001_opening_a_file_takes_memory_in_proportion_to_the_document`, alone in `tests/read_memory.rs` with a `cap::Cap` global allocator (feature `stats`): for 1,110 and then 4,440 elements in turn, a document (packages of 100 claims and 10 inferences, built with `apply_all` as in `tests/snapshot_memory.rs`) is written as strict XMI with the default `WriteOptions` and dropped, and the text is read strictly with the default `ReadOptions`. Each size is built just before its read, because `cap` cannot reset its peak and building the larger document first would set a peak above the smaller read's. For each: the document's bytes are the live bytes after the read less those before it, with the document kept; the peak is `max_allocated()` after the read less the live bytes before it (an upper bound on the read's own peak); the total is `total_allocated()` after less before. Each peak is at most 3.5 times, and each total at most 6 times, the document's bytes; a failure names the size, the three figures and the bound. On 0.5.1 code the peak bound fails at 1,110 elements (about 5.6 times).",
+  "Every existing test passes unchanged; no public API changes.",
+]
+
+[[row]]
+id = "LIB-PERF-002"
+area = "PERF"
+milestone = "M8"
+title = "A benchmark measures the operations Assurance Forge uses at its sizes"
+requirement = "`cargo bench -p sacm --bench large_cases` measures, with no benchmark framework and no new dependency (timings from the standard library, memory from the `cap` dev-dependency), for documents of 4,440, 17,760 and 35,520 elements (root packages of 100 claims and 10 inferences each; the wide package below is a separate document, not counted in them): the best wall-clock time of several runs of `xmi::read` and `xmi::write` (strict, default options), `validation::validate`, `==` with a clone, `Document::clone`, one `CreateClaim` and one `DeleteElement` applied with `edit::apply`, and the peak and total bytes one read allocates; and the time of one `CreateClaim` under a package of 10,000 children, with and without a clone kept. Elements given after `--` choose the sizes. `docs/performance.md` says how to run it, what each figure means and that timings vary by machine, and records the figures of 0.5.1 and of this slice, measured on one machine. A smoke test runs its smallest case in the normal gate."
+source = "Slice 0099 (2026-12-05): the read slowdown of 0.5.1 was found with scratch benchmarks; the maintainer asked for in-depth performance work on normal use, so each later slice needs the same figures to compare."
+kind = "tooling"
+status = "verified"
+verification = "docs/verification/0099-read-memory.md"
+depends_on = []
+code = ["crates/sacm/benches/large_cases/cases.rs", "crates/sacm/benches/large_cases/main.rs", "crates/sacm/Cargo.toml", "docs/performance.md"]
+tests = ["crates/sacm/tests/large_cases_smoke.rs::lib_perf_002_the_benchmark_runs_its_smallest_case"]
+acceptance = [
+  "`lib_perf_002_the_benchmark_runs_its_smallest_case` (`tests/large_cases_smoke.rs`): the benchmark's measuring code, compiled into the test, runs once at 444 elements and reports a figure for every operation the requirement lists; the test asserts each is present and the read's memory figures are above zero.",
+  "`cargo bench -p sacm --bench large_cases` and `-- 4440` run in a release build and print one table, with the elements and the unit of each column; `cargo clippy --all-targets` passes on it.",
+  "`docs/performance.md` (under one page) says how to run the benchmark and the smoke test, what each figure is, and records the 0.5.1 and slice 0099 figures with the machine and date.",
 ]
 
 [[row]]
