@@ -831,12 +831,13 @@ fn push_flags_and_references(
                 out.push('"');
             }
         }
-        // The derived `expression` is written with the name and the texts
-        // that hold it (SACM23-BASE-009). An element that holds no id
-        // writes no end, so its ends are not looked up (LIB-PERF-004).
+        // An element that holds no id writes no end in the attribute form,
+        // so its ends are not looked up (LIB-PERF-004).
         if !holds_references {
             continue;
         }
+        // The derived `expression` is written with the name and the texts
+        // that hold it (SACM23-BASE-009).
         for end in ReferenceEnd::ALL
             .iter()
             .copied()

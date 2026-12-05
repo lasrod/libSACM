@@ -27,7 +27,7 @@ use sacm::diagnostic::{Code, Severity};
 use sacm::edit::{self, CreateArgumentPackage, CreateClaim};
 use sacm::model::{Document, ElementId, ElementKind, InsertError, LangString, SacmElement};
 use sacm::validation;
-use sacm::xmi::{self, Mode, ReadOptions, WriteOptions};
+use sacm::xmi::{self, Mode, ReadOptions, WriteError, WriteOptions};
 
 const PERF_004: &str = "LIB-PERF-004";
 
@@ -384,4 +384,66 @@ fn lib_perf_004_an_id_is_checked_as_an_xml_name_exactly_as_before() {
         }
         Ok(())
     });
+}
+
+// --- Unwritten references ----------------------------------------------------
+
+/// The namespace declarations of a bare root: `sacm` and `xmi`.
+const NS: &str = concat!(
+    " xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\"",
+    " xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\"",
+);
+
+/// An id an end holds twice, and that the output does not write, is one
+/// SACM-REF-001 of a strict write, as before: once per distinct id.
+#[test]
+fn lib_perf_004_a_strict_write_reports_a_repeated_unwritten_id_once() {
+    let input = format!(
+        "<sacm:ArgumentPackage{NS} xmi:id=\"arguments\">\
+         <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c1\"/>\
+         <argumentElement xmi:type=\"sacm:AssertedInference\" xmi:id=\"i1\" \
+         source=\"gone gone\" target=\"c1\"/>\
+         </sacm:ArgumentPackage>"
+    );
+    let read = xmi::read(
+        input.as_bytes(),
+        &ReadOptions::default().with_mode(Mode::Tolerant),
+    )
+    .unwrap_or_else(|error| panic!("{PERF_004}: setup: a tolerant read is refused: {error}"));
+
+    let error = match xmi::write(
+        read.document(),
+        &WriteOptions::default().with_mode(Mode::Strict),
+    ) {
+        Ok(text) => panic!("{PERF_004}: a strict write accepted `source=\"gone gone\"`:\n{text}"),
+        Err(error) => error,
+    };
+    assert!(
+        matches!(error, WriteError::Invalid { .. }),
+        "{PERF_004}: the strict write is not Invalid: {error:?}"
+    );
+    let found: Vec<_> = error
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| {
+            (
+                diagnostic.code(),
+                diagnostic.severity(),
+                diagnostic
+                    .affected()
+                    .iter()
+                    .map(|id| id.as_str().to_owned())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            Code::REF_DANGLING,
+            Severity::Error,
+            vec!["i1".to_owned(), "gone".to_owned()]
+        )],
+        "{PERF_004}: not one SACM-REF-001 Error affecting [i1, gone]"
+    );
 }

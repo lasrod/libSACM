@@ -9998,7 +9998,7 @@ id = "LIB-PERF-004"
 area = "PERF"
 milestone = "M8"
 title = "Writing reads each element's record once"
-requirement = "`xmi::write` and `validation::validate` do no per-element work that does not change what they return: an element view reaches its element's record once, when it is made, not on each read of it; a check of an element's reference ends looks at the ends it holds, and none when it holds none; a set of ids already reported is made only when there is an id to report; attribute values are escaped run by run, only `&`, `<`, `>`, `\"`, TAB, LF and CR replaced; and an id of ASCII characters is checked as an XML name without decoding it. What they return, refuse and report is unchanged, byte for byte."
+requirement = "`xmi::write` and `validation::validate` do less per-element work, none of which changes what they return: an element view reaches its element's record once, when it is made, not on each read of it; a check of an element's reference ends skips an element that holds no reference; a set of ids already reported is made only when there is an id to report; attribute values are escaped run by run, only `&`, `<`, `>`, `\"`, TAB, LF and CR replaced; and an id of ASCII characters is checked as an XML name without decoding it. What they return, refuse and report is unchanged, byte for byte."
 source = "Slice 0102 profile (2026-12-05, 17,760 elements, 300 strict writes on main 9a42487): the schema check is 34% of a strict write, most of it each element's 20 reference ends looked up and a hash set made per end; escaping attribute values character by character 12%; the NCName check of every id 5%; and every read of an element view reaches the record again through the shared storage of 0.5.1 (LIB-EDIT-027), the cost that made a write about twice as slow as in 0.5.0. The maintainer, 2026-12-05: writing next."
 kind = "quality"
 status = "implemented"
@@ -10014,10 +10014,12 @@ code = [
 tests = [
   "crates/sacm/tests/write_speed.rs::lib_perf_004_attribute_values_are_escaped_exactly_as_before",
   "crates/sacm/tests/write_speed.rs::lib_perf_004_an_id_is_checked_as_an_xml_name_exactly_as_before",
+  "crates/sacm/tests/write_speed.rs::lib_perf_004_a_strict_write_reports_a_repeated_unwritten_id_once",
 ]
 acceptance = [
   "`lib_perf_004_attribute_values_are_escaped_exactly_as_before` (`tests/write_speed.rs`): for generated strings over a mix of `&`, `<`, `>`, `\"`, TAB, LF, CR, `'`, ASCII letters, digits and spaces and non-ASCII characters XML 1.0 can represent (BMP and astral), held as a Claim's name content, the strict write's `content` attribute value is the test's own character-by-character escape of the string, and a strict read of the output gives the string back.",
   "`lib_perf_004_an_id_is_checked_as_an_xml_name_exactly_as_before` (`tests/write_speed.rs`): for generated ids over ASCII and non-ASCII name characters, digits, `-`, `.`, `:` and other characters, `validation::validate` of a document holding a Claim with that id reports the invalid-id Error exactly when the test's own XML 1.0 NCName check (productions [4] and [4a] without `:`) refuses the id.",
+  "`lib_perf_004_a_strict_write_reports_a_repeated_unwritten_id_once` (`tests/write_speed.rs`): a document read tolerant whose AssertedInference `i1` names the absent id `gone` twice in `source` is refused by a strict `xmi::write` with exactly one SACM-REF-001, affecting `[i1, gone]`.",
   "Every existing test passes unchanged; no public API changes; the verifier's differential against `main` (9a42487) over every repository `.xmi` file, strict and tolerant, and documents built through the editing API, finds `validate` output and strict and tolerant `xmi::write` output byte-identical.",
   "`cargo bench -p sacm --bench large_cases`, run alternately with 0.5.2 on one machine, shows `write` at 17,760 and 35,520 elements at least 20% faster than 0.5.2, and `validate`, `read` and the memory figures no worse; the figures are recorded in `docs/performance.md`.",
 ]

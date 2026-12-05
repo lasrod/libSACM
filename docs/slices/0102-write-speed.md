@@ -69,3 +69,4 @@ acceptance, against the test's own reference escape and NCName check.
   `escape_into`; one shared `first_time` helper makes the lazy set. 15 hand mutants, all
   caught. Gate green (builder and lead). Row `implemented`.
 - 2026-12-06 figures: lead's five alternating rounds against 0.5.2 (write -36% / -31%, validate -51% / -39%, memory identical), recorded in `docs/performance.md` by the builder.
+- 2026-12-06 verification: FAIL on one test gap (a repeated unwritten id on a strict write was untested). Fix round: new test `lib_perf_004_a_strict_write_reports_a_repeated_unwritten_id_once` (kills the verifier's mutant), two equivalent mutants triaged, seven exclusions re-pinned, requirement, CHANGELOG and comment wording as prescribed.
