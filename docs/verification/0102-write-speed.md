@@ -1,7 +1,8 @@
 # Verification 0102: write speed
 
 - Date: 2026-12-06
-- Row verdict: LIB-PERF-004: PASS (after one fix round)
+- Row verdict: LIB-PERF-004: PASS
+- Rounds: one fix round
 - Verifier: `sacm-verifier` (independent; read-only)
 - Commit: 9983315
 - Evidence: PR #141; CI runs 47536669743 (d7cd27c) and 47544477308 (9983315); local gate on both heads
