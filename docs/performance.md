@@ -78,3 +78,17 @@ table above: times differ between runs, so compare figures within one table only
 | read peak (MB) | 48.2 | 48.2 | 96.6 | 96.6 |
 
 The other figures did not change beyond noise.
+
+Since 0.5.2 (slice 0103, LIB-PERF-005): a delete costs about what it removes, and what it
+returns and refuses is unchanged. It looks only at the deleted elements, the references to them
+through the index behind `Document::referrers`, their parents and the elements whose XMI
+metadata holds a child element; it no longer walks the document. Measured 2026-12-06 in the
+slice builder's run, on the same machine, against `main` at 6848f50 (after slice 0102), three
+rounds alternately, best of each figure. Times under about 0.02 ms are close to the timer's
+resolution.
+
+| Figure | 6848f50, 17,760 | Unreleased, 17,760 | 6848f50, 35,520 | Unreleased, 35,520 |
+|---|--:|--:|--:|--:|
+| delete claim (ms) | 6.46 | 0.005 | 25.9 | 0.004 |
+
+The other figures did not change beyond noise.

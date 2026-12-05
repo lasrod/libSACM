@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LIB-PERF-005, LIB-EDIT-019: an ArgumentPackageBinding nested in an ArgumentPackageInterface, both bound by the same ArgumentPackage. The empty ArgumentPackage target is implemented by the interface target_api, held in the package holder; target_api holds the binding target_binding of target and other, which holds a Claim. Deleting target under ScrubReferences or DeleteReferencingRelationships deletes target_api for its bound, and target_binding with it; under RejectIfNonEmpty target_api refuses as NotEmpty. The delete planner is compared with the walks of 0.5.2 on it (tests/delete_plan.rs). Invalid as SACM 2.3, which the planner does not need: an interface holds only citations and a binding only citations and AssertedRelationships (SACM-PKG-001, twice), and target_api does not reside in target (SACM-PKG-002). Hand-written; no third-party content. -->
+<sacm:AssuranceCasePackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301" xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmi:id="case">
+  <name lang="en" content="Vehicle case"/>
+  <argumentPackage xmi:id="target">
+    <name lang="en" content="Braking argument"/>
+  </argumentPackage>
+  <argumentPackage xmi:id="other">
+    <name lang="en" content="Vehicle argument"/>
+  </argumentPackage>
+  <argumentPackage xmi:id="holder">
+    <name lang="en" content="Interfaces"/>
+    <argumentElement xmi:type="sacm:ArgumentPackageInterface" xmi:id="target_api" implements="target">
+      <name lang="en" content="Braking interface"/>
+      <argumentElement xmi:type="sacm:ArgumentPackageBinding" xmi:id="target_binding" participantPackage="target other">
+        <name lang="en" content="Braking supports the vehicle"/>
+        <argumentElement xmi:type="sacm:Claim" xmi:id="bound_claim">
+          <name lang="en" content="The vehicle stops safely"/>
+        </argumentElement>
+      </argumentElement>
+    </argumentElement>
+  </argumentPackage>
+</sacm:AssuranceCasePackage>

@@ -412,6 +412,8 @@ mod batch;
 mod copy;
 mod create;
 mod delete;
+#[cfg(feature = "test-support")]
+mod delete_by_walk;
 mod move_element;
 mod named;
 mod plan;
@@ -790,6 +792,33 @@ pub fn preview(document: &Document, operation: &Operation) -> Result<Preview, Ed
     let plan = plan(document, operation)?;
     let dangling = plan.dangling_references().to_vec();
     let mutation = Mutation::new(operation.clone(), plan.outcome());
+    Ok(Preview::new(document.revision(), mutation, dangling))
+}
+
+/// What [`preview`] gives for `delete`, found the reference way: the pre-order walks of
+/// 0.5.2 (LIB-PERF-005).
+///
+/// - **For.** A test compares [`preview`] of a delete with it: the same [`Preview`] or the
+///   same [`EditError`].
+/// - **Not part of the stable API.** Public only under the `test-support` feature; it may
+///   change or disappear in any release.
+///
+/// # Errors
+///
+/// Returns the [`EditError`] that 0.5.2's [`apply`] refused `delete` with.
+#[cfg(feature = "test-support")]
+#[cfg_attr(docsrs, doc(cfg(feature = "test-support")))]
+pub fn preview_delete_by_walk(
+    document: &Document,
+    delete: &DeleteElement,
+) -> Result<Preview, EditError> {
+    let plan = delete_by_walk::plan(delete, document)?;
+    if let Plan::Delete(removal) = &plan {
+        delete_by_walk::check_delete(document, removal)?;
+    }
+    check_text(&plan)?;
+    let dangling = plan.dangling_references().to_vec();
+    let mutation = Mutation::new(Operation::from(delete.clone()), plan.outcome());
     Ok(Preview::new(document.revision(), mutation, dangling))
 }
 

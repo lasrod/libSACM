@@ -10026,6 +10026,36 @@ acceptance = [
 ]
 
 [[row]]
+id = "LIB-PERF-005"
+area = "PERF"
+milestone = "M8"
+title = "Deleting an element costs what it removes, not the document"
+requirement = "`edit::check`, `edit::preview`, `edit::apply`, `edit::apply_preview` and batches plan a `DeleteElement` from the deleted element's subtree and the document's index of referrers (LIB-API-014), not by walking the document: they look only at the deleted elements, the elements that hold a reference to an id a deleted element held, the ancestors of these, the children of each parent that loses a child, and the XMI metadata of elements whose metadata holds a child element. The commit allocates nothing in proportion to the document. Whether a delete is accepted, which refusal and its fields, `deleted_ids()` and `changed_ids()` and their order, the dangling references a preview lists and their order, and the document after the delete are unchanged. `DeleteElement`'s docs state the cost."
+source = "Slice 0102 bench (`cargo bench -p sacm --bench large_cases`, LIB-PERF-002): `delete claim` about 5 ms at 17,760 elements and 23-25 ms at 35,520, where `add claim` is 0.001 ms. Code: `DeleteElement::plan` builds a pre-order `Tree` of every element (edit/delete.rs:355, 478-530), scans every element's 20 ends for dangling references (delete.rs:708-735) and every element for moved preserved children (delete.rs:420); `named::check_delete` walks every element for XMI metadata (named.rs:265); `remove_elements` allocates a flag per handle (model/document.rs:1401). The referrers index (ADR 0036 D3) already answers who refers to an id. The maintainer, 2026-12-05: write, then delete."
+kind = "quality"
+status = "implemented"
+depends_on = ["LIB-PERF-002", "LIB-PERF-003", "LIB-API-014", "LIB-EDIT-026"]
+code = [
+  "crates/sacm/src/edit/delete.rs",
+  "crates/sacm/src/edit/delete_by_walk.rs",
+  "crates/sacm/src/edit/named.rs",
+  "crates/sacm/src/edit.rs",
+  "crates/sacm/src/model/document.rs",
+]
+tests = [
+  "crates/sacm/tests/delete_cost.rs::lib_perf_005_a_delete_costs_what_it_removes_not_the_document",
+  "crates/sacm/tests/delete_plan.rs::lib_perf_005_every_repository_file_plans_each_delete_as_the_walk_does",
+  "crates/sacm/tests/properties.rs::lib_perf_005_a_built_document_plans_each_delete_as_the_walk_does",
+]
+acceptance = [
+  "`lib_perf_005_a_delete_costs_what_it_removes_not_the_document`, alone in `tests/delete_cost.rs` with a `cap::Cap<System>` global allocator as in `tests/read_memory.rs`. Two documents are built with `apply_all` exactly like the bench: SMALL has 2 root ArgumentPackages `p0`, `p1` (100 Claims, 10 AssertedInferences each); LARGE has 32. Both then get the same additions: under `p0`, a nested ArgumentPackage `p0_sub` holding Claims `s1`, `s2` and an AssertedInference `s_i` (source `s1`, target `s2`); and a `SetReferences` of `p1_c0`'s `metaClaim` to `[\"p0_c1\"]`. Scenarios, each on a freshly built document: (S1) `CreateClaim` `added` under `p0`, then `DeleteElement::new(\"added\")`, accepted; (S2) `DeleteElement::new(\"p0_c11\")`, refused `Referenced` (holder `p0_i1`, end `source`); (S3) `p0_c11` under `DeleteReferencingRelationships`, accepted, deleted `p0_c11 p0_i1`; (S4) `p0_c11` under `ScrubReferences`, accepted, changed `p0_i1`; (S5) `p0_sub` under `DeleteRecursively`, accepted, deleted `p0_sub s1 s2 s_i`; (S6) `p0_c1` under `ScrubReferences` and the default cross-package policy, refused `CrossPackageReference` (holder `p1_c0`, end `metaClaim`); (S7) `p0_c1` under `ScrubReferences` and `ApplyReferencePolicy`, accepted, changed `p0_i0 p1_c0`. Accepted scenarios assert their exact deleted and changed ids (none changed in S1 and S3-S5 unless listed). One throwaway delete warms up thread-local state first. For each scenario: `Document::take_walks_started()` is 0 after the `edit::apply` (reset before it), and the bytes `ALLOCATOR.total_allocated()` grows by during the `edit::apply` in LARGE are at most those in SMALL plus 256. A failure names the scenario and both figures. Before this slice every scenario fails both assertions.",
+  "`lib_perf_005_every_repository_file_plans_each_delete_as_the_walk_does` (`tests/delete_plan.rs`): for every `.xmi` file under `crates/sacm/tests/` that a tolerant read accepts, for every element in pre-order and each of the 12 combinations of `ReferenceDeletePolicy` (3) x `PackageDeletePolicy` (2) x `CrossPackageReferencePolicy` (2), `edit::preview` of the delete equals `edit::preview_delete_by_walk` (`test-support`; the 0.5.2 planner and LIB-EDIT-026 delete checks, kept verbatim): the same `Preview` or the same `EditError`. `edit::apply` on a clone returns the preview's mutation, and a tolerant `xmi::write` of the result equals the write of a clone to which the preview was applied with `apply_preview`. The test reports how many files and deletes it compared (at least 50 files) and names the first that differs.",
+  "`lib_perf_005_a_built_document_plans_each_delete_as_the_walk_does` (`tests/properties.rs`): with the file's `steps()` generator, 256 cases and a fixed seed, from `start()` and from the LIB-COMPAT-023 read starts (`bound_document`, both modes): after the generated steps, for every element and the 12 policy combinations, `edit::preview` equals `edit::preview_delete_by_walk` as above.",
+  "Every existing test passes unchanged; no public API changes beyond the unstable `test-support` seam `edit::preview_delete_by_walk`; `DeleteElement`'s docs gain a **Cost.** bullet.",
+  "`cargo bench -p sacm --bench large_cases`, run alternately with `main` at the slice base (6848f50) on one machine: `delete claim` at most 0.05 ms at 17,760 and at 35,520 elements; every other figure no worse than `main` beyond run-to-run noise (5%). The figures are recorded in `docs/performance.md`.",
+]
+
+[[row]]
 id = "LIB-DOC-010"
 area = "DOC"
 milestone = "M7"
