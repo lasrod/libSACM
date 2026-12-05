@@ -181,6 +181,16 @@ impl fmt::Display for ElementId {
 /// Namespaces in XML 1.0 defines it. An `xmi:id` is an `xsd:ID`, which is an
 /// `NCName` (XMI 2.5.1 §7.6.1).
 pub(crate) fn is_ncname(value: &str) -> bool {
+    // An all-ASCII value, as almost every id is, is checked byte by byte
+    // (LIB-PERF-004): the productions' ASCII ranges, without `:`.
+    if value.is_ascii() {
+        let mut bytes = value.bytes();
+        return bytes
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
+            && bytes
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'));
+    }
     let mut chars = value.chars();
     match chars.next() {
         Some(first) if is_name_start_char(first) => chars.all(is_name_char),

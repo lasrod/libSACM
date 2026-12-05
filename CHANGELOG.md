@@ -12,6 +12,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `xmi::write`, and `validation::validate`, do less work per element; what they return is
+  unchanged [LIB-PERF-004].
+
 ## [0.5.2] - 2026-12-05
 
 ### Changed

@@ -1886,7 +1886,8 @@ impl Document {
     fn view(&self, node: usize) -> SacmElement<'_> {
         SacmElement {
             document: self,
-            node,
+            // Resolved once here, not by each accessor (LIB-PERF-004).
+            node: &self.nodes[node],
         }
     }
 
@@ -2922,8 +2923,9 @@ impl<'a> Iterator for Descendants<'a> {
 #[derive(Clone, Copy)]
 pub struct SacmElement<'a> {
     document: &'a Document,
-    /// The element's handle in the document's arena.
-    node: usize,
+    /// The element's node in the document's arena, looked up once by
+    /// [`Document::view`].
+    node: &'a Node,
 }
 
 impl<'a> SacmElement<'a> {
@@ -4560,9 +4562,19 @@ impl<'a> SacmElement<'a> {
 
     /// The element's node in the arena.
     fn node(self) -> &'a Node {
-        // Views are only made from handles the document handed out, and
-        // nodes are never removed while the document is borrowed.
-        &self.document.nodes[self.node]
+        self.node
+    }
+
+    /// Whether the element holds an id in any reference end: a quick check
+    /// before a walk over [`ReferenceEnd::ALL`] (LIB-PERF-004).
+    pub(crate) fn holds_references(self) -> bool {
+        !self.node().references.is_empty()
+    }
+
+    /// Whether the element holds a cross-document reference in any end: a
+    /// quick check before a walk over [`ReferenceEnd::ALL`] (LIB-PERF-004).
+    pub(crate) fn holds_hrefs(self) -> bool {
+        !self.node().hrefs.is_empty()
     }
 }
 
