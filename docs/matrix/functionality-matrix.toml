@@ -10001,7 +10001,8 @@ title = "Writing reads each element's record once"
 requirement = "`xmi::write` and `validation::validate` do less per-element work, none of which changes what they return: an element view reaches its element's record once, when it is made, not on each read of it; a check of an element's reference ends skips an element that holds no reference; a set of ids already reported is made only when there is an id to report; attribute values are escaped run by run, only `&`, `<`, `>`, `\"`, TAB, LF and CR replaced; and an id of ASCII characters is checked as an XML name without decoding it. What they return, refuse and report is unchanged, byte for byte."
 source = "Slice 0102 profile (2026-12-05, 17,760 elements, 300 strict writes on main 9a42487): the schema check is 34% of a strict write, most of it each element's 20 reference ends looked up and a hash set made per end; escaping attribute values character by character 12%; the NCName check of every id 5%; and every read of an element view reaches the record again through the shared storage of 0.5.1 (LIB-EDIT-027), the cost that made a write about twice as slow as in 0.5.0. The maintainer, 2026-12-05: writing next."
 kind = "quality"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0102-write-speed.md"
 depends_on = ["LIB-PERF-002", "LIB-PERF-003"]
 code = [
   "crates/sacm/src/model/document.rs",
