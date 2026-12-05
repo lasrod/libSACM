@@ -8,7 +8,8 @@ use std::ops::ControlFlow;
 use crate::diagnostic::template::{ID_002_METADATA_ID_NOT_AN_NCNAME, REF_001_METADATA_DANGLING};
 use crate::diagnostic::{Argument, Diagnostic, Severity, Specification};
 use crate::model::{
-    Attr, Document, ElementId, Event, Item, Preserved, QName, Region, Scope, XMI_NS, is_ncname,
+    Attr, Document, ElementId, Event, Item, Preserved, QName, Region, SacmElement, Scope, XMI_NS,
+    is_ncname,
 };
 
 /// The row the findings enforce.
@@ -235,20 +236,30 @@ pub(crate) fn tokens(value: &str) -> impl Iterator<Item = &str> {
 /// their type. Both affect the element that holds the metadata, if one does;
 /// a dangling one affects the token too. What an extension holds is not
 /// checked otherwise, which is a documented limit.
-pub(super) fn unwritten(document: &Document, found: &mut Vec<Diagnostic>) {
+///
+/// This is the rule's part for the metadata of `element`; the document's own
+/// is [`unwritten_of_document`], checked before the walk.
+pub(super) fn unwritten(
+    document: &Document,
+    element: SacmElement<'_>,
+    found: &mut Vec<Diagnostic>,
+) {
+    for metadata in element.metadata_parts() {
+        let _ = walk_fragments(metadata, &mut |item| {
+            record(document, item, Some(element.id()), found);
+            ControlFlow::<()>::Continue(())
+        });
+    }
+}
+
+/// SACM23-XMI-019, as [`unwritten`], for the XMI metadata the document holds
+/// itself (on `xmi:XMI`), which no element holds.
+pub(super) fn unwritten_of_document(document: &Document, found: &mut Vec<Diagnostic>) {
     if let Some(metadata) = document.document_metadata() {
         let _ = walk_document(metadata, &mut |item| {
             record(document, item, None, found);
             ControlFlow::<()>::Continue(())
         });
-    }
-    for element in document.elements() {
-        for metadata in element.metadata_parts() {
-            let _ = walk_fragments(metadata, &mut |item| {
-                record(document, item, Some(element.id()), found);
-                ControlFlow::<()>::Continue(())
-            });
-        }
     }
 }
 

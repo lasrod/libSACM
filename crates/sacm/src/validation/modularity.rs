@@ -181,73 +181,75 @@ fn named(element: SacmElement<'_>, class: &'static str, id: &'static str) -> [Ar
 /// depth is another, each affecting the interface, the child and the cited
 /// element. A child with the Error gets neither Warning, and an `href` is
 /// not checked for kind or place.
-pub(super) fn interface_and_binding_content(document: &Document, found: &mut Vec<Diagnostic>) {
-    for holder in document.elements() {
-        let Some(rule) = HOLDERS.iter().find(|rule| rule.kind == holder.kind()) else {
+pub(super) fn interface_and_binding_content(
+    document: &Document,
+    holder: SacmElement<'_>,
+    found: &mut Vec<Diagnostic>,
+) {
+    let Some(rule) = HOLDERS.iter().find(|rule| rule.kind == holder.kind()) else {
+        return;
+    };
+    let implemented = rule
+        .cited
+        .and_then(|_| holder.implements())
+        .and_then(|package| document.get(package))
+        .filter(|package| {
+            ReferenceEnd::Implements
+                .target_on(holder.kind())
+                .is_some_and(|declared| declared.admits(package.kind()))
+        });
+    for child in in_role(holder, rule.role) {
+        if !is_citation(child) {
+            if rule.besides.allows(child.kind()) {
+                continue;
+            }
+            found.push(not_a_citation(holder, child, rule));
+            continue;
+        }
+        let Some(expected) = rule.cited else {
             continue;
         };
-        let implemented = rule
-            .cited
-            .and_then(|_| holder.implements())
-            .and_then(|package| document.get(package))
-            .filter(|package| {
-                ReferenceEnd::Implements
-                    .target_on(holder.kind())
-                    .is_some_and(|declared| declared.admits(package.kind()))
-            });
-        for child in in_role(holder, rule.role) {
-            if !is_citation(child) {
-                if rule.besides.allows(child.kind()) {
-                    continue;
-                }
-                found.push(not_a_citation(holder, child, rule));
-                continue;
-            }
-            let Some(expected) = rule.cited else {
-                continue;
-            };
-            let Some(cited) = child.cited_element().and_then(|id| document.get(id)) else {
-                continue;
-            };
-            if !cited.kind().is_a(expected) {
-                let [class, id] = named(holder, "class", "id");
-                let [child_class, child_id] = named(child, "child_class", "child_id");
-                let arguments = vec![
-                    class,
-                    id,
-                    child_class,
-                    child_id,
-                    Argument::text("target", cited.id().as_str()),
-                    Argument::text("target_class", cited.kind().name()),
-                    Argument::text("clause", rule.clause),
-                    Argument::text("expected", expected.name()),
-                ];
-                found.push(content_warning(
-                    &PKG_001_CITED_KIND,
-                    rule.clause,
-                    arguments,
-                    [holder, child, cited],
-                ));
-            }
-            if let Some(package) = implemented.filter(|package| !is_within(cited, package.id())) {
-                let [class, id] = named(holder, "class", "id");
-                let [child_class, child_id] = named(child, "child_class", "child_id");
-                let arguments = vec![
-                    class,
-                    id,
-                    child_class,
-                    child_id,
-                    Argument::text("target", cited.id().as_str()),
-                    Argument::text("clause", rule.clause),
-                    Argument::text("package", package.id().as_str()),
-                ];
-                found.push(content_warning(
-                    &PKG_001_CITED_OUTSIDE,
-                    rule.clause,
-                    arguments,
-                    [holder, child, cited],
-                ));
-            }
+        let Some(cited) = child.cited_element().and_then(|id| document.get(id)) else {
+            continue;
+        };
+        if !cited.kind().is_a(expected) {
+            let [class, id] = named(holder, "class", "id");
+            let [child_class, child_id] = named(child, "child_class", "child_id");
+            let arguments = vec![
+                class,
+                id,
+                child_class,
+                child_id,
+                Argument::text("target", cited.id().as_str()),
+                Argument::text("target_class", cited.kind().name()),
+                Argument::text("clause", rule.clause),
+                Argument::text("expected", expected.name()),
+            ];
+            found.push(content_warning(
+                &PKG_001_CITED_KIND,
+                rule.clause,
+                arguments,
+                [holder, child, cited],
+            ));
+        }
+        if let Some(package) = implemented.filter(|package| !is_within(cited, package.id())) {
+            let [class, id] = named(holder, "class", "id");
+            let [child_class, child_id] = named(child, "child_class", "child_id");
+            let arguments = vec![
+                class,
+                id,
+                child_class,
+                child_id,
+                Argument::text("target", cited.id().as_str()),
+                Argument::text("clause", rule.clause),
+                Argument::text("package", package.id().as_str()),
+            ];
+            found.push(content_warning(
+                &PKG_001_CITED_OUTSIDE,
+                rule.clause,
+                arguments,
+                [holder, child, cited],
+            ));
         }
     }
 }
@@ -293,34 +295,36 @@ fn content_warning<const N: usize>(
 /// the child (the §9.3 OCL `oclIsTypeOf`; its prose's `TerminologyPackages`
 /// is spec defect D22). A citation is checked like any child, and an empty
 /// interface gives none.
-pub(super) fn assurance_case_interface_content(document: &Document, found: &mut Vec<Diagnostic>) {
-    for interface in document.elements() {
-        if interface.kind() != ElementKind::AssuranceCasePackageInterface {
-            continue;
-        }
-        for (role, expected) in INTERFACE_ROLES {
-            for child in in_role(interface, role).filter(|child| child.kind() != expected) {
-                let [class, id] = named(interface, "class", "id");
-                let [child_class, child_id] = named(child, "child_class", "child_id");
-                let arguments = vec![
-                    class,
-                    id,
-                    child_class,
-                    child_id,
-                    Argument::text("role", role),
-                    Argument::text("expected", expected.name()),
-                ];
-                found.push(
-                    Diagnostic::emit(
-                        &PKG_001_NOT_AN_INTERFACE,
-                        Severity::Error,
-                        "SACM23-VAL-015",
-                        arguments,
-                    )
-                    .set_clause(Specification::Sacm23, "9.3")
-                    .set_affected([interface.id().clone(), child.id().clone()]),
-                );
-            }
+pub(super) fn assurance_case_interface_content(
+    _: &Document,
+    interface: SacmElement<'_>,
+    found: &mut Vec<Diagnostic>,
+) {
+    if interface.kind() != ElementKind::AssuranceCasePackageInterface {
+        return;
+    }
+    for (role, expected) in INTERFACE_ROLES {
+        for child in in_role(interface, role).filter(|child| child.kind() != expected) {
+            let [class, id] = named(interface, "class", "id");
+            let [child_class, child_id] = named(child, "child_class", "child_id");
+            let arguments = vec![
+                class,
+                id,
+                child_class,
+                child_id,
+                Argument::text("role", role),
+                Argument::text("expected", expected.name()),
+            ];
+            found.push(
+                Diagnostic::emit(
+                    &PKG_001_NOT_AN_INTERFACE,
+                    Severity::Error,
+                    "SACM23-VAL-015",
+                    arguments,
+                )
+                .set_clause(Specification::Sacm23, "9.3")
+                .set_affected([interface.id().clone(), child.id().clone()]),
+            );
         }
     }
 }
@@ -334,49 +338,51 @@ pub(super) fn assurance_case_interface_content(document: &Document, found: &mut 
 /// participant id that names a binding of the holder's own kind is one
 /// SACM-PKG-001 Warning, affecting the binding, then the participant
 /// (D-BIND-PART); an `href` is not checked.
-pub(super) fn implements_and_participants(document: &Document, found: &mut Vec<Diagnostic>) {
-    for element in document.elements() {
-        let kind = element.kind();
-        if INTERFACES.contains(&kind) {
-            let end = ReferenceEnd::Implements;
-            if element.references(end).is_empty() && element.hrefs(end).is_empty() {
-                found.push(missing(element, end, "1"));
+pub(super) fn implements_and_participants(
+    document: &Document,
+    element: SacmElement<'_>,
+    found: &mut Vec<Diagnostic>,
+) {
+    let kind = element.kind();
+    if INTERFACES.contains(&kind) {
+        let end = ReferenceEnd::Implements;
+        if element.references(end).is_empty() && element.hrefs(end).is_empty() {
+            found.push(missing(element, end, "1"));
+        }
+    } else if BINDINGS.contains(&kind) {
+        let end = ReferenceEnd::ParticipantPackage;
+        let ids: BTreeSet<&ElementId> = element.references(end).iter().collect();
+        let hrefs: BTreeSet<&str> = element.hrefs(end).iter().map(Href::as_str).collect();
+        match ids.len() + hrefs.len() {
+            0 => found.push(missing(element, end, "2..*")),
+            1 => found.push(too_few(element, end)),
+            _ => {}
+        }
+        let mut reported = BTreeSet::new();
+        for participant in element.references(end) {
+            let Some(target) = document.get(participant) else {
+                continue;
+            };
+            if target.kind() != kind || !reported.insert(participant) {
+                continue;
             }
-        } else if BINDINGS.contains(&kind) {
-            let end = ReferenceEnd::ParticipantPackage;
-            let ids: BTreeSet<&ElementId> = element.references(end).iter().collect();
-            let hrefs: BTreeSet<&str> = element.hrefs(end).iter().map(Href::as_str).collect();
-            match ids.len() + hrefs.len() {
-                0 => found.push(missing(element, end, "2..*")),
-                1 => found.push(too_few(element, end)),
-                _ => {}
-            }
-            let mut reported = BTreeSet::new();
-            for participant in element.references(end) {
-                let Some(target) = document.get(participant) else {
-                    continue;
-                };
-                if target.kind() != kind || !reported.insert(participant) {
-                    continue;
-                }
-                let [class, id] = named(element, "class", "id");
-                let arguments = vec![
-                    class,
-                    id,
-                    Argument::text("target", participant.as_str()),
-                    Argument::text("target_class", target.kind().name()),
-                ];
-                found.push(
-                    Diagnostic::emit(
-                        &PKG_001_BINDING_PARTICIPANT,
-                        Severity::Warning,
-                        "SACM23-VAL-014",
-                        arguments,
-                    )
-                    .set_clause(Specification::Sacm23, end.clause_on(kind))
-                    .set_affected([element.id().clone(), participant.clone()]),
-                );
-            }
+            let [class, id] = named(element, "class", "id");
+            let arguments = vec![
+                class,
+                id,
+                Argument::text("target", participant.as_str()),
+                Argument::text("target_class", target.kind().name()),
+            ];
+            found.push(
+                Diagnostic::emit(
+                    &PKG_001_BINDING_PARTICIPANT,
+                    Severity::Warning,
+                    "SACM23-VAL-014",
+                    arguments,
+                )
+                .set_clause(Specification::Sacm23, end.clause_on(kind))
+                .set_affected([element.id().clone(), participant.clone()]),
+            );
         }
     }
 }
@@ -437,54 +443,56 @@ fn bound_error(
 /// §11.6, §12.5 Semantics; D-SEV). An interface implementing itself is
 /// reported. A citation, an unresolved or wrongly typed `implements`, and an
 /// `AssuranceCasePackageInterface` are not checked.
-pub(super) fn interface_placement(document: &Document, found: &mut Vec<Diagnostic>) {
-    for interface in document.elements() {
-        let kind = interface.kind();
-        if !matches!(
-            kind,
-            ElementKind::ArgumentPackageInterface
-                | ElementKind::ArtifactPackageInterface
-                | ElementKind::TerminologyPackageInterface
-        ) || interface.is_citation()
-        {
-            continue;
-        }
-        let end = ReferenceEnd::Implements;
-        let Some(package) = interface.implements().and_then(|id| document.get(id)) else {
-            continue;
-        };
-        if !end
-            .target_on(kind)
-            .is_some_and(|declared| declared.admits(package.kind()))
-        {
-            continue;
-        }
-        let resides = interface
-            .parent()
-            .is_some_and(|parent| is_within(parent, package.id()));
-        if resides {
-            continue;
-        }
-        let clause = end.clause_on(kind);
-        let [class, id] = named(interface, "class", "id");
-        let arguments = vec![
-            class,
-            id,
-            Argument::text("package_class", package.kind().name()),
-            Argument::text("package", package.id().as_str()),
-            Argument::text("clause", clause),
-        ];
-        found.push(
-            Diagnostic::emit(
-                &PKG_002_OUTSIDE_IMPLEMENTED_PACKAGE,
-                Severity::Warning,
-                "SACM23-VAL-023",
-                arguments,
-            )
-            .set_clause(Specification::Sacm23, clause)
-            .set_affected([interface.id().clone(), package.id().clone()]),
-        );
+pub(super) fn interface_placement(
+    document: &Document,
+    interface: SacmElement<'_>,
+    found: &mut Vec<Diagnostic>,
+) {
+    let kind = interface.kind();
+    if !matches!(
+        kind,
+        ElementKind::ArgumentPackageInterface
+            | ElementKind::ArtifactPackageInterface
+            | ElementKind::TerminologyPackageInterface
+    ) || interface.is_citation()
+    {
+        return;
     }
+    let end = ReferenceEnd::Implements;
+    let Some(package) = interface.implements().and_then(|id| document.get(id)) else {
+        return;
+    };
+    if !end
+        .target_on(kind)
+        .is_some_and(|declared| declared.admits(package.kind()))
+    {
+        return;
+    }
+    let resides = interface
+        .parent()
+        .is_some_and(|parent| is_within(parent, package.id()));
+    if resides {
+        return;
+    }
+    let clause = end.clause_on(kind);
+    let [class, id] = named(interface, "class", "id");
+    let arguments = vec![
+        class,
+        id,
+        Argument::text("package_class", package.kind().name()),
+        Argument::text("package", package.id().as_str()),
+        Argument::text("clause", clause),
+    ];
+    found.push(
+        Diagnostic::emit(
+            &PKG_002_OUTSIDE_IMPLEMENTED_PACKAGE,
+            Severity::Warning,
+            "SACM23-VAL-023",
+            arguments,
+        )
+        .set_clause(Specification::Sacm23, clause)
+        .set_affected([interface.id().clone(), package.id().clone()]),
+    );
 }
 
 #[cfg(test)]

@@ -454,10 +454,27 @@ impl Document {
     /// # Ok::<(), sacm::edit::EditError>(())
     /// ```
     pub fn elements(&self) -> impl Iterator<Item = SacmElement<'_>> {
+        #[cfg(feature = "test-support")]
+        WALKS_STARTED.with(|started| started.set(started.get() + 1));
         PreOrder {
             document: self,
             pending: self.roots.iter().rev().copied().collect(),
         }
+    }
+
+    /// How many walks [`elements`](Self::elements) has started on this
+    /// thread since the last call, which resets the count to 0.
+    ///
+    /// - **For.** A test can check how many times an operation walks a
+    ///   document's elements (LIB-PERF-003).
+    /// - **Per thread.** Tests run on parallel threads; each counts its own walks.
+    /// - **Not part of the stable API.** Public only under the `test-support`
+    ///   feature; it may change or disappear in any release.
+    #[cfg(feature = "test-support")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "test-support")))]
+    #[must_use]
+    pub fn take_walks_started() -> usize {
+        WALKS_STARTED.with(|started| started.replace(0))
     }
 
     /// Adds an element as the last child of `parent`, or as the last root
@@ -5339,6 +5356,12 @@ impl fmt::Display for SetAssertionDeclarationError {
 }
 
 impl std::error::Error for SetAssertionDeclarationError {}
+
+#[cfg(feature = "test-support")]
+thread_local! {
+    /// The walks [`Document::elements`] has started on this thread, for tests (LIB-PERF-003).
+    static WALKS_STARTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(test)]
 mod tests {
