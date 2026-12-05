@@ -16,8 +16,8 @@ What libSACM implements, requirement by requirement. The canonical source is [`f
 | M5 — Modularity: interfaces and bindings | 15 | 15 |  |  |  |  |  |  |  |
 | M6 — Interoperability and compliance claims | 31 | 22 |  |  |  |  | 1 | 7 | 1 |
 | M7 — 1.0 candidate, released as 0.5.0 | 52 | 39 |  |  |  |  | 11 |  | 2 |
-| M8 — Large cases | 1 | 1 |  |  |  |  |  |  |  |
-| **Total** | **272** | **238** |  |  |  |  | **12** | **7** | **15** |
+| M8 — Large cases | 3 | 1 | 2 |  |  |  |  |  |  |
+| **Total** | **274** | **238** | **2** |  |  |  | **12** | **7** | **15** |
 
 ## Areas
 
@@ -41,6 +41,7 @@ What libSACM implements, requirement by requirement. The canonical source is [`f
 | `DOC` | `LIB` | Documentation |
 | `QA` | `LIB` | Quality gates and release engineering |
 | `TOOL` | `LIB` | Repository tooling |
+| `PERF` | `LIB` | Performance at large sizes |
 
 ## M0 — Foundation
 
@@ -376,4 +377,6 @@ What Assurance Forge's 1.0 (February 2027) needs to keep cases of 20,000 to 35,0
 | ID | Requirement | Kind | Source | Status | Depends on | Tests |
 |---|---|---|---|---|---|---|
 | LIB-EDIT-027 | **Undo snapshots share what did not change.** `Document::clone` shares everything with the original, and an edit of either copies only the parts it writes. So a history of N snapshots taken by the LIB-EDIT-011 recipe holds memory in proportion to what the N steps changed: the elements they edited, added or removed, the child list of each parent whose children they added, removed or reordered, and the index entries of the ids whose use changed. It does not hold N copies of the document. Taking a clone costs a few kilobytes plus a pointer per 64 elements. The recipe and every LIB-EDIT-011 guarantee are unchanged: a restored copy is `==` to the document before the change and writes the same XMI, preserved content included; it keeps its revision and generated-id counters; one atomic call or an accepted draft is one step; it works in `wasm32-unknown-unknown` with no threads. No public API changes, and the library gains no dependency. | editing | GitHub issue #133 (Assurance Forge, 2026-12-04: 100 one-statement edits at 17,730 elements hold 1.63 GB, 0.99 of a whole clone per step); ADR 0037 amendment 1 and ADR 0036 amendment 2 (accepted by the maintainer, 2026-12-04); LIB-EDIT-011; the `cap` dev-dependency approved by the maintainer, 2026-12-04 | `verified` | LIB-EDIT-011, LIB-EDIT-014 | `lib_edit_027_an_edit_of_a_clone_changes_neither_the_original_nor_another_clone`<br>`lib_edit_027_a_long_history_of_shared_clones_undoes_and_redoes_exactly`<br>`lib_edit_027_a_batch_that_fails_changes_neither_the_document_nor_its_clones`<br>`lib_edit_027_a_history_of_clones_holds_memory_in_proportion_to_what_its_steps_changed` |
+| LIB-PERF-001 | **Opening a file takes memory in proportion to the document.** `xmi::read` holds each element it has read but not yet added to the document behind its own pointer, so putting them in document order and growing the lists that hold them moves pointers, not whole records. At its peak a read takes at most 3.5 times the bytes the document it returns holds, and it allocates at most 6 times those bytes in total, at every size. What a read returns, refuses and reports is unchanged. | quality | Slice 0099 profile (2026-12-05, 17,760 elements, release build): about 60% of `xmi::read` was copying and allocating the reader's per-element records, moved by value through a stable sort by document order, `Vec` growth and `hold`; a read of a 2.4 MB file peaked at 86 MB (4.9 times the document) and allocated 215 MB. The maintainer, 2026-12-05: normal use (open, save, validate, add, remove) comes before undo memory. | `implemented` | LIB-PERF-002 | `lib_perf_001_opening_a_file_takes_memory_in_proportion_to_the_document` |
+| LIB-PERF-002 | **A benchmark measures the operations Assurance Forge uses at its sizes.** `cargo bench -p sacm --bench large_cases` measures, with the standard library only and no new dependency, for documents of 4,440, 17,760 and 35,520 elements (root packages of 100 claims and 10 inferences each; the wide package below is a separate document, not counted in them): the best wall-clock time of several runs of `xmi::read` and `xmi::write` (strict, default options), `validation::validate`, `==` with a clone, `Document::clone`, one `CreateClaim` and one `DeleteElement` applied with `edit::apply`, and the peak and total bytes one read allocates; and the time of one `CreateClaim` under a package of 10,000 children, with and without a clone kept. Elements given after `--` choose the sizes. `docs/performance.md` says how to run it, what each figure means and that timings vary by machine, and records the figures of 0.5.1 and of this slice, measured on one machine. A smoke test runs its smallest case in the normal gate. | tooling | Slice 0099 (2026-12-05): the read slowdown of 0.5.1 was found with scratch benchmarks; the maintainer asked for in-depth performance work on normal use, so each later slice needs the same figures to compare. | `implemented` |  | `lib_perf_002_the_benchmark_runs_its_smallest_case` |
 

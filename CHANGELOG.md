@@ -12,6 +12,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `xmi::read` takes about half the memory and a quarter less time on large documents: a
+  strict read of 35,520 elements peaked at 97 MB instead of 178 MB, and took 193 ms instead
+  of 260 ms, in one release-build measurement. What a read returns, refuses and reports is
+  unchanged [LIB-PERF-001].
+
+### Added
+
+- A benchmark of the operations Assurance Forge uses at its sizes,
+  `cargo bench -p sacm --bench large_cases`, and its figures in `docs/performance.md`
+  [LIB-PERF-002].
+
 ## [0.5.1] - 2026-12-05
 
 ### Changed

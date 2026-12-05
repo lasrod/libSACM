@@ -3595,7 +3595,15 @@ impl Shorthand {
 /// the same-file proxies (SACM23-XMI-030), each in reading order.
 #[derive(Default)]
 struct Roots {
-    read: Vec<Pending>,
+    /// Every element read, each boxed (LIB-PERF-001).
+    ///
+    /// The records are large, and are moved as the list grows and sorted
+    /// into document order: a box makes each move a pointer's.
+    #[expect(
+        clippy::vec_box,
+        reason = "a sort moves pointers, not records (LIB-PERF-001)"
+    )]
+    read: Vec<Box<Pending>>,
     /// Each resolved same-file proxy, by the byte offset of its start tag,
     /// with the id of the root that took its place (SACM23-XMI-030).
     ///
@@ -3661,7 +3669,7 @@ fn read_root<'a>(
     // multi-valued end (ADR 0026, ADR 0027); readable children
     // (SACM23-XMI-016), same-file proxies (SACM23-XMI-030), XMI extensions
     // (SACM23-XMI-019), white space, comments and processing instructions.
-    let mut open = vec![(first, root, root.children())];
+    let mut open = vec![(Box::new(first), root, root.children())];
     loop {
         // How deep in the root the content of the innermost element is.
         let depth = open.len();
@@ -3711,7 +3719,7 @@ fn read_root<'a>(
             Ok(None) => {}
             Ok(Some(Child::Element(child))) => {
                 element.kept.typed = element.kept.typed.saturating_add(1);
-                open.push((*child, node, node.children()));
+                open.push((child, node, node.children()));
             }
             Ok(Some(Child::Proxy(link))) => {
                 let proxy = read_proxy(found, node, link, element, (tree, depth));
@@ -3989,7 +3997,7 @@ fn resolve(
     max_depth: u64,
 ) -> Result<Vec<bool>, ReadError> {
     roots.read.sort_by_key(|element| element.order);
-    let index_of = |read: &[Pending], order: usize| {
+    let index_of = |read: &[Box<Pending>], order: usize| {
         read.binary_search_by_key(&order, |element| element.order)
             .ok()
     };
@@ -4071,7 +4079,7 @@ fn resolve(
 /// LIB-COMPAT-020, D-ROOT-NAME). The type named is the first such attribute
 /// in input order, the one an edit's `KeptRootType` names.
 fn proxy_roots(roots: &Roots) -> Vec<Result<usize, Unresolved>> {
-    let index_of = |read: &[Pending], order: usize| {
+    let index_of = |read: &[Box<Pending>], order: usize| {
         read.binary_search_by_key(&order, |element| element.order)
             .ok()
     };
@@ -4639,10 +4647,14 @@ fn resolve_paths<'a>(
 /// `LimitExceeded` at the start tag of the element whose resolved scope or
 /// fragments' added bindings pass the size limit, and the refusal of an
 /// element the document cannot hold.
+#[expect(
+    clippy::vec_box,
+    reason = "the records of `Roots::read`, boxed (LIB-PERF-001)"
+)]
 fn hold(
     text: &str,
     document: &mut Document,
-    read: Vec<Pending>,
+    read: Vec<Box<Pending>>,
     (outer, outer_at): (&[(String, String)], usize),
     budget: &Budget<'_>,
 ) -> Result<Places, ReadError> {
@@ -4663,7 +4675,7 @@ fn hold(
     for held in &mut children {
         held.sort_by_key(place);
     }
-    let mut read: Vec<Option<Pending>> = read.into_iter().map(Some).collect();
+    let mut read: Vec<Option<Box<Pending>>> = read.into_iter().map(Some).collect();
     let outer = Frame::new(outer.to_vec(), None, outer_at);
     // The written form outside every element (the declaration, the wrapper and the
     // document's metadata and preserved content) never has more bindings, depth or
@@ -4680,7 +4692,7 @@ fn hold(
         let scope = match read.get_mut(index).and_then(Option::take) {
             Some(element) => {
                 places.push(element.id.clone(), element.at);
-                hold_element(text, document, element, &parent, budget)?
+                hold_element(text, document, *element, &parent, budget)?
             }
             None => parent,
         };
