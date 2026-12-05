@@ -19,6 +19,9 @@
 //! 7. A document from a read with kept namespace bindings, tolerant or
 //!    strict, after any edits `edit::apply` accepted, writes in the read's
 //!    mode, reads back `==` and writes the same bytes again (LIB-COMPAT-023).
+//! 8. In a built document, from `start()` or a read with kept bindings,
+//!    every delete of every element under every policy combination plans as
+//!    the walks of 0.5.2 did (LIB-PERF-005).
 //!
 //! # Reproducibility
 //!
@@ -1492,4 +1495,109 @@ fn lib_compat_023_a_read_document_after_accepted_edits_writes_and_reads_back_equ
         }
         tally.assert_every_operation_accepted(&format!("property 7, {mode}"));
     }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-PERF-005
+// ---------------------------------------------------------------------------
+
+const PERF_005: &str = "LIB-PERF-005";
+
+/// The 12 combinations of the three delete policies.
+fn delete_policies() -> Vec<(
+    ReferenceDeletePolicy,
+    PackageDeletePolicy,
+    CrossPackageReferencePolicy,
+)> {
+    let mut combinations = Vec::with_capacity(12);
+    for reference in [
+        ReferenceDeletePolicy::RejectIfReferenced,
+        ReferenceDeletePolicy::DeleteReferencingRelationships,
+        ReferenceDeletePolicy::ScrubReferences,
+    ] {
+        for package in [
+            PackageDeletePolicy::RejectIfNonEmpty,
+            PackageDeletePolicy::DeleteRecursively,
+        ] {
+            for cross in [
+                CrossPackageReferencePolicy::RejectIfExternalReferencesExist,
+                CrossPackageReferencePolicy::ApplyReferencePolicy,
+            ] {
+                combinations.push((reference, package, cross));
+            }
+        }
+    }
+    combinations
+}
+
+/// Every delete of every element of `doc`, under each of the 12 policy
+/// combinations, previews as `edit::preview_delete_by_walk` does: the same
+/// `Preview` or the same `EditError`. Counts the accepted and the refused.
+fn assert_deletes_plan_as_the_walk_does(
+    doc: &Document,
+    from: &str,
+    accepted: &AtomicUsize,
+    refused: &AtomicUsize,
+) -> Result<(), TestCaseError> {
+    let ids: Vec<ElementId> = doc.elements().map(|element| element.id().clone()).collect();
+    for id in &ids {
+        for (reference, package, cross) in delete_policies() {
+            let delete = DeleteElement::new(id.clone())
+                .with_reference_policy(reference)
+                .with_package_policy(package)
+                .with_cross_package_policy(cross);
+            let preview = edit::preview(doc, &Operation::from(delete.clone()));
+            let by_walk = edit::preview_delete_by_walk(doc, &delete);
+            prop_assert_eq!(
+                &preview,
+                &by_walk,
+                "{}: from {}, the delete of {:?} under {:?}, {:?}, {:?}: edit::preview \
+                 (left) differs from the walk (right)",
+                PERF_005,
+                from,
+                id.as_str(),
+                reference,
+                package,
+                cross
+            );
+            let counter = if preview.is_ok() { accepted } else { refused };
+            counter.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    Ok(())
+}
+
+/// LIB-PERF-005: after any generated steps from `start()` and from the
+/// LIB-COMPAT-023 read starts, tolerant and strict, every delete of every
+/// element under each of the 12 policy combinations plans as the walk does.
+#[test]
+fn lib_perf_005_a_built_document_plans_each_delete_as_the_walk_does() {
+    let starts = [
+        ("start()", start()),
+        (
+            "the tolerant read with kept bindings",
+            bound_document(TOLERANT_BOUND, Mode::Tolerant),
+        ),
+        (
+            "the strict read with kept bindings",
+            bound_document(STRICT_BOUND, Mode::Strict),
+        ),
+    ];
+    let tally = Tally::new();
+    let accepted = AtomicUsize::new(0);
+    let refused = AtomicUsize::new(0);
+    run(256, 40_501, &steps(), |steps| {
+        for (from, start) in &starts {
+            let mut doc = start.clone();
+            apply_steps(&mut doc, &steps, &tally);
+            assert_deletes_plan_as_the_walk_does(&doc, from, &accepted, &refused)?;
+        }
+        Ok(())
+    });
+    let (accepted, refused) = (accepted.into_inner(), refused.into_inner());
+    assert!(
+        accepted > 0 && refused > 0,
+        "{PERF_005}: setup: the run compares accepted and refused deletes, not \
+         {accepted} accepted and {refused} refused"
+    );
 }
