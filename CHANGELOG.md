@@ -12,15 +12,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-05
+
 ### Changed
 
-- `xmi::read` takes about half the memory and a quarter less time on the benchmark's large documents (`docs/performance.md`): a
-  strict read of 35,520 elements peaked at 97 MB instead of 178 MB, and took 193 ms instead
-  of 260 ms, in one release-build measurement. What a read returns, refuses and reports is
-  unchanged [LIB-PERF-001].
+- `xmi::read` takes about half the memory and a quarter less time on large documents: a
+  strict read of 35,520 elements peaked at 97 MB instead of 178 MB, and took 199 ms instead
+  of 272 ms, in one release-build measurement (`docs/performance.md`). What a read
+  returns, refuses and reports is unchanged [LIB-PERF-001].
 - `validation::validate`, and the schema check of a strict `xmi::write`, walk the
-  document's elements once instead of once per rule; what they report is unchanged
-  [LIB-PERF-003].
+  document's elements once instead of once per rule: validating 35,520 elements took 25 ms
+  instead of 52 ms in the same measurement. What they report is unchanged [LIB-PERF-003].
 
 ### Added
 
