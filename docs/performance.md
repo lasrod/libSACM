@@ -7,7 +7,7 @@ to measure it. Each performance slice records its figures here against the same 
 
 - **Benchmark.** `cargo bench -p sacm --bench large_cases` measures 4,440, 17,760 and
   35,520 elements in a release build and prints one table. Give other sizes after `--`:
-  `cargo bench -p sacm --bench large_cases -- 4440`. It uses the standard library only.
+  `cargo bench -p sacm --bench large_cases -- 4440`. It needs no benchmark framework: it times with the standard library and counts memory with the `cap` dev-dependency.
 - **Smoke test.** `cargo test -p sacm --test large_cases_smoke` runs the smallest case
   (444 elements, once) in the normal gate; `cargo test -p sacm --benches` runs the same.
 
@@ -25,7 +25,7 @@ The document has root `ArgumentPackage`s of 100 Claims and 10 `AssertedInference
 | clone | `Document::clone` |
 | add claim | one `CreateClaim` with `edit::apply` |
 | delete claim | one `DeleteElement` of an added Claim |
-| read peak | the most bytes live during one read, less those live before it |
+| read peak | the most bytes live at once up to the end of one read, less those live before it: an upper bound on the read's own peak, since it includes any earlier peak of the process (it is measured first, and sizes run smallest first) |
 | read total | the bytes one read allocates, freed or not |
 | wide add | one `CreateClaim` under a package of 10,000 Claims (a separate document) |
 | wide add, clone kept | the same, with a clone of that document kept from before each run |

@@ -14,7 +14,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- `xmi::read` takes about half the memory and a quarter less time on large documents: a
+- `xmi::read` takes about half the memory and a quarter less time on the benchmark's large documents (`docs/performance.md`): a
   strict read of 35,520 elements peaked at 97 MB instead of 178 MB, and took 193 ms instead
   of 260 ms, in one release-build measurement. What a read returns, refuses and reports is
   unchanged [LIB-PERF-001].
