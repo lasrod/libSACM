@@ -1,8 +1,8 @@
 ---
 slice: 0103
 name: delete-cost
-state: in-progress
-step: implementation
+state: done
+step: closed
 rows: [LIB-PERF-005]
 mode: pr
 ---
@@ -172,3 +172,5 @@ resolve a dangling `xmi:Add addition`. Probe it; if confirmed, it gets its own r
   seam mutant `delete_by_walk.rs:465:85`; `delete.rs:579:76` and `check_fragment_holders` triaged
   equivalent; 7 `document.rs` exclusions re-pinned; the verifier's wording applied. The
   verifier's confirmed defect outside this row became LIB-COMPAT-026.
+- 2026-12-06 re-verification: PASS on 1e0788c
+  ([docs/verification/0103-delete-cost.md](../verification/0103-delete-cost.md)). Row `verified`.
