@@ -1,8 +1,8 @@
 ---
 slice: 0099
 name: read-memory
-state: in-progress
-step: verification
+state: done
+step: close
 rows: [LIB-PERF-001, LIB-PERF-002]
 mode: pr
 ---
