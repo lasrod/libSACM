@@ -324,6 +324,9 @@ fn push_start_tag(out: &mut Out, depth: usize, planned: &Planned<'_>) -> Vec<Ref
 /// the same name, which held no id, so that no start tag carries one
 /// attribute twice (ADR 0033).
 fn ends_as_elements(element: SacmElement<'_>) -> Vec<ReferenceEnd> {
+    if !element.holds_references() && !element.holds_hrefs() {
+        return Vec::new();
+    }
     let preserved = element.preserved();
     ReferenceEnd::ALL
         .iter()
@@ -571,15 +574,13 @@ fn push_qname(out: &mut String, name: &QName) {
 /// reads back as it is held; everything else, TAB and LF included, as it
 /// is.
 fn escape_text_into(out: &mut String, text: &str) {
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '\r' => out.push_str("&#13;"),
-            other => out.push(other),
-        }
-    }
+    escape_runs_into(out, text, |byte| match byte {
+        b'&' => Some("&amp;"),
+        b'<' => Some("&lt;"),
+        b'>' => Some("&gt;"),
+        b'\r' => Some("&#13;"),
+        _ => None,
+    });
 }
 
 /// One element, checked, with what it is written as.
@@ -810,6 +811,7 @@ fn push_flags_and_references(
     as_elements: &[ReferenceEnd],
 ) {
     let kind = element.kind();
+    let holds_references = element.holds_references();
     for owner in OWNERS.into_iter().filter(|owner| owner.admits(kind)) {
         for flag in Flag::ALL
             .iter()
@@ -828,6 +830,11 @@ fn push_flags_and_references(
                 out.push_str(declaration.as_str());
                 out.push('"');
             }
+        }
+        // An element that holds no id writes no end in the attribute form,
+        // so its ends are not looked up (LIB-PERF-004).
+        if !holds_references {
+            continue;
         }
         // The derived `expression` is written with the name and the texts
         // that hold it (SACM23-BASE-009).
@@ -1032,18 +1039,31 @@ fn indent(out: &mut Out, depth: usize) {
 /// Writes `value` as the content of a double-quoted attribute value: `&`,
 /// `<`, `>`, `"`, TAB, LF and CR escaped, and everything else as it is.
 fn escape_into(out: &mut String, value: &str) {
-    for c in value.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\t' => out.push_str("&#9;"),
-            '\n' => out.push_str("&#10;"),
-            '\r' => out.push_str("&#13;"),
-            other => out.push(other),
+    escape_runs_into(out, value, |byte| match byte {
+        b'&' => Some("&amp;"),
+        b'<' => Some("&lt;"),
+        b'>' => Some("&gt;"),
+        b'"' => Some("&quot;"),
+        b'\t' => Some("&#9;"),
+        b'\n' => Some("&#10;"),
+        b'\r' => Some("&#13;"),
+        _ => None,
+    });
+}
+
+/// Writes `value` with each byte that `escape` replaces replaced, and each run of bytes
+/// between them pushed whole (LIB-PERF-004). `escape` replaces only ASCII bytes, which never
+/// occur inside a multi-byte UTF-8 sequence, so each run is whole characters.
+fn escape_runs_into(out: &mut String, value: &str, escape: impl Fn(u8) -> Option<&'static str>) {
+    let mut run = 0;
+    for (at, byte) in value.bytes().enumerate() {
+        if let Some(replacement) = escape(byte) {
+            out.push_str(&value[run..at]);
+            out.push_str(replacement);
+            run = at + 1;
         }
     }
+    out.push_str(&value[run..]);
 }
 
 #[cfg(test)]

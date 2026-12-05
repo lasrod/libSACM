@@ -2,8 +2,7 @@
 //! §11.15, §11.17, §11.18) and `ArtifactAssetRelationship`s (§12.14; ADR 0027,
 //! ADR 0028, ADR 0034 amendment 2).
 
-use std::collections::HashSet;
-
+use super::references::first_time;
 use crate::diagnostic::template::{MULT_001_MISSING, REF_002_NOT_AN_ARTIFACT_REFERENCE};
 use crate::diagnostic::{Argument, Diagnostic, Severity, Specification};
 use crate::model::{AbstractClass, Document, ElementKind, ReferenceEnd, SacmElement};
@@ -131,9 +130,12 @@ pub(super) fn artifact_reference_kinds(
     let Some((ends, clause)) = artifact_reference_ends(element.kind()) else {
         return;
     };
+    if !element.holds_references() {
+        return;
+    }
     for &end in ends {
         // Once per distinct id, linear in the end's ids, never iterated.
-        let mut reported = HashSet::new();
+        let mut reported = None;
         for id in element.references(end) {
             let Some(target) = document.get(id) else {
                 continue;
@@ -143,7 +145,7 @@ pub(super) fn artifact_reference_kinds(
                 || !end
                     .target_on(element.kind())
                     .is_some_and(|declared| declared.admits(kind))
-                || !reported.insert(id.as_str())
+                || !first_time(&mut reported, id)
             {
                 continue;
             }

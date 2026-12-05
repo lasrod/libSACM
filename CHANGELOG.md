@@ -12,6 +12,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `xmi::write` and `validation::validate` do less work per element: a strict write of 35,520
+  elements took 32 ms instead of 46 ms, and validating them 13 ms instead of 22 ms, in one
+  release-build measurement (`docs/performance.md`). What they return, refuse and report is
+  unchanged [LIB-PERF-004].
+
 ## [0.5.2] - 2026-12-05
 
 ### Changed

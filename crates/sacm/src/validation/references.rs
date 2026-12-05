@@ -46,13 +46,17 @@ pub(super) fn dangling_references(
     element: SacmElement<'_>,
     found: &mut Vec<Diagnostic>,
 ) {
+    if !element.holds_references() {
+        return;
+    }
     for &end in ReferenceEnd::ALL {
         // The missing ids of this end reported so far: once per distinct
         // id, in token order, in time linear in the end's ids. Only
-        // looked up, never iterated, so its order is not observable.
-        let mut reported = HashSet::new();
+        // looked up, never iterated, so its order is not observable. Made
+        // at the first id to report (LIB-PERF-004).
+        let mut reported = None;
         for target in element.references(end) {
-            if document.contains(target) || !reported.insert(target.as_str()) {
+            if document.contains(target) || !first_time(&mut reported, target) {
                 continue;
             }
             if document.is_preserved_id(target.as_str()) {
@@ -87,16 +91,28 @@ pub(super) fn unwritten_references(
     element: SacmElement<'_>,
     found: &mut Vec<Diagnostic>,
 ) {
+    if !element.holds_references() {
+        return;
+    }
     for &end in ReferenceEnd::ALL {
         // As in `dangling_references`: once per distinct id.
-        let mut reported = HashSet::new();
+        let mut reported = None;
         for target in element.references(end) {
-            if document.is_id_in_use(target.as_str()) || !reported.insert(target.as_str()) {
+            if document.is_id_in_use(target.as_str()) || !first_time(&mut reported, target) {
                 continue;
             }
             found.push(dangling(element, end, target));
         }
     }
+}
+
+/// Whether `id` is reported for the first time, adding it to `reported`,
+/// which is made by the first call (LIB-PERF-004): most elements report
+/// nothing, and so make no set.
+pub(super) fn first_time<'a>(reported: &mut Option<HashSet<&'a str>>, id: &'a ElementId) -> bool {
+    reported
+        .get_or_insert_with(HashSet::new)
+        .insert(id.as_str())
 }
 
 /// The declared type of the targets of `element`'s end `end`: the type its
@@ -134,16 +150,19 @@ pub(super) fn wrongly_typed_references(
     element: SacmElement<'_>,
     found: &mut Vec<Diagnostic>,
 ) {
+    if !element.holds_references() {
+        return;
+    }
     for &end in ReferenceEnd::ALL {
         let declared = declared_type(element, end);
         // As in `dangling_references`: once per distinct id, linear in
         // the end's ids, never iterated.
-        let mut reported = HashSet::new();
+        let mut reported = None;
         for id in element.references(end) {
             let Some(target) = document.get(id) else {
                 continue;
             };
-            if declared.admits(target.kind()) || !reported.insert(id.as_str()) {
+            if declared.admits(target.kind()) || !first_time(&mut reported, id) {
                 continue;
             }
             let mut arguments = end_of(element, end, id);

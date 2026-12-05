@@ -19,6 +19,9 @@ pub(super) fn repeated_references(
     element: SacmElement<'_>,
     found: &mut Vec<Diagnostic>,
 ) {
+    if !element.holds_references() && !element.holds_hrefs() {
+        return;
+    }
     for end in ReferenceEnd::ALL
         .iter()
         .copied()
