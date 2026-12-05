@@ -9,7 +9,7 @@ Command-line tool for OMG SACM 2.3 assurance cases, built on the
 ```console
 $ cargo install sacm-cli
 $ sacm version
-sacm 0.5.1 (SACM 2.3)
+sacm 0.5.2 (SACM 2.3)
 ```
 
 ## Commands

@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-05
+
 ### Changed
 
 - `xmi::read` takes about half the memory and a quarter less time on the benchmark's large documents (`docs/performance.md`): a
