@@ -35,29 +35,30 @@ The document has root `ArgumentPackage`s of 100 Claims and 10 `AssertedInference
 
 ## Figures
 
-Measured 2026-12-05 on an AMD Ryzen 9 8945HS (32 GB, Windows 11, Rust 1.100), each
-version run three times alternately, best of each figure. **Provisional:** the machine was
-busy with other work; the figures will be re-measured on a quiet machine.
+Measured 2026-12-05 on an AMD Ryzen 9 8945HS (32 GB, Windows 11, Rust 1.100) with no other
+work running. Each version was run three times alternately, and the table gives the best of
+each figure. Times under about 0.02 ms are close to the timer's resolution, so their
+differences are noise.
 
-| Figure | 0.5.1, 4,440 | 0099, 4,440 | 0.5.1, 17,760 | 0099, 17,760 | 0.5.1, 35,520 | 0099, 35,520 |
+| Figure | 0.5.1, 4,440 | 0.5.2, 4,440 | 0.5.1, 17,760 | 0.5.2, 17,760 | 0.5.1, 35,520 | 0.5.2, 35,520 |
 |---|--:|--:|--:|--:|--:|--:|
-| read (ms) | 24.0 | 20.0 | 123.2 | 91.8 | 259.9 | 192.8 |
-| write (ms) | 2.76 | 2.77 | 19.8 | 19.1 | 52.3 | 52.1 |
-| validate (ms) | 2.24 | 2.23 | 12.4 | 13.7 | 46.6 | 48.3 |
-| == clone (ms) | 1.50 | 1.37 | 8.03 | 7.24 | 23.5 | 24.8 |
-| clone (ms) | 0.002 | 0.001 | 0.002 | 0.002 | 0.003 | 0.003 |
+| read (ms) | 25.8 | 21.6 | 128.7 | 96.5 | 271.7 | 199.1 |
+| write (ms) | 3.08 | 2.83 | 24.5 | 22.3 | 55.7 | 50.5 |
+| validate (ms) | 2.28 | 1.95 | 18.7 | 11.1 | 52.4 | 25.1 |
+| == clone (ms) | 1.45 | 1.43 | 11.1 | 10.9 | 27.3 | 28.3 |
+| clone (ms) | 0.002 | 0.002 | 0.002 | 0.002 | 0.003 | 0.003 |
 | add claim (ms) | 0.001 | 0.001 | 0.001 | 0.001 | 0.001 | 0.001 |
-| delete claim (ms) | 0.98 | 0.95 | 5.53 | 5.71 | 25.7 | 27.3 |
+| delete claim (ms) | 1.01 | 0.94 | 9.01 | 9.48 | 32.3 | 33.2 |
 | read peak (MB) | 25.9 | 12.1 | 88.8 | 48.2 | 177.9 | 96.6 |
 | read total (MB) | 58.8 | 23.0 | 220.9 | 93.0 | 442.5 | 186.8 |
 | wide add (ms) | 0.001 | 0.001 | 0.001 | 0.001 | 0.001 | 0.001 |
-| wide add, clone kept (ms) | 0.022 | 0.010 | 0.006 | 0.006 | 0.006 | 0.008 |
+| wide add, clone kept (ms) | 0.006 | 0.018 | 0.006 | 0.007 | 0.006 | 0.008 |
 
-Slice 0099 boxes the records a read holds before adding them to the document
-(LIB-PERF-001): a read now peaks at about 2.6 times the document it returns, down from
-about 5, and is about a quarter faster.
+What changed in 0.5.2:
 
-Slice 0100 runs every validation rule, and the strict write's schema check, in one walk
-of the elements (LIB-PERF-003). In one alternating run on the same machine (busy;
-provisional), `validate` took 9.6 and 21.7 ms at 17,760 and 35,520 elements, against
-12.5 and 42.0 ms for slice 0099.
+- **Read** (slice 0099, LIB-PERF-001): the records a read holds are boxed before they are
+  added to the document. A read now peaks at about 2.6 times the document it returns,
+  down from about 5, and is about a quarter faster.
+- **Validate** (slice 0100, LIB-PERF-003): every validation rule runs in one walk of the
+  elements, and so does the strict write's schema check. `validate` takes about half the
+  time at 35,520 elements; a strict write is about a tenth faster.
