@@ -62,7 +62,8 @@ const WALKED: &str = r#"<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001
 </xmi:XMI>"#;
 
 /// `validate` and the schema check each start one walk of the document's
-/// elements, however many rules they run.
+/// elements, however many rules they run. A control first shows that the walk
+/// counter counts every walk started and that taking the count resets it.
 #[test]
 fn lib_perf_003_validate_and_the_schema_check_walk_the_document_once() {
     let document = tolerant(WALKED.as_bytes())

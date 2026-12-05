@@ -1,8 +1,8 @@
 ---
 slice: 0101
 name: release-mutants
-state: in-progress
-step: tests
+state: done
+step: close
 rows: [LIB-QA-007, LIB-PERF-003]
 mode: pr
 ---
@@ -30,3 +30,5 @@ Quality rows: acceptance by the lead. docs/releasing.md step 3; ADR 0006 amendme
 - 2026-12-05 builder: control added to the walk test (three walks started differently count
   3; a second take gives 0). Hand mutations: bodies `1`, `0` and "counts but never resets"
   each fail the test.
+- 2026-12-05 verification: PASS for both rows (`docs/verification/0101-release-mutants.md`).
+  Test doc comment changed to the verifier's text.
