@@ -62,11 +62,29 @@ const WALKED: &str = r#"<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001
 </xmi:XMI>"#;
 
 /// `validate` and the schema check each start one walk of the document's
-/// elements, however many rules they run.
+/// elements, however many rules they run. A control first shows that the walk
+/// counter counts every walk started and that taking the count resets it.
 #[test]
 fn lib_perf_003_validate_and_the_schema_check_walk_the_document_once() {
     let document = tolerant(WALKED.as_bytes())
         .unwrap_or_else(|error| panic!("LIB-PERF-003: the document reads: {error:?}"));
+
+    // Control: the counter counts every walk started, and taking it resets it.
+    let _ = Document::take_walks_started();
+    let consumed = document.elements().count();
+    let _unconsumed = document.elements();
+    let _ = document.elements().next();
+    let started = Document::take_walks_started();
+    assert_eq!(
+        started, 3,
+        "LIB-PERF-003: three calls of elements ({consumed} elements walked once, one walk \
+         left unconsumed, one stopped after the first element) start 3 walks, not {started}"
+    );
+    let after_take = Document::take_walks_started();
+    assert_eq!(
+        after_take, 0,
+        "LIB-PERF-003: taking the walk count resets it to 0, not {after_take}"
+    );
 
     let _ = Document::take_walks_started();
     let validated = validate(&document);
