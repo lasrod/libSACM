@@ -18,6 +18,8 @@ All notable changes to this project are documented here. The format follows
   elements took 32 ms instead of 46 ms, and validating them 13 ms instead of 22 ms, in one
   release-build measurement (`docs/performance.md`). What they return, refuse and report is
   unchanged [LIB-PERF-004].
+- Deleting an element costs about what it removes, not the size of the document: 25.9 ms →
+  0.004 ms to delete a Claim at 35,520 elements [LIB-PERF-005].
 
 ## [0.5.2] - 2026-12-05
 

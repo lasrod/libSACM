@@ -2,7 +2,7 @@
 //! (LIB-EDIT-004 to LIB-EDIT-006, LIB-EDIT-019, D-POLICY, ADR 0031, ADR
 //! 0039).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::plan::{Plan, Removal};
 use super::{DanglingReference, EditError};
@@ -23,6 +23,10 @@ use crate::model::{
 ///   remaining element that names the `xmi:id` of a deleted name or text
 ///   ([`EditError::PartReference`]), and XMI metadata outside the deleted elements that
 ///   names an id they held ([`EditError::MetadataReference`]) (LIB-EDIT-026).
+/// - **Cost.** A delete costs about what it removes: the deleted elements, the references
+///   to them (through the index behind [`Document::referrers`]), their parents' child
+///   lists and any XMI metadata that elements hold as child elements, not the size of the
+///   document.
 ///
 /// | Policy | Decides | Refusal (default) |
 /// |---|---|---|
@@ -346,22 +350,20 @@ impl DeleteElement {
     }
 
     /// Runs every check of the operation, and returns what it removes.
+    ///
+    /// It looks only at the deleted elements, the references to them, through the index
+    /// behind [`Document::referrers`], and their parents: never at the whole document
+    /// (LIB-PERF-005).
     pub(super) fn plan<'o>(&'o self, document: &Document) -> Result<Plan<'o>, EditError> {
         let Some(target) = document.get(&self.element) else {
             return Err(EditError::ElementNotFound {
                 element: self.element.clone(),
             });
         };
-        let tree = Tree::of(document);
-        let Some(start) = tree.position(target.id()) else {
-            return Err(EditError::ElementNotFound {
-                element: self.element.clone(),
-            });
-        };
-        let subtree = tree.subtree(start);
+        let subtree: Vec<SacmElement<'_>> = subtree_of(target).collect();
         let rejects_non_empty = self.package_policy == PackageDeletePolicy::RejectIfNonEmpty;
         if rejects_non_empty {
-            let contained = tree.contained(start);
+            let contained = contained(target);
             if contained > 0 {
                 return Err(EditError::NotEmpty {
                     element: self.element.clone(),
@@ -370,8 +372,8 @@ impl DeleteElement {
             }
         }
 
-        let (deleted, mut holders) = tree.deleted(subtree.clone(), self.reference_policy);
-        let dangling = tree.dangling(&subtree, &deleted);
+        let removed = Removed::of(document, &subtree, self.reference_policy);
+        let dangling = removed.dangling(document, &subtree);
         for reference in &dangling {
             if reference.crosses_package()
                 && self.cross_package_policy
@@ -395,14 +397,19 @@ impl DeleteElement {
         // interface or binding the delete removes for its bound: the first in
         // pre-order that contains more than `UtilityElement`s refuses.
         if rejects_non_empty {
-            holders.sort_unstable();
+            let mut holders: Vec<(Vec<usize>, SacmElement<'_>)> = removed
+                .holders
+                .iter()
+                .map(|&holder| (holder.pre_order_key(), holder))
+                .collect();
+            holders.sort_by(|(a, _), (b, _)| a.cmp(b));
             if let Some((holder, contained)) = holders
                 .iter()
-                .map(|&holder| (holder, tree.contained(holder)))
+                .map(|&(_, holder)| (holder, contained(holder)))
                 .find(|&(_, contained)| contained > 0)
             {
                 return Err(EditError::NotEmpty {
-                    element: tree.elements[holder].id().clone(),
+                    element: holder.id().clone(),
                     contained,
                 });
             }
@@ -410,32 +417,35 @@ impl DeleteElement {
 
         // The holders that survive lose the deleted ids, and a survivor whose
         // preserved child comes after a deleted child of it has that child
-        // moved to a lower index (ADR 0033): both change, in pre-order.
-        let mut is_changed = vec![false; tree.elements.len()];
+        // moved to a lower index (ADR 0033): both change, in pre-order. Only
+        // a parent of a deleted element can have such a child moved.
+        let mut changed: Vec<(Vec<usize>, SacmElement<'_>)> = Vec::new();
+        let mut listed: HashSet<&ElementId> = HashSet::new();
         for reference in &dangling {
-            if let Some(position) = tree.position(reference.holder()) {
-                is_changed[position] = true;
+            if let Some(holder) = document.get(reference.holder()) {
+                if !removed.contains(holder.id()) && listed.insert(holder.id()) {
+                    changed.push((holder.pre_order_key(), holder));
+                }
             }
         }
-        for (position, element) in tree.elements.iter().enumerate() {
-            if !deleted[position] && tree.moves_preserved(*element, &deleted) {
-                is_changed[position] = true;
+        let mut looked_at: HashSet<&ElementId> = HashSet::new();
+        for &element in &removed.elements {
+            let Some(parent) = element.parent() else {
+                continue;
+            };
+            if removed.contains(parent.id()) || !looked_at.insert(parent.id()) {
+                continue;
+            }
+            if removed.moves_preserved(parent) && listed.insert(parent.id()) {
+                changed.push((parent.pre_order_key(), parent));
             }
         }
-        let changed: Vec<ElementId> = tree
-            .elements
-            .iter()
-            .enumerate()
-            .filter(|&(position, _)| is_changed[position] && !deleted[position])
+        changed.sort_by(|(a, _), (b, _)| a.cmp(b));
+        let changed = changed
+            .into_iter()
             .map(|(_, element)| element.id().clone())
             .collect();
-        let deleted = tree
-            .elements
-            .iter()
-            .zip(&deleted)
-            .filter(|(_, gone)| **gone)
-            .map(|(element, _)| element.id().clone())
-            .collect();
+        let deleted = removed.in_pre_order();
         Ok(Plan::Delete(Removal {
             deleted,
             changed,
@@ -447,143 +457,98 @@ impl DeleteElement {
 /// Whether `end` deletes its holder by the bound rule under both non-reject
 /// reference policies: an interface's `implements` and a binding's
 /// `participantPackage` (LIB-EDIT-019, ADR 0039 D5).
-const fn is_bound_end(end: ReferenceEnd) -> bool {
+pub(super) const fn is_bound_end(end: ReferenceEnd) -> bool {
     matches!(
         end,
         ReferenceEnd::Implements | ReferenceEnd::ParticipantPackage
     )
 }
 
-/// The document in pre-order, with what a delete needs to know of each
-/// element by its position: the end of its subtree and its nearest package.
-/// Built in linear time.
-struct Tree<'d> {
-    /// Every element, in pre-order.
-    elements: Vec<SacmElement<'d>>,
-    /// The position of each element, by id. Only looked up.
-    ///
-    /// A preserved id (ADR 0033) has the position of the element whose preserved content
-    /// holds it, which goes with it.
-    positions: HashMap<&'d ElementId, usize>,
-    /// The position after the last element of each element's subtree: a
-    /// subtree is a range of the pre-order.
-    ends: Vec<usize>,
-    /// The position of each element's nearest package: itself or its
-    /// closest ancestor of a package kind (every root is one).
-    packages: Vec<Option<usize>>,
+/// `element` and everything it contains, in pre-order.
+fn subtree_of(element: SacmElement<'_>) -> impl Iterator<Item = SacmElement<'_>> {
+    std::iter::once(element).chain(element.descendants().map(|(inner, _)| inner))
 }
 
-impl<'d> Tree<'d> {
-    /// The tree of `document`.
-    fn of(document: &'d Document) -> Self {
-        let elements: Vec<SacmElement<'d>> = document.elements().collect();
-        let positions: HashMap<&'d ElementId, usize> = elements
-            .iter()
-            .enumerate()
-            .flat_map(|(position, element)| {
-                let preserved = element
-                    .preserved()
-                    .map_or(&[][..], |held| held.ids.as_slice());
-                // The ids of its XMI metadata are its own too (ADR 0042 D5).
-                let metadata = element.metadata_parts().flat_map(|held| held.ids.iter());
-                std::iter::once(element.id())
-                    .chain(preserved)
-                    .chain(metadata)
-                    .map(move |id| (id, position))
-            })
-            .collect();
-        let parents: Vec<Option<usize>> = elements
-            .iter()
-            .map(|element| {
-                element
-                    .parent()
-                    .and_then(|parent| positions.get(parent.id()).copied())
-            })
-            .collect();
-        // A parent precedes its children, so each element's package is known
-        // when it is reached, and each subtree's end once its last element
-        // is: the subtree of a parent ends where its last child's ends.
-        let mut packages: Vec<Option<usize>> = Vec::with_capacity(elements.len());
-        for (position, element) in elements.iter().enumerate() {
-            let package = if element.kind().is_package() {
-                Some(position)
-            } else {
-                parents[position].and_then(|parent| packages.get(parent).copied().flatten())
-            };
-            packages.push(package);
-        }
-        let mut ends: Vec<usize> = (1..=elements.len()).collect();
-        for position in (0..elements.len()).rev() {
-            if let Some(parent) = parents[position] {
-                let end = ends[position];
-                if let Some(parent_end) = ends.get_mut(parent) {
-                    *parent_end = (*parent_end).max(end);
-                }
-            }
-        }
-        Self {
-            elements,
-            positions,
-            ends,
-            packages,
-        }
-    }
+/// The ids a deleted element takes with it: its own, those of its preserved content (ADR
+/// 0033) and those of its XMI metadata (ADR 0042 D5). A reference to any of them, held
+/// outside the deleted elements, dangles.
+fn held_ids(element: SacmElement<'_>) -> impl Iterator<Item = &ElementId> {
+    let preserved = element
+        .preserved()
+        .map_or(&[][..], |held| held.ids.as_slice());
+    let metadata = element.metadata_parts().flat_map(|held| held.ids.iter());
+    std::iter::once(element.id())
+        .chain(preserved)
+        .chain(metadata)
+}
 
-    /// The position of the element `id`, if the document has it.
-    fn position(&self, id: &ElementId) -> Option<usize> {
-        self.positions.get(id).copied()
-    }
+/// The nearest package of `element`: itself, if it is of a package kind, or else its
+/// closest ancestor that is.
+fn nearest_package(element: SacmElement<'_>) -> Option<&ElementId> {
+    std::iter::once(element)
+        .chain(element.ancestors())
+        .find(|inner| inner.kind().is_package())
+        .map(SacmElement::id)
+}
 
-    /// The positions of the subtree of the element at `position`.
-    fn subtree(&self, position: usize) -> std::ops::Range<usize> {
-        position..self.ends.get(position).copied().unwrap_or(position)
-    }
-
-    /// Whether deleting `deleted` moves a preserved child of `element` to a
-    /// lower index among its children: whether a child of it before its last
-    /// preserved child is deleted (ADR 0033).
-    fn moves_preserved(&self, element: SacmElement<'_>, deleted: &[bool]) -> bool {
-        // Its XMI metadata children are placed the same way (ADR 0042).
-        let Some(last) = element
+/// How many elements deleting `element` removes that
+/// [`PackageDeletePolicy::RejectIfNonEmpty`] refuses: each element of its subtree but
+/// itself that is no `UtilityElement`, each preserved child element anywhere in its
+/// subtree (ADR 0033; preserved attributes and text do not count), and each proxy
+/// anywhere in its subtree, a child held in another document (ADR 0040 amendment 1, A4).
+fn contained(element: SacmElement<'_>) -> usize {
+    let held = |inner: SacmElement<'_>| {
+        inner
             .preserved()
-            .into_iter()
-            .chain(element.metadata())
-            .flat_map(|placed| placed.children.iter().map(|placed| placed.index))
-            .max()
-        else {
-            return false;
-        };
-        element
-            .children()
-            .take(last)
-            .any(|child| self.is_deleted(deleted, child.id()))
-    }
+            .map_or(0, Preserved::element_count)
+            .saturating_add(inner.proxies().len())
+    };
+    element
+        .descendants()
+        .fold(held(element), |count, (inner, _)| {
+            let own = usize::from(!inner.kind().is_a(AbstractClass::UtilityElement));
+            count.saturating_add(own).saturating_add(held(inner))
+        })
+}
 
-    /// Whether `id` names an element of `deleted`.
-    fn is_deleted(&self, deleted: &[bool], id: &ElementId) -> bool {
-        self.position(id)
-            .is_some_and(|position| deleted.get(position).copied().unwrap_or(false))
-    }
+/// The elements a delete removes, found from the deleted element's subtree and the
+/// document's index of referrers, never by a walk of the document (LIB-PERF-005).
+///
+/// An element is known by its id; every order comes from a `Vec` or from
+/// [`SacmElement::pre_order_key`], and no hash set or map is iterated.
+struct Removed<'d> {
+    /// Every element to delete, each once, in the order found: the subtree in pre-order,
+    /// then each element a policy deletes, with its subtree.
+    elements: Vec<SacmElement<'d>>,
+    /// The ids of `elements`. Only looked up.
+    ids: HashSet<&'d ElementId>,
+    /// The interfaces and bindings deleted for their bound, which the package policy
+    /// guards (LIB-EDIT-019, ADR 0039 D5), in the order found.
+    holders: Vec<SacmElement<'d>>,
+}
 
-    /// The elements to delete, by position: the subtree `subtree`, plus each
-    /// relationship, interface and binding `policy` deletes, with its
-    /// subtree, to a fixpoint; and the positions of the interfaces and
-    /// bindings it deletes for their bound, which the package policy guards
-    /// (LIB-EDIT-019, ADR 0039 D5).
-    fn deleted(
-        &self,
-        subtree: std::ops::Range<usize>,
+impl<'d> Removed<'d> {
+    /// What deleting `subtree`, the deleted element's in pre-order, removes under
+    /// `policy`: the subtree, plus each relationship, interface and binding the policy
+    /// deletes, with its subtree, to a fixpoint.
+    fn of(
+        document: &'d Document,
+        subtree: &[SacmElement<'d>],
         policy: ReferenceDeletePolicy,
-    ) -> (Vec<bool>, Vec<usize>) {
-        let mut deleted = vec![false; self.elements.len()];
-        let mut pending: Vec<usize> = Vec::new();
-        let mut holders: Vec<usize> = Vec::new();
-        for position in subtree {
-            deleted[position] = true;
-            pending.push(position);
+    ) -> Self {
+        let mut removed = Self {
+            elements: Vec::with_capacity(subtree.len()),
+            ids: HashSet::with_capacity(subtree.len()),
+            holders: Vec::new(),
+        };
+        let mut pending: Vec<SacmElement<'d>> = Vec::with_capacity(subtree.len());
+        for &element in subtree {
+            removed.ids.insert(element.id());
+            removed.elements.push(element);
+            pending.push(element);
         }
         if policy == ReferenceDeletePolicy::RejectIfReferenced {
-            return (deleted, holders);
+            return removed;
         }
         // The ends through which a delete cascades, each with its rule. Under
         // `DeleteReferencingRelationships` a relationship goes on any id of a
@@ -596,9 +561,8 @@ impl<'d> Tree<'d> {
         // loses an id there and is left below the end's lower bound, counting
         // distinct ids, so one already below it that loses no id stays. Each
         // end applies to its own classes. `remaining` counts, for each holder
-        // and each of these ends, the distinct ids not yet deleted, and each
-        // distinct id is one trigger, so each reference is looked at once and
-        // the fixpoint is linear in the number of references.
+        // and each of these ends, the distinct ids not yet deleted, from the
+        // first time the end loses one, and each distinct id is one trigger.
         let by_bound = |end: ReferenceEnd| {
             policy == ReferenceDeletePolicy::ScrubReferences || is_bound_end(end)
         };
@@ -612,125 +576,165 @@ impl<'d> Tree<'d> {
             ends.push(ReferenceEnd::Reasoning);
         }
         ends.extend([ReferenceEnd::Implements, ReferenceEnd::ParticipantPackage]);
-        let mut triggers: HashMap<&ElementId, Vec<(usize, ReferenceEnd)>> = HashMap::new();
-        let mut remaining: HashMap<(usize, ReferenceEnd), usize> = HashMap::new();
-        for (position, element) in self.elements.iter().enumerate() {
-            for &end in ends.iter().filter(|end| end.applies_to(element.kind())) {
-                let distinct: BTreeSet<&ElementId> = element.references(end).iter().collect();
-                // A cross-document reference counts toward the bound and is
-                // never deleted with an element (ADR 0040 D5, D7).
-                let hrefs: BTreeSet<&Href> = element.hrefs(end).iter().collect();
-                remaining.insert((position, end), distinct.len() + hrefs.len());
-                for id in distinct {
-                    triggers.entry(id).or_default().push((position, end));
-                }
-            }
-        }
+        let rank = |end: ReferenceEnd| ends.iter().position(|other| *other == end);
+        let mut remaining: HashMap<(&'d ElementId, ReferenceEnd), usize> = HashMap::new();
         // Each element enters `pending` once, when it is first deleted; the
-        // ids of its preserved content go with it (ADR 0033).
-        while let Some(position) = pending.pop() {
-            let element = self.elements[position];
-            let preserved = element
-                .preserved()
-                .map_or(&[][..], |held| held.ids.as_slice());
-            let metadata = element.metadata_parts().flat_map(|held| held.ids.iter());
-            let held = std::iter::once(element.id())
-                .chain(preserved)
-                .chain(metadata)
-                .filter_map(|id| triggers.get(id))
-                .flatten()
-                .copied()
-                .collect::<Vec<_>>();
-            for (holder, end) in held {
-                if deleted[holder] {
+        // ids of its preserved content and its XMI metadata go with it (ADR
+        // 0033, ADR 0042 D5).
+        while let Some(element) = pending.pop() {
+            let mut triggers: Vec<(SacmElement<'d>, ReferenceEnd)> = Vec::new();
+            for id in held_ids(element) {
+                // By holder in pre-order, then by end in the order of `ends`:
+                // one trigger per holder, end and distinct id.
+                let mut found: Vec<(usize, Option<usize>, SacmElement<'d>, ReferenceEnd)> =
+                    Vec::new();
+                for referrer in document.referrers(id) {
+                    let (holder, end) = (referrer.holder(), referrer.end());
+                    if !end.applies_to(holder.kind()) || !ends.contains(&end) {
+                        continue;
+                    }
+                    let run = match found.last() {
+                        Some(&(run, _, last, last_end)) if last.id() == holder.id() => {
+                            if last_end == end {
+                                continue;
+                            }
+                            run
+                        }
+                        Some(&(run, ..)) => run.saturating_add(1),
+                        None => 0,
+                    };
+                    found.push((run, rank(end), holder, end));
+                }
+                found.sort_by_key(|&(run, rank, ..)| (run, rank));
+                triggers.extend(found.into_iter().map(|(_, _, holder, end)| (holder, end)));
+            }
+            for (holder, end) in triggers {
+                if removed.contains(holder.id()) {
                     continue;
                 }
-                let goes = match remaining.get_mut(&(holder, end)) {
+                let goes = if by_bound(end) {
                     // The bound rule: the holder goes once the end is left
                     // below its lower bound. Each end keeps its own count.
-                    Some(left) if by_bound(end) => {
-                        *left = left.saturating_sub(1);
-                        *left < end.lower_bound()
-                    }
+                    let left = remaining
+                        .entry((holder.id(), end))
+                        .or_insert_with(|| distinct(holder, end));
+                    *left = left.saturating_sub(1);
+                    *left < end.lower_bound()
+                } else {
                     // Any id of a deleted element in a cascading end.
-                    _ => true,
+                    true
                 };
                 if !goes {
                     continue;
                 }
                 if is_bound_end(end) {
-                    holders.push(holder);
+                    removed.holders.push(holder);
                 }
-                for inner in self.subtree(holder) {
-                    if !deleted[inner] {
-                        deleted[inner] = true;
+                for inner in subtree_of(holder) {
+                    if removed.ids.insert(inner.id()) {
+                        removed.elements.push(inner);
                         pending.push(inner);
                     }
                 }
             }
         }
-        (deleted, holders)
+        removed
     }
 
-    /// How many elements deleting the element at `position` removes that
-    /// [`PackageDeletePolicy::RejectIfNonEmpty`] refuses: each element of its
-    /// subtree but itself that is no `UtilityElement`, each preserved child
-    /// element anywhere in its subtree (ADR 0033; preserved attributes and
-    /// text do not count), and each proxy anywhere in its subtree, a child
-    /// held in another document (ADR 0040 amendment 1, A4).
-    fn contained(&self, position: usize) -> usize {
-        let subtree = self.subtree(position);
-        let preserved: usize = subtree
-            .clone()
-            .map(|inner| {
-                let element = self.elements[inner];
-                element
-                    .preserved()
-                    .map_or(0, Preserved::element_count)
-                    .saturating_add(element.proxies().len())
-            })
-            .sum();
-        subtree
-            .skip(1)
-            .filter(|&inner| {
-                !self.elements[inner]
-                    .kind()
-                    .is_a(AbstractClass::UtilityElement)
-            })
-            .count()
-            .saturating_add(preserved)
+    /// Whether the delete removes the element `id`.
+    fn contains(&self, id: &ElementId) -> bool {
+        self.ids.contains(id)
     }
 
-    /// Every reference held by an element outside `subtree` that names an
-    /// element of `deleted`: by holder in pre-order, then by end in the
-    /// order of [`ReferenceEnd`], then by first position, one per distinct
-    /// id and end.
+    /// The ids of the removed elements, in the document's pre-order.
+    fn in_pre_order(&self) -> Vec<ElementId> {
+        let mut ordered: Vec<(Vec<usize>, SacmElement<'d>)> = self
+            .elements
+            .iter()
+            .map(|&element| (element.pre_order_key(), element))
+            .collect();
+        ordered.sort_by(|(a, _), (b, _)| a.cmp(b));
+        ordered
+            .into_iter()
+            .map(|(_, element)| element.id().clone())
+            .collect()
+    }
+
+    /// Whether the delete moves a preserved child of `element` to a lower index among its
+    /// children: whether a child of it before its last preserved child is deleted (ADR
+    /// 0033).
+    fn moves_preserved(&self, element: SacmElement<'_>) -> bool {
+        // Its XMI metadata children are placed the same way (ADR 0042).
+        let Some(last) = element
+            .preserved()
+            .into_iter()
+            .chain(element.metadata())
+            .flat_map(|placed| placed.children.iter().map(|placed| placed.index))
+            .max()
+        else {
+            return false;
+        };
+        element
+            .children()
+            .take(last)
+            .any(|child| self.contains(child.id()))
+    }
+
+    /// Every reference held by an element outside `subtree`, the deleted element's, that
+    /// names a removed element or an id it holds: by holder in pre-order, then by end in
+    /// the order of [`ReferenceEnd`], then by first position, one per distinct id and end.
     fn dangling(
         &self,
-        subtree: &std::ops::Range<usize>,
-        deleted: &[bool],
+        document: &'d Document,
+        subtree: &[SacmElement<'d>],
     ) -> Vec<DanglingReference> {
-        let mut dangling = Vec::new();
-        for (position, holder) in self.elements.iter().enumerate() {
-            if subtree.contains(&position) {
-                continue;
+        let in_subtree: HashSet<&ElementId> = subtree.iter().map(|element| element.id()).collect();
+        // The removed element that holds each id a reference may dangle on.
+        // Only looked up.
+        let mut owners: HashMap<&'d ElementId, SacmElement<'d>> = HashMap::new();
+        let mut holders: Vec<(Vec<usize>, SacmElement<'d>)> = Vec::new();
+        let mut listed: HashSet<&'d ElementId> = HashSet::new();
+        for &element in &self.elements {
+            for id in held_ids(element) {
+                owners.insert(id, element);
+                for referrer in document.referrers(id) {
+                    let holder = referrer.holder();
+                    if !in_subtree.contains(holder.id()) && listed.insert(holder.id()) {
+                        holders.push((holder.pre_order_key(), holder));
+                    }
+                }
             }
+        }
+        holders.sort_by(|(a, _), (b, _)| a.cmp(b));
+        let mut dangling = Vec::new();
+        for (_, holder) in holders {
+            let package = nearest_package(holder);
             for &end in ReferenceEnd::ALL {
                 let mut seen: BTreeSet<&ElementId> = BTreeSet::new();
                 for id in holder.references(end) {
-                    if !self.is_deleted(deleted, id) || !seen.insert(id) {
+                    let Some(&owner) = owners.get(id) else {
+                        continue;
+                    };
+                    if !seen.insert(id) {
                         continue;
                     }
-                    let named = self.position(id).and_then(|named| self.packages[named]);
                     dangling.push(DanglingReference {
                         holder: holder.id().clone(),
                         end,
                         id: id.clone(),
-                        crosses_package: named != self.packages[position],
+                        crosses_package: nearest_package(owner) != package,
                     });
                 }
             }
         }
         dangling
     }
+}
+
+/// The distinct ids `end` of `holder` holds, and its distinct cross-document references,
+/// which count toward the bound and are never deleted with an element (ADR 0040 D5, D7).
+fn distinct(holder: SacmElement<'_>, end: ReferenceEnd) -> usize {
+    let ids: BTreeSet<&ElementId> = holder.references(end).iter().collect();
+    let hrefs: BTreeSet<&Href> = holder.hrefs(end).iter().collect();
+    ids.len().saturating_add(hrefs.len())
 }

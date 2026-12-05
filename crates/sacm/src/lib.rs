@@ -150,7 +150,9 @@
 //!   - the constructors of diagnostics, to build diagnostics;
 //!   - `Document::take_walks_started`, `validation::schema_check`,
 //!     `validation::validate_rule_by_rule` and `validation::schema_check_rule_by_rule`,
-//!     to check how validation walks a document.
+//!     to check how validation walks a document;
+//!   - `edit::preview_delete_by_walk`, to check a delete's plan against the walks of
+//!     0.5.2 (LIB-PERF-005).
 //!
 //! ## The `serde` feature
 //!

@@ -1,7 +1,7 @@
 //! The document and its read-only element views.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::convert::Infallible;
 use std::fmt;
 use std::sync::Arc;
@@ -190,6 +190,13 @@ pub struct Document {
     /// XMI elements, such as `xmi:Documentation`, placed among the roots. Clones share it
     /// until one writes.
     metadata: Option<Arc<Preserved>>,
+    /// The handles of the elements whose XMI metadata, of the element, its name or a text,
+    /// holds a child element (ADR 0042).
+    ///
+    /// A check for metadata naming an id visits only them, not every element (LIB-PERF-005).
+    /// Derived from `nodes`, and kept by [`refresh_fragment_holder`](Self::refresh_fragment_holder)
+    /// at every write of a node's metadata. Clones share it until one writes.
+    fragment_holders: Arc<BTreeSet<usize>>,
 }
 
 impl Default for Document {
@@ -205,6 +212,7 @@ impl Default for Document {
             revision: Revision::fresh(),
             preserved: None,
             metadata: None,
+            fragment_holders: Arc::default(),
         }
     }
 }
@@ -977,7 +985,44 @@ impl Document {
         } else {
             self.node_mut(node).metadata = metadata;
         }
+        self.refresh_fragment_holder(node);
         Ok(())
+    }
+
+    /// Puts the node `node` in `fragment_holders` exactly when its XMI metadata, of the
+    /// element, its name or a text, holds a child: called after every write of a node's
+    /// metadata parts, and after the node is freed (LIB-PERF-005).
+    ///
+    /// Writes the set, copying it if a clone shares it, only when membership changes.
+    fn refresh_fragment_holder(&mut self, node: usize) {
+        let holds = self
+            .nodes
+            .get(node)
+            .is_some_and(|held| held.metadata_parts().any(|m| !m.children.is_empty()));
+        if self.fragment_holders.contains(&node) != holds {
+            let holders = Arc::make_mut(&mut self.fragment_holders);
+            if holds {
+                holders.insert(node);
+            } else {
+                holders.remove(&node);
+            }
+        }
+    }
+
+    /// The elements whose XMI metadata, of the element, its name or a text, holds a child
+    /// element, in document pre-order: the only elements whose metadata can name an id
+    /// (LIB-PERF-005).
+    pub(crate) fn metadata_fragment_holders(&self) -> Vec<SacmElement<'_>> {
+        let mut holders: Vec<(Vec<usize>, usize)> = self
+            .fragment_holders
+            .iter()
+            .map(|&node| (self.slot_path(node), node))
+            .collect();
+        holders.sort_unstable();
+        holders
+            .into_iter()
+            .map(|(_, node)| self.view(node))
+            .collect()
     }
 
     /// Records the ids of `metadata` in the id space, owned by the element
@@ -1297,6 +1342,7 @@ impl Document {
             self.hold_metadata(Some(node), metadata);
         }
         *self.node_mut(node).text_mut(role) = Some(text);
+        self.refresh_fragment_holder(node);
         self.refresh_expressions(node);
         Ok(())
     }
@@ -1312,6 +1358,7 @@ impl Document {
             if let Some(old) = self.node_mut(node).text_mut(role).take() {
                 self.release_text(&old);
             }
+            self.refresh_fragment_holder(node);
         }
         self.refresh_expressions(node);
     }
@@ -1398,13 +1445,14 @@ impl Document {
     /// held a reference to a deleted one and the index entries of the ids
     /// involved are written.
     pub(crate) fn remove_elements(&mut self, deleted: &[ElementId], holders: &[ElementId]) {
-        let mut doomed = vec![false; self.nodes.handles()];
+        // The doomed handles, only looked up, never iterated: a set as large as
+        // the delete, not the document (LIB-PERF-005).
+        let mut doomed: HashSet<usize> = HashSet::with_capacity(deleted.len());
         // The deleted handles, each once, in the order `deleted` gives.
         let mut order: Vec<usize> = Vec::with_capacity(deleted.len());
         for id in deleted {
             if let Some(&node) = self.index.get(id.as_str()) {
-                if let Some(mark) = doomed.get_mut(node).filter(|mark| !**mark) {
-                    *mark = true;
+                if doomed.insert(node) {
                     order.push(node);
                 }
             }
@@ -1412,7 +1460,7 @@ impl Document {
         for holder in holders {
             self.drop_references_to(holder, &doomed);
         }
-        let is_gone = |node: usize| doomed.get(node).copied().unwrap_or(false);
+        let is_gone = |node: usize| doomed.contains(&node);
         // The parents that lose a child, among the roots for `None`, in the
         // order first met.
         let mut parents: Vec<Option<usize>> = Vec::new();
@@ -1437,8 +1485,8 @@ impl Document {
     /// `None`, and renumbers the survivors after the first one removed. A
     /// preserved child, and an XMI metadata child, keeps its place among the
     /// typed children that survive (ADR 0033, ADR 0035 D3, ADR 0042).
-    fn remove_children(&mut self, parent: Option<usize>, doomed: &[bool]) {
-        let is_gone = |node: usize| doomed.get(node).copied().unwrap_or(false);
+    fn remove_children(&mut self, parent: Option<usize>, doomed: &HashSet<usize>) {
+        let is_gone = |node: usize| doomed.contains(&node);
         let held = match parent {
             Some(parent) => &self.nodes[parent].children,
             None => &self.roots,
@@ -1466,8 +1514,8 @@ impl Document {
     /// itself, every id that names a doomed element, and every id of the
     /// preserved content of a doomed element, which the delete frees (ADR
     /// 0033).
-    fn drop_references_to(&mut self, holder: &ElementId, doomed: &[bool]) {
-        let is_gone = |node: usize| doomed.get(node).copied().unwrap_or(false);
+    fn drop_references_to(&mut self, holder: &ElementId, doomed: &HashSet<usize>) {
+        let is_gone = |node: usize| doomed.contains(&node);
         let is_doomed = |document: &Self, id: &ElementId| {
             document
                 .index
@@ -1585,6 +1633,7 @@ impl Document {
         }
         self.index.remove(id.as_str());
         self.nodes.free(node);
+        self.refresh_fragment_holder(node);
     }
 
     /// Checks, in debug builds, that no index entry, id owner or holder names a
@@ -1601,6 +1650,23 @@ impl Document {
                 used.owner.is_none_or(held) && used.holders.iter().all(|&holder| held(holder))
             }),
             "an id's owner and holders are handles the arena holds"
+        );
+        self.check_fragment_holders();
+    }
+
+    /// Checks, in debug builds, that `fragment_holders` holds exactly the handles whose
+    /// XMI metadata, of the element, its name or a text, holds a child (LIB-PERF-005).
+    #[cfg(debug_assertions)]
+    fn check_fragment_holders(&self) {
+        debug_assert!(
+            (0..self.nodes.handles()).all(|node| {
+                let holds = self
+                    .nodes
+                    .get(node)
+                    .is_some_and(|held| held.metadata_parts().any(|m| !m.children.is_empty()));
+                self.fragment_holders.contains(&node) == holds
+            }),
+            "fragment_holders holds exactly the elements whose metadata holds a child"
         );
     }
 
@@ -1878,6 +1944,9 @@ impl Document {
             // Compared through `document_metadata`, as
             // `Difference::DocumentMetadata` (ADR 0042).
             metadata: _,
+            // Derived from `nodes`: the elements whose XMI metadata holds a
+            // child, which are compared through `SacmElement::compared`.
+            fragment_holders: _,
         } = self;
         roots.iter().map(|&node| self.view(node))
     }
@@ -1985,6 +2054,17 @@ impl Document {
         }
         path.reverse();
         path
+    }
+}
+
+impl SacmElement<'_> {
+    /// The element's slot path: sorting views by it gives the document's pre-order, without
+    /// a walk of the document (LIB-PERF-005).
+    pub(crate) fn pre_order_key(self) -> Vec<usize> {
+        self.document
+            .index
+            .get(self.id().as_str())
+            .map_or_else(Vec::new, |&node| self.document.slot_path(node))
     }
 }
 
@@ -2513,6 +2593,7 @@ impl Document {
             for metadata in &metadata {
                 self.hold_metadata(Some(node), metadata);
             }
+            self.refresh_fragment_holder(node);
             for (end, targets) in &captured.references {
                 let targets = targets
                     .iter()
@@ -6135,5 +6216,43 @@ mod tests {
                 "LIB-EDIT-027: {element} is still shared"
             );
         }
+    }
+
+    /// The elements whose XMI metadata holds a child are listed in the document's
+    /// pre-order, not in the order their handles were given out (LIB-PERF-005).
+    #[test]
+    fn metadata_fragment_holders_are_listed_in_pre_order_after_a_reorder() {
+        let mut document = read_shared(
+            r#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301"
+                xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmi:id="p">
+              <name content="P"/>
+              <argumentElement xmi:type="sacm:Claim" xmi:id="c1">
+                <name content="C1"/><xmi:Extension extender="x"/>
+              </argumentElement>
+              <argumentElement xmi:type="sacm:Claim" xmi:id="c2">
+                <name content="C2"/><xmi:Extension extender="x"/>
+              </argumentElement>
+              <argumentElement xmi:type="sacm:Claim" xmi:id="c3">
+                <name content="C3"/>
+              </argumentElement>
+            </sacm:ArgumentPackage>"#,
+        );
+        let holders = |document: &Document| -> Vec<String> {
+            document
+                .metadata_fragment_holders()
+                .into_iter()
+                .map(|holder| holder.id().as_str().to_owned())
+                .collect()
+        };
+        assert_eq!(holders(&document), ["c1", "c2"], "LIB-PERF-005: as read");
+        let reorder = crate::edit::ReorderElements::new("p", ["c2", "c1"]);
+        if let Err(error) = crate::edit::apply(&mut document, reorder) {
+            panic!("LIB-PERF-005: the reorder is refused: {error}");
+        }
+        assert_eq!(
+            holders(&document),
+            ["c2", "c1"],
+            "LIB-PERF-005: after c2 is put before c1"
+        );
     }
 }

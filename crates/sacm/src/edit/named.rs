@@ -11,7 +11,7 @@
 //! - **Only when an id is freed.** A delete always frees some; a text set
 //!   only when it drops a value or the text.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
 use super::EditError;
@@ -109,6 +109,7 @@ fn check_text(
     first_referrer(document, &freed, |holder, end, id| {
         holder != element || end != ReferenceEnd::Expression || expressions.contains(id)
     })?;
+    // The target's metadata is in `fragment_holders` already when it holds a child (LIB-PERF-005).
     first_metadata(document, &freed, |found| {
         if found.id() != element {
             return Some(found.metadata_parts().collect());
@@ -173,7 +174,7 @@ fn check_copy(document: &Document, copied: &Copied<'_>) -> Result<(), EditError>
 
 /// The ids of the name, `content`, `key` and `location` of `element`, and of
 /// their values.
-fn part_ids(element: SacmElement<'_>) -> impl Iterator<Item = &ElementId> {
+pub(super) fn part_ids(element: SacmElement<'_>) -> impl Iterator<Item = &ElementId> {
     element.name_id().into_iter().chain(
         TextRole::ALL
             .into_iter()
@@ -192,7 +193,8 @@ fn text_ids(text: &Text) -> impl Iterator<Item = &str> {
 /// Refuses as [`EditError::PartReference`] the first reference that names an
 /// id of `freed` and that `keeps` (given its holder, end and id) counts: by
 /// holder in pre-order, then by end in [`ReferenceEnd::ALL`] order, then by
-/// position.
+/// position. The holders are ordered by their slot paths, not by a walk of
+/// the document (LIB-PERF-005).
 fn first_referrer(
     document: &Document,
     freed: &BTreeSet<&str>,
@@ -208,18 +210,10 @@ fn first_referrer(
         })
         .filter(|(referrer, id)| keeps(referrer.holder().id(), referrer.end(), id))
         .collect();
-    if referrers.is_empty() {
-        return Ok(());
-    }
-    let order: BTreeMap<&ElementId, usize> = document
-        .elements()
-        .enumerate()
-        .map(|(index, element)| (element.id(), index))
-        .collect();
     let rank = |end: ReferenceEnd| ReferenceEnd::ALL.iter().position(|other| *other == end);
     let first = referrers.into_iter().min_by_key(|(referrer, _)| {
         (
-            order.get(referrer.holder().id()).copied(),
+            referrer.holder().pre_order_key(),
             rank(referrer.end()),
             referrer.position(),
         )
@@ -238,6 +232,10 @@ fn first_referrer(
 /// metadata that names an id of `freed`: the document's own metadata first,
 /// then each element's in pre-order, as `metadata_of` gives it (`None`
 /// skips the element), in event, attribute and token order.
+///
+/// Only a child element of metadata can name an id, so the elements visited
+/// are those whose metadata holds a child, not every element of the document
+/// (LIB-PERF-005).
 fn first_metadata<'d>(
     document: &'d Document,
     freed: &BTreeSet<&str>,
@@ -262,7 +260,7 @@ fn first_metadata<'d>(
             return Err(error);
         }
     }
-    for element in document.elements() {
+    for element in document.metadata_fragment_holders() {
         let Some(parts) = metadata_of(element) else {
             continue;
         };
