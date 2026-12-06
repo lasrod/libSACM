@@ -3,6 +3,9 @@
 libSACM parses XML from untrusted sources, so parser and resource-exhaustion issues
 are in scope, as are any ways a document could be silently altered on load or save.
 
+What libSACM trusts and defends, and how to verify a release:
+[docs/threat-model.md](docs/threat-model.md).
+
 ## Reporting a vulnerability
 
 Please **do not** open a public issue. Report privately through GitHub's

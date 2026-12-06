@@ -58,7 +58,7 @@ goal = "The API and docs meant for 1.0, released as 0.5.0 so consumers can try t
 [[milestone]]
 id = "M8"
 title = "Large cases"
-goal = "What Assurance Forge's 1.0 (February 2027) needs to keep cases of 20,000 to 35,000 SACM elements responsive, native and in `wasm32-unknown-unknown`: first, undo snapshots whose memory grows with what an edit changed, not with the document (lasrod/libSACM#133)."
+goal = "What Assurance Forge's 1.0 (February 2027) needs to keep cases of 20,000 to 35,000 SACM elements responsive, native and in `wasm32-unknown-unknown`: first, undo snapshots whose memory grows with what an edit changed, not with the document (lasrod/libSACM#133); and security and release hardening: a threat model, trusted publishing from signed tags, SBOMs and provenance, pinned actions and OpenSSF Scorecard (the maintainer, 2026-12-05)."
 
 # ---------------------------------------------------------------------------
 # Areas
@@ -990,7 +990,7 @@ requirement = "Every third-party action used by a workflow in `.github/workflows
 source = "Verification 0002 rounds 3 and 4 follow-up (cargo-deny-action@v2 splices inputs into an unquoted command line; @v2 is a moving tag)"
 kind = "quality"
 status = "out-of-scope"
-notes = "Retired 2026-11-09 (slice 0012, ADR 0006 amendment 2): harness hardening beyond what protects the library's users; CI configuration is protected by branch protection and review."
+notes = "Retired 2026-11-09 (slice 0012, ADR 0006 amendment 2): harness hardening beyond what protects the library's users; CI configuration is protected by branch protection and review. The pinning part is reinstated as LIB-QA-020 (the maintainer, 2026-12-05)."
 
 [[row]]
 id = "LIB-QA-010"
@@ -1056,7 +1056,7 @@ requirement = "A gate job, or any workflow step, uses `actions/*` only at a majo
 source = "Verification 0009 round 1, new class"
 kind = "quality"
 status = "out-of-scope"
-notes = "Retired 2026-11-09 (slice 0012, ADR 0006 amendment 2): harness hardening beyond what protects the library's users; CI configuration is protected by branch protection and review."
+notes = "Retired 2026-11-09 (slice 0012, ADR 0006 amendment 2): harness hardening beyond what protects the library's users; CI configuration is protected by branch protection and review. The pinning part is reinstated as LIB-QA-020 (the maintainer, 2026-12-05)."
 
 [[row]]
 id = "LIB-QA-014"
@@ -6753,7 +6753,7 @@ kind = "quality"
 status = "verified"
 verification = "docs/verification/0059-release-process.md"
 depends_on = ["LIB-QA-001", "LIB-COMPAT-001", "LIB-COMPAT-007"]
-notes = "Slice 0059 builds the process and the packaging; the first publish (0.1.0) waits for the maintainer's go."
+notes = "Slice 0059 builds the process and the packaging; the first publish (0.1.0) waits for the maintainer's go. Since LIB-QA-021, `release.yml` does the publish and the GitHub release; the manual commands stay in docs/releasing.md as the fallback."
 code = ["docs/releasing.md", "crates/sacm/Cargo.toml", "crates/sacm-cli/Cargo.toml", "crates/sacm/LICENSE", "crates/sacm-cli/LICENSE"]
 tests = [
   "xtask/tests/release.rs::lib_qa_005_each_package_holds_its_sources_readme_and_license_only",
@@ -6764,7 +6764,7 @@ tests = [
   "xtask/tests/release.rs::lib_qa_005_docs_rs_builds_without_test_support",
 ]
 acceptance = [
-  "`docs/releasing.md` gives the steps of the requirement in order, each with its exact command (`cargo publish --dry-run --workspace --locked`, `git tag -a vX.Y.Z -m \"sacm X.Y.Z\"`, `cargo publish -p sacm`, `cargo publish -p sacm-cli`, `gh release create vX.Y.Z --notes-file …`), what to check after each, and what to do when a publish fails half-way (a published version is never re-published; fix and release the next patch version). It says the publish, tag and release wait for the maintainer's go. `CONTRIBUTING.md` links it.",
+  "`docs/releasing.md` gives the steps of the requirement in order, each with its exact command (`cargo publish --dry-run --workspace --locked`, `git tag -s vX.Y.Z -m \"sacm X.Y.Z\"` (annotated and signed, LIB-QA-022), and, as the fallback to `release.yml` (LIB-QA-021), `cargo publish -p sacm`, `cargo publish -p sacm-cli`, `gh release create vX.Y.Z --notes-file …`), what to check after each, and what to do when a publish fails half-way (a published version is never re-published; fix and release the next patch version). It says the publish, tag and release wait for the maintainer's go. `CONTRIBUTING.md` links it.",
   "`lib_qa_005_each_package_holds_its_sources_readme_and_license_only`: `cargo package --list` for `sacm` and for `sacm-cli` lists `Cargo.toml`, `README.md`, `LICENSE` and files under `src/` (plus the files cargo adds: `Cargo.toml.orig`, `Cargo.lock`, `.cargo_vcs_info.json`) and nothing under `tests/`, `benches/` or `examples/`.",
   "`lib_qa_005_each_package_license_is_the_repository_license`: `crates/sacm/LICENSE` and `crates/sacm-cli/LICENSE` are byte-equal to the root `LICENSE`, and each manifest's `license` is `MIT`.",
   "`lib_qa_005_the_versions_and_the_changelog_agree`: `[workspace.package] version` equals the version of `[workspace.dependencies] sacm`, and `CHANGELOG.md`'s first `## ` section is `## [Unreleased]` or `## [<that version>] - <date>`, and its first section other than `## [Unreleased]`, if there is one, is `## [<that version>] - <date>` with an ISO date.",
@@ -10068,6 +10068,163 @@ kind = "xmi"
 status = "planned"
 depends_on = ["SACM23-XMI-019"]
 notes = "Found outside LIB-PERF-005, whose slice does not change it."
+
+[[row]]
+id = "LIB-QA-020"
+area = "QA"
+milestone = "M8"
+title = "Every GitHub Action is pinned to a commit SHA, and workflow tokens are read-only by default"
+requirement = "Every `uses:` in `.github/workflows/*.yml` names its action at a full 40-character lowercase commit SHA followed by ` # <ref>`, the tag or branch it was resolved from; GitHub's own `actions/*` included, local `./` actions exempt. Every workflow sets a top-level `permissions:` of `contents: read`, `read-all` or `{}`. Dependabot's `github-actions` updates keep the pins fresh."
+source = "OpenSSF Scorecard checks Pinned-Dependencies and Token-Permissions (https://github.com/ossf/scorecard/blob/main/docs/checks.md); GitHub changelog 2022-10-31 (Dependabot updates the version comment of a SHA pin); the maintainer, 2026-12-05 (M8 security scope, item 6). Reinstates the pinning part of the retired LIB-QA-009 and LIB-QA-013."
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0104-release-hardening.md"
+depends_on = ["LIB-QA-001"]
+code = [
+  ".github/workflows/ci.yml",
+  ".github/workflows/fuzz.yml",
+  ".github/workflows/mutants.yml",
+  ".github/dependabot.yml",
+]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_020_every_action_is_pinned_to_a_commit_sha",
+  "xtask/tests/supply_chain.rs::lib_qa_020_every_workflow_has_read_only_top_level_permissions",
+  "xtask/tests/supply_chain.rs::lib_qa_020_the_checks_report_each_unpinned_or_writable_form",
+]
+acceptance = [
+  "`lib_qa_020_every_action_is_pinned_to_a_commit_sha` (`xtask/tests/supply_chain.rs`): every non-comment line of every `.github/workflows/*.yml` that starts, after its indent and an optional `- `, with `uses:` is `uses: <owner>/<repo>[/<path>]@<40 hex [0-9a-f]> # <ref>` (ref non-empty, no spaces) or `uses: ./<path>`; problems are reported as `<file>:<line>: <reason>`.",
+  "`lib_qa_020_every_workflow_has_read_only_top_level_permissions`: every workflow has a column-0 `permissions:` that is `read-all`, `{}` or a block whose only entry is `contents: read`; `.github/dependabot.yml` has an update with `package-ecosystem: github-actions` and `directory: /`.",
+  "`lib_qa_020_the_checks_report_each_unpinned_or_writable_form`: reported are `@v7`, `@main`, a 7-hex SHA, an uppercase 40-hex SHA, a SHA with no comment, an empty ref after `# `, a quoted value, `docker://alpine:3.20`, a missing top-level `permissions`, `write-all`, a top-level `contents: write` and a top-level `id-token: write`; accepted are `actions/cache/restore@<sha> # v6.1.0`, `./.github/actions/x`, a commented-out `# - uses: a/b@v1`, `{}`, `read-all` and `contents: read`.",
+  "Recorded once in the verification record: each pinned SHA equals its tag's commit in the action's own repository.",
+]
+
+[[row]]
+id = "LIB-QA-021"
+area = "QA"
+milestone = "M8"
+title = "Releases are published by crates.io trusted publishing"
+requirement = "`.github/workflows/release.yml` publishes `sacm`, then `sacm-cli`, with a short-lived crates.io token from trusted publishing (`rust-lang/crates-io-auth-action`): no stored token, no repository secret, no cache. It runs on a pushed `v*` tag, or by dispatch from one, and on no other trigger. Its `publish` job runs in the GitHub environment `release`, which waits for the maintainer's approval, and holds `id-token: write` and read permissions only. A version already on crates.io is skipped, so a re-run completes a half-done release. `docs/releasing.md` gives the one-time setup (each crate's trusted publisher: owner `lasrod`, repository `libSACM`, workflow `release.yml`, environment `release`; the environment; \"Trusted Publishing only\" after the first release from CI) and the approval step; the manual commands stay as the fallback."
+source = "crates.io docs, Trusted Publishing (https://crates.io/docs/trusted-publishing): \"Your crate must already be published to crates.io\", \"Tokens automatically expire after 30 minutes\", \"create a GitHub Actions environment named \\\"release\\\" … with protection rules like required reviewers\"; RFC 3691 (https://rust-lang.github.io/rfcs/3691-trusted-publishing-cratesio.html): \"one-time configuration required per crate\"; the maintainer, 2026-12-05 (item 2)."
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0104-release-hardening.md"
+depends_on = ["LIB-QA-005", "LIB-QA-020"]
+code = [
+  ".github/workflows/release.yml",
+  "docs/releasing.md",
+  "CHANGELOG.md",
+]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_021_the_release_workflow_publishes_by_trusted_publishing",
+]
+acceptance = [
+  "`lib_qa_021_the_release_workflow_publishes_by_trusted_publishing` (`xtask/tests/supply_chain.rs`), on the real `release.yml` and `docs/releasing.md`: `on:` holds exactly `push:` with `tags: [\"v*\"]` and `workflow_dispatch:`; top level `permissions: contents: read`; no `secrets.`, no `actions/cache`, no `Swatinem/rust-cache`; job `publish` has `needs: check`, `environment: release`, permissions exactly `contents: read` and `id-token: write`, a step `uses: rust-lang/crates-io-auth-action@…` with `id: auth`, and a step with `CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}` that publishes `sacm` then `sacm-cli` with `--locked` and skips a version the index already has; only `publish` has `environment:` or reads `steps.auth`; `docs/releasing.md` has `## One-time setup` naming `lasrod`, `libSACM`, `release.yml`, `release` and `Trusted Publishing only`.",
+]
+
+[[row]]
+id = "LIB-QA-022"
+area = "QA"
+milestone = "M8"
+title = "Release tags are signed, and a tag that is not signed and on main publishes nothing"
+requirement = "Release tags are annotated and SSH-signed (`git tag -s`) with a key the maintainer registered on GitHub as a Signing Key. Before anything is published, `release.yml`'s `check` job stops with a `::error::` naming the reason when, in this order: the run is not from a tag; the tag is not `v<workspace version>`; the tag is lightweight; GitHub does not report the tag object as verified; the tag's commit is not the checked-out commit; the tag's commit is not on `main`. A later job that checks out the source checks out that commit by SHA, never the tag. `docs/releasing.md` gives the signing setup and the signed tag commands."
+source = "GitHub docs, About commit signature verification (https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification); git-config(1) `gpg.format` (\"ssh\"), `user.signingKey`, `tag.gpgSign`; the maintainer, 2026-12-05 (item 3)."
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0104-release-hardening.md"
+depends_on = ["LIB-QA-021"]
+code = [
+  ".github/workflows/release.yml",
+  "docs/releasing.md",
+]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_022_a_release_needs_a_signed_tag_on_main",
+]
+acceptance = [
+  "`lib_qa_022_a_release_needs_a_signed_tag_on_main` (`xtask/tests/supply_chain.rs`): the `check` job's tag step holds the six refusals in the order above, each a `::error::` line; it outputs the tag's commit; `publish` checks out `${{ needs.check.outputs.commit }}`, and no job but `check` checks out anything else (`github-release` checks out nothing, LIB-QA-023); `docs/releasing.md` holds `git tag -s vX.Y.Z` and `git tag -v vX.Y.Z` and no `git tag -a`, and its setup names `gpg.format ssh`, `user.signingkey`, `tag.gpgSign true` and `Signing Key`.",
+  "Recorded once by the verifier: the step's API calls run by hand give `verified=false` for the unsigned `v0.5.2` (refused at the fourth check) and `verified=true` for a signed tag of another repository.",
+]
+
+[[row]]
+id = "LIB-QA-023"
+area = "QA"
+milestone = "M8"
+title = "Each release carries SBOMs and build provenance"
+requirement = "Before anything is published, the `check` job writes a CycloneDX 1.5 JSON SBOM of `sacm` and of `sacm-cli` with a pinned cargo-cyclonedx (all features, all targets, no dev-dependencies), and the release notes from the CHANGELOG's `## [X.Y.Z]` section, failing if that section is missing. After the publish, the `github-release` job downloads the two `.crate` files crates.io serves, checks each against the index's sha256, signs one SLSA provenance attestation of them with `actions/attest`, and creates the GitHub release `vX.Y.Z` titled `sacm X.Y.Z` as a draft with the two `.crate` files, the two SBOMs and the Sigstore bundle, then publishes it. `docs/releasing.md` and `docs/threat-model.md` say how a user verifies a crate."
+source = "OpenSSF Scorecard checks SBOM and Signed-Releases; `actions/attest` README; cargo-cyclonedx README (\"Omit dev-dependencies, which cannot affect the final executable\"); the maintainer, 2026-12-05 (item 4)."
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0104-release-hardening.md"
+depends_on = ["LIB-QA-021"]
+code = [
+  ".github/workflows/release.yml",
+  "docs/releasing.md",
+]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_023_each_release_carries_sboms_and_provenance",
+]
+acceptance = [
+  "`lib_qa_023_each_release_carries_sboms_and_provenance` (`xtask/tests/supply_chain.rs`): `check` installs cargo-cyclonedx at a pinned version and runs `cargo cyclonedx --format json --spec-version 1.5 --all-features --target all`; `github-release` has permissions exactly `contents: write`, `id-token: write`, `attestations: write`, `artifact-metadata: write`, no `actions/checkout`, an `actions/attest@…` step on the `.crate` files, a sha256 check against the index, `gh release create … --draft` and then `gh release edit … --draft=false`; `docs/releasing.md` names the five asset names and `gh attestation verify`.",
+  "Recorded once by the lead: the SBOM command run locally writes `crates/sacm/sacm.cdx.json` and `crates/sacm-cli/sacm-cli.cdx.json`.",
+]
+
+[[row]]
+id = "LIB-QA-024"
+area = "QA"
+milestone = "M8"
+title = "OpenSSF Scorecard runs weekly and on main"
+requirement = "`.github/workflows/scorecard.yml` runs `ossf/scorecard-action` weekly, on each push to `main` and on `branch_protection_rule`, uploads its SARIF to code scanning and publishes results for a README badge, within the action's publishing restrictions (no `run:` step, no top-level or job `env:`, only approved actions). `docs/threat-model.md` lists the checks the repository does not pass, and why."
+source = "ossf/scorecard-action README, \"Workflow Restrictions\", and `examples/scorecard.yml` (https://github.com/ossf/scorecard-action); the maintainer, 2026-12-05 (item 5)."
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0104-release-hardening.md"
+depends_on = ["LIB-QA-020"]
+code = [
+  ".github/workflows/scorecard.yml",
+  "README.md",
+  "docs/threat-model.md",
+]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_024_scorecard_runs_weekly_and_on_main",
+]
+acceptance = [
+  "`lib_qa_024_scorecard_runs_weekly_and_on_main` (`xtask/tests/supply_chain.rs`): triggers are exactly `branch_protection_rule:`, one `schedule` cron and `push` on `branches: [main]`; top level `permissions: {}` and no `env:` or `defaults:`; one job `analysis` with permissions exactly `security-events: write` and `id-token: write` and no `env:`, `defaults:`, `container:`, `services:` or `run:`; every step uses one of `actions/checkout`, `ossf/scorecard-action`, `actions/upload-artifact`, `github/codeql-action/upload-sarif`; the scorecard step has `publish_results: true`; `README.md` has the Scorecard badge; `docs/threat-model.md` has `## OpenSSF Scorecard`.",
+]
+
+[[row]]
+id = "LIB-SEC-009"
+area = "SEC"
+milestone = "M8"
+title = "A threat model says what libSACM trusts and defends"
+requirement = "`docs/threat-model.md` states, short and structured: what libSACM trusts and does not; each defence against hostile input, with its row (LIB-SEC-001 to LIB-SEC-008, D-PRESERVE, the I/O-free library LIB-QA-017, `unsafe_code = \"forbid\"`); the supply-chain controls with their rows (LIB-QA-003, LIB-QA-020 to LIB-QA-024); how a user verifies a release; what is out of scope; the accepted Scorecard results. `SECURITY.md` links it."
+source = "SECURITY.md (\"parser and resource-exhaustion issues are in scope, as are any ways a document could be silently altered on load or save\"); D-PRESERVE; ADR 0040; the maintainer, 2026-12-05 (item 1)."
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0104-release-hardening.md"
+depends_on = ["LIB-SEC-001", "LIB-SEC-002", "LIB-SEC-003", "LIB-SEC-004", "LIB-SEC-005", "LIB-SEC-006", "LIB-SEC-007", "LIB-SEC-008", "LIB-QA-003", "LIB-QA-017", "LIB-QA-020", "LIB-QA-021", "LIB-QA-022", "LIB-QA-023", "LIB-QA-024"]
+code = [
+  "docs/threat-model.md",
+  "SECURITY.md",
+]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_sec_009_the_threat_model_covers_each_defence_and_the_supply_chain",
+  "xtask/tests/docs_style.rs::lib_sec_009_the_threat_model_keeps_the_four_line_rule",
+]
+acceptance = [
+  "`lib_sec_009_the_threat_model_covers_each_defence_and_the_supply_chain` (`xtask/tests/supply_chain.rs`): headings in order `# Threat model`, `## What libSACM trusts`, `## What it does not trust`, `## Defences against hostile input`, `## Supply chain`, `## Verifying a release`, `## Out of scope`, `## OpenSSF Scorecard`; the text names each of the 15 rows above, `D-PRESERVE` and `unsafe_code = \"forbid\"`; `SECURITY.md` links `docs/threat-model.md`.",
+  "`lib_sec_009_the_threat_model_keeps_the_four_line_rule` (`xtask/tests/docs_style.rs`): no prose paragraph or list item runs over four display lines of 100 characters.",
+]
+
+[[row]]
+id = "LIB-QA-025"
+area = "QA"
+milestone = "M8"
+title = "The first release from CI"
+requirement = "The next release is published by `release.yml` (LIB-QA-021 to LIB-QA-023); afterwards \"Trusted Publishing only\" is on for both crates and the API token used by hand is revoked."
+source = "The maintainer, 2026-12-05 (item 2); LIB-QA-019 pattern. GitHub runs `release.yml` only from a tag whose commit contains it, so only a real release proves it."
+kind = "quality"
+status = "planned"
+depends_on = ["LIB-QA-021", "LIB-QA-022", "LIB-QA-023"]
+notes = "Stays planned until the next release; acceptance is written then (run URL, both crates published by the workflow, the five assets, `gh attestation verify`, Trusted Publishing only on)."
 
 [[row]]
 id = "LIB-DOC-010"

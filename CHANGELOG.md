@@ -12,6 +12,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Releases are published from CI by crates.io trusted publishing, from signed tags, and each
+  GitHub release carries a CycloneDX SBOM of each crate and signed build provenance of the
+  `.crate` files; how to verify one is in `docs/threat-model.md`
+  [LIB-QA-021, LIB-QA-022, LIB-QA-023].
+
 ### Changed
 
 - `xmi::write` and `validation::validate` do less work per element: a strict write of 35,520

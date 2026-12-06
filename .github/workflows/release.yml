@@ -1,0 +1,174 @@
+name: release
+
+# LIB-QA-021, LIB-QA-022, LIB-QA-023: publish sacm and sacm-cli to crates.io by trusted
+# publishing, from a signed release tag on main, and create the GitHub release with SBOMs
+# and build provenance. Steps 5 to 7 of docs/releasing.md. `check` holds no secret and no
+# write permission; `publish` waits for the maintainer's approval in the `release`
+# environment, which the trusted publisher on crates.io names; `github-release` cannot get
+# a crates.io token, because it is not in that environment.
+on:
+  push:
+    tags: ["v*"]
+  # A retry: run it from the tag (`gh workflow run release.yml --ref vX.Y.Z`).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# No job restores or saves a cache (cache poisoning).
+cache-mode: none
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: release checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      commit: ${{ steps.tag.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - id: tag
+        name: The tag is a signed release tag on main (LIB-QA-022)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$REF_TYPE" = tag ] || fail "run release.yml from a release tag, not from the $REF_TYPE $TAG"
+          version=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "sacm") | .version')
+          [ "$TAG" = "v$version" ] || fail "the tag $TAG is not v$version, the workspace version"
+          ref=$(gh api "repos/$REPO/git/ref/tags/$TAG")
+          [ "$(jq -r .object.type <<< "$ref")" = tag ] || fail "$TAG is a lightweight tag; a release tag is annotated and signed (git tag -s)"
+          tag=$(gh api "repos/$REPO/git/tags/$(jq -r .object.sha <<< "$ref")")
+          [ "$(jq -r .verification.verified <<< "$tag")" = true ] || fail "$TAG is not signed with a key GitHub verifies (reason: $(jq -r .verification.reason <<< "$tag"))"
+          commit=$(jq -r .object.sha <<< "$tag")
+          head=$(git rev-parse HEAD)
+          [ "$(jq -r .object.type <<< "$tag")" = commit ] && [ "$commit" = "$head" ] || fail "$TAG points at $commit, not at the checked-out commit $head"
+          status=$(gh api "repos/$REPO/compare/main...$commit" --jq .status)
+          case "$status" in identical | behind) ;; *) fail "$TAG is not on main (compare status: $status)" ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Package and build each crate from its packaged sources (LIB-QA-005)
+        run: cargo publish --dry-run --workspace --locked
+      - name: The release notes, the CHANGELOG's section of this version (LIB-QA-023)
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p target/release-files
+          awk -v head="## [$VERSION] - " 'index($0, head) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > target/release-files/notes.md
+          grep -q '[^[:space:]]' target/release-files/notes.md || { echo "::error::CHANGELOG.md has no ## [$VERSION] section with notes"; exit 1; }
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-cyclonedx@0.5.10
+      - name: A CycloneDX SBOM of each crate (LIB-QA-023)
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          cargo cyclonedx --format json --spec-version 1.5 --all-features --target all
+          mv crates/sacm/sacm.cdx.json "target/release-files/sacm-$VERSION.cdx.json"
+          mv crates/sacm-cli/sacm-cli.cdx.json "target/release-files/sacm-cli-$VERSION.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: target/release-files
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish to crates.io
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The trusted publisher on crates.io names this environment; it waits for approval.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # exchanged for a 30-minute crates.io token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      # `check` built both packages; here they are only packaged and uploaded. A version
+      # already on crates.io is skipped, so re-running the job finishes a half-done release.
+      # Both names start with "sacm", so both are under sa/cm/ in the sparse index.
+      - name: Publish sacm, then sacm-cli (LIB-QA-021)
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          for crate in sacm sacm-cli; do
+            if curl -sSf "https://index.crates.io/sa/cm/$crate" | jq -e --arg v "$VERSION" 'select(.vers == $v)' > /dev/null; then
+              echo "$crate $VERSION is already on crates.io: not published again"
+            else
+              cargo publish -p "$crate" --locked --no-verify
+            fi
+          done
+
+  github-release:
+    name: GitHub release
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the release and upload its assets
+      id-token: write # sign the provenance with Sigstore
+      attestations: write # store the provenance attestation
+      artifact-metadata: write # listed as required by actions/attest v4
+    steps:
+      - name: The published crates, checked against the crates.io index (LIB-QA-023)
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          for crate in sacm sacm-cli; do
+            file="assets/$crate-$VERSION.crate"
+            curl -sSfL --retry 5 --retry-all-errors -o "$file" "https://static.crates.io/crates/$crate/$crate-$VERSION.crate"
+            sum=$(curl -sSf --retry 5 --retry-all-errors "https://index.crates.io/sa/cm/$crate" | jq -r --arg v "$VERSION" 'select(.vers == $v) | .cksum')
+            echo "$sum  $file" | sha256sum --check --strict
+          done
+      - id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: assets/*.crate
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release-files
+      # A draft first, so an immutable release is published only with every asset.
+      - name: Create the release with its notes and assets (LIB-QA-023)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" "assets/sacm-$VERSION.sigstore.json"
+          mv release-files/*.cdx.json assets/
+          gh release create "v$VERSION" --verify-tag --draft --title "sacm $VERSION" --notes-file release-files/notes.md assets/*
+          gh release edit "v$VERSION" --draft=false

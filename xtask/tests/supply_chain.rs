@@ -1,0 +1,1534 @@
+//! Supply-chain and release checks of the repository's own files (slice 0104).
+//!
+//! - LIB-QA-020: every action is pinned to a commit SHA, every workflow's
+//!   top-level token is read-only, and Dependabot updates the actions.
+//! - LIB-QA-021: `release.yml` publishes by crates.io trusted publishing.
+//! - LIB-QA-022: a release needs a signed tag on `main`.
+//! - LIB-QA-023: each release carries SBOMs and build provenance.
+//! - LIB-QA-024: the Scorecard workflow runs weekly and on `main`.
+//! - LIB-SEC-009: `docs/threat-model.md` covers each defence and the supply chain.
+//!
+//! The checks read the YAML line by line, as `repo_checks.rs` does. The
+//! LIB-QA-020 checks are also pinned by synthetic text; nothing on disk is changed.
+
+use std::fs;
+use std::path::Path;
+
+const WORKFLOWS: &str = ".github/workflows";
+const DEPENDABOT: &str = ".github/dependabot.yml";
+const RELEASE: &str = ".github/workflows/release.yml";
+const SCORECARD: &str = ".github/workflows/scorecard.yml";
+const RELEASING: &str = "docs/releasing.md";
+const THREAT_MODEL: &str = "docs/threat-model.md";
+
+fn repository_root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("repository root")
+}
+
+/// The text of `rel`, or `None` if it does not exist.
+fn read_optional(rel: &str) -> Option<String> {
+    match fs::read_to_string(repository_root().join(rel)) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => panic!("read {rel}: {e}"),
+    }
+}
+
+/// The text of `rel`; a missing file fails the test with `row`'s message.
+fn read_for(row: &str, rel: &str, what: &str) -> String {
+    read_optional(rel).unwrap_or_else(|| panic!("{row}: {rel} is missing; {what}"))
+}
+
+/// The workflows, `(path, text)`, sorted by path.
+fn workflows() -> Vec<(String, String)> {
+    let dir = repository_root().join(WORKFLOWS);
+    let mut files: Vec<(String, String)> = fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("read {WORKFLOWS}: {e}"))
+        .map(|entry| entry.unwrap_or_else(|e| panic!("read {WORKFLOWS}: {e}")))
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| {
+            Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext == "yml" || ext == "yaml")
+        })
+        .map(|name| {
+            let rel = format!("{WORKFLOWS}/{name}");
+            let text = read_optional(&rel).unwrap_or_else(|| panic!("read {rel}: not found"));
+            (rel, text)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+fn require(problems: &mut Vec<String>, ok: bool, text: impl Into<String>) {
+    if !ok {
+        problems.push(text.into());
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Reading YAML line by line
+// ---------------------------------------------------------------------------
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+fn is_comment_or_blank(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed.is_empty() || trimmed.starts_with('#')
+}
+
+/// `line` without a trailing ` # comment`, and without trailing spaces.
+fn without_comment(line: &str) -> &str {
+    if line.trim_start().starts_with('#') {
+        return "";
+    }
+    line.find(" #").map_or(line, |at| &line[..at]).trim_end()
+}
+
+/// The entry `key:` at the shallowest indent of `lines`: its inline value,
+/// without a comment, and the lines nested under it. Comments and blank lines
+/// are skipped.
+fn section<'a>(lines: &[&'a str], key: &str) -> Option<(String, Vec<&'a str>)> {
+    let lines: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|line| !is_comment_or_blank(line))
+        .collect();
+    let depth = lines.iter().map(|line| indent(line)).min()?;
+    let head = format!("{key}:");
+    let start = lines.iter().position(|line| {
+        let text = without_comment(line).trim();
+        indent(line) == depth && (text == head || text.starts_with(&format!("{head} ")))
+    })?;
+    let value = without_comment(lines[start]).trim()[head.len()..]
+        .trim()
+        .to_owned();
+    let body = lines[start + 1..]
+        .iter()
+        .take_while(|line| indent(line) > depth)
+        .copied()
+        .collect();
+    Some((value, body))
+}
+
+/// The lines at the shallowest indent of `lines`, without comments, trimmed.
+fn entries(lines: &[&str]) -> Vec<String> {
+    let lines: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|line| !is_comment_or_blank(line))
+        .collect();
+    let Some(depth) = lines.iter().map(|line| indent(line)).min() else {
+        return Vec::new();
+    };
+    lines
+        .iter()
+        .filter(|line| indent(line) == depth)
+        .map(|line| without_comment(line).trim().to_owned())
+        .collect()
+}
+
+/// The keys at the shallowest indent of `lines`, in order.
+fn keys(lines: &[&str]) -> Vec<String> {
+    entries(lines)
+        .iter()
+        .map(|entry| entry.split(':').next().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// The entries of a `permissions:` block, sorted; `None` when the value is inline.
+fn permission_entries(lines: &[&str]) -> Option<Vec<String>> {
+    let (value, body) = section(lines, "permissions")?;
+    if !value.is_empty() {
+        return None;
+    }
+    let mut entries = entries(&body);
+    entries.sort();
+    Some(entries)
+}
+
+/// The jobs of a workflow, in order: each key two spaces deep under `jobs:`,
+/// with the lines of its body. Comment lines are dropped; blank lines kept.
+/// (Copied from `repo_checks.rs`.)
+fn workflow_jobs(ci: &str) -> Vec<(String, Vec<&str>)> {
+    let mut jobs: Vec<(String, Vec<&str>)> = Vec::new();
+    let mut in_jobs = false;
+    for line in ci.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        if !trimmed.is_empty() && indent(line) == 0 {
+            in_jobs = trimmed == "jobs:";
+            continue;
+        }
+        if !in_jobs {
+            continue;
+        }
+        if indent(line) == 2 && !trimmed.contains(' ') {
+            if let Some(name) = trimmed.strip_suffix(':') {
+                jobs.push((name.to_owned(), Vec::new()));
+                continue;
+            }
+        }
+        if let Some((_, body)) = jobs.last_mut() {
+            body.push(line);
+        }
+    }
+    jobs
+}
+
+/// The body of the job `name`, empty when there is none. (Copied from
+/// `repo_checks.rs`.)
+fn job<'a>(jobs: &'a [(String, Vec<&'a str>)], name: &str) -> &'a [&'a str] {
+    jobs.iter()
+        .find(|(job, _)| job == name)
+        .map_or(&[], |(_, body)| body.as_slice())
+}
+
+/// A step line without its indent and `- ` list marker.
+fn step_line(line: &str) -> &str {
+    let line = line.trim();
+    line.strip_prefix("- ").unwrap_or(line)
+}
+
+/// The steps of the job `body`: each `- ` item six spaces deep under its
+/// `steps:`, with its lines. (Copied from `repo_checks.rs`.)
+fn job_steps<'a>(body: &[&'a str]) -> Vec<Vec<&'a str>> {
+    let mut steps: Vec<Vec<&str>> = Vec::new();
+    let mut in_steps = false;
+    for &line in body {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if indent(line) <= 4 {
+            in_steps = line.trim() == "steps:";
+            continue;
+        }
+        if !in_steps {
+            continue;
+        }
+        if indent(line) == 6 && line.trim_start().starts_with("- ") {
+            steps.push(vec![line]);
+        } else if let Some(step) = steps.last_mut() {
+            step.push(line);
+        }
+    }
+    steps
+}
+
+/// The step's own entry `key`: its inline value and the lines under it.
+fn step_entry(step: &[&str], key: &str) -> Option<(String, Vec<String>)> {
+    let first = step.first()?;
+    let head = format!("{}{}", " ".repeat(indent(first) + 2), step_line(first));
+    let mut lines: Vec<&str> = vec![head.as_str()];
+    lines.extend(step.iter().skip(1).copied());
+    section(&lines, key).map(|(value, body)| (value, body.into_iter().map(str::to_owned).collect()))
+}
+
+/// The step's inline value of `key`.
+fn step_value(step: &[&str], key: &str) -> Option<String> {
+    step_entry(step, key).map(|(value, _)| value)
+}
+
+/// The action a step uses, without `@<ref>`; empty for a step with no `uses:`.
+fn step_action(step: &[&str]) -> String {
+    step_value(step, "uses")
+        .map(|uses| uses.split('@').next().unwrap_or_default().to_owned())
+        .unwrap_or_default()
+}
+
+/// The value of `key` under the step's `parent:` map (`with:`, `env:`).
+fn step_nested(step: &[&str], parent: &str, key: &str) -> Option<String> {
+    let (_, body) = step_entry(step, parent)?;
+    let body: Vec<&str> = body.iter().map(String::as_str).collect();
+    section(&body, key).map(|(value, _)| value)
+}
+
+/// The step's `run:` script, each line trimmed; empty when it has none.
+fn step_run(step: &[&str]) -> String {
+    match step_entry(step, "run") {
+        Some((value, body)) if value.starts_with('|') || value.starts_with('>') => body
+            .iter()
+            .map(|line| line.trim())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Some((value, _)) => value,
+        None => String::new(),
+    }
+}
+
+/// Every `run:` script of a job, joined.
+fn job_runs(body: &[&str]) -> String {
+    job_steps(body)
+        .iter()
+        .map(|step| step_run(step))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The index of the first step of `steps` that `matches`.
+fn step_index(steps: &[Vec<&str>], matches: impl Fn(&[&str]) -> bool) -> Option<usize> {
+    steps.iter().position(|step| matches(step))
+}
+
+/// The text of the Markdown section under `heading`, up to the next heading
+/// of the same or a higher level.
+fn markdown_section(text: &str, heading: &str) -> Option<String> {
+    let level = heading.chars().take_while(|&c| c == '#').count();
+    let mut lines = text.lines().skip_while(|line| line.trim_end() != heading);
+    lines.next()?;
+    Some(
+        lines
+            .take_while(|line| {
+                let hashes = line.chars().take_while(|&c| c == '#').count();
+                !(hashes > 0 && hashes <= level && line[hashes..].starts_with(' '))
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-020: pinned actions, read-only tokens, Dependabot
+// ---------------------------------------------------------------------------
+
+/// The `uses:` lines of a workflow: `(line number, trimmed line, value)`.
+/// Comment lines are not `uses:` lines.
+fn uses_lines(text: &str) -> Vec<(usize, &str, &str)> {
+    text.lines()
+        .enumerate()
+        .filter_map(|(i, line)| {
+            let trimmed = line.trim();
+            let item = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+            item.strip_prefix("uses:")
+                .map(|value| (i + 1, trimmed, value))
+        })
+        .collect()
+}
+
+fn is_commit_sha(text: &str) -> bool {
+    text.len() == 40 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn is_action_name(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('/').collect();
+    parts.len() >= 2
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        })
+}
+
+/// Why the value after `uses:` is not `<owner>/<repo>[/<path>]@<sha> # <ref>`
+/// or `./<path>`; `None` when it is.
+fn pin_problem(value: &str) -> Option<String> {
+    let Some(value) = value.strip_prefix(' ') else {
+        return Some("`uses:` is not followed by one space".to_owned());
+    };
+    if let Some(path) = value.strip_prefix("./") {
+        return (path.is_empty() || path.contains(char::is_whitespace))
+            .then(|| "a local action needs `./<path>`, with no spaces".to_owned());
+    }
+    let (spec, reference) = match value.split_once(" # ") {
+        Some((spec, reference)) => (spec, Some(reference)),
+        None => match value.strip_suffix(" #") {
+            Some(spec) => (spec, Some("")),
+            None => (value, None),
+        },
+    };
+    let Some((name, sha)) = spec.split_once('@') else {
+        return Some("not `<owner>/<repo>[/<path>]@<commit SHA>`".to_owned());
+    };
+    if !is_action_name(name) {
+        return Some(format!("`{name}` is not `<owner>/<repo>[/<path>]`"));
+    }
+    if !is_commit_sha(sha) {
+        return Some(format!(
+            "`@{sha}` is not a full 40-character lowercase commit SHA"
+        ));
+    }
+    match reference {
+        None => Some("no ` # <ref>` comment naming the tag or branch of the SHA".to_owned()),
+        Some(reference) if reference.is_empty() || reference.contains(char::is_whitespace) => {
+            Some("the ` # <ref>` comment is empty or holds a space".to_owned())
+        }
+        Some(_) => None,
+    }
+}
+
+/// Every `uses:` of the workflow `file` that is not pinned, as `<file>:<line>: <reason>`.
+fn pin_problems(file: &str, text: &str) -> Vec<String> {
+    uses_lines(text)
+        .into_iter()
+        .filter_map(|(line, trimmed, value)| {
+            pin_problem(value).map(|reason| format!("{file}:{line}: {reason}: `{trimmed}`"))
+        })
+        .collect()
+}
+
+/// The problems of the workflow `file`'s top-level `permissions:`; it must be
+/// `read-all`, `{}` or a block whose only entry is `contents: read`.
+fn permission_problems(file: &str, text: &str) -> Vec<String> {
+    let lines: Vec<(usize, &str)> = text
+        .lines()
+        .enumerate()
+        .map(|(i, line)| (i + 1, line))
+        .filter(|(_, line)| !is_comment_or_blank(line))
+        .collect();
+    let tops: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, line))| {
+            let text = without_comment(line);
+            indent(line) == 0 && (text == "permissions:" || text.starts_with("permissions: "))
+        })
+        .map(|(k, _)| k)
+        .collect();
+    let k = match tops.as_slice() {
+        [] => {
+            return vec![format!(
+                "{file}: no top-level `permissions:`; set `contents: read`, `read-all` or `{{}}`"
+            )];
+        }
+        [k] => *k,
+        more => {
+            return vec![format!(
+                "{file}: `permissions:` is set {} times at the top level",
+                more.len()
+            )];
+        }
+    };
+    let (number, line) = lines[k];
+    match without_comment(line)["permissions:".len()..].trim() {
+        "read-all" | "{}" => Vec::new(),
+        "" => {
+            let body: Vec<(usize, &str)> = lines[k + 1..]
+                .iter()
+                .take_while(|(_, line)| indent(line) > 0)
+                .copied()
+                .collect();
+            if body.is_empty() {
+                return vec![format!(
+                    "{file}:{number}: the top-level `permissions:` block is empty"
+                )];
+            }
+            body.iter()
+                .filter(|(_, line)| without_comment(line).trim() != "contents: read")
+                .map(|(number, line)| {
+                    format!(
+                        "{file}:{number}: top-level `{}`; only `contents: read` may be granted there",
+                        without_comment(line).trim()
+                    )
+                })
+                .collect()
+        }
+        other => vec![format!(
+            "{file}:{number}: top-level `permissions: {other}` is not `contents: read`, \
+             `read-all` or `{{}}`"
+        )],
+    }
+}
+
+/// Whether the Dependabot configuration has an update with `package-ecosystem:
+/// github-actions` and `directory: /`.
+fn dependabot_updates_actions(text: &str) -> bool {
+    let lines: Vec<&str> = text.lines().collect();
+    let Some((_, body)) = section(&lines, "updates") else {
+        return false;
+    };
+    let Some(depth) = body.iter().map(|line| indent(line)).min() else {
+        return false;
+    };
+    let mut updates: Vec<Vec<String>> = Vec::new();
+    for line in body {
+        if indent(line) == depth && line.trim_start().starts_with("- ") {
+            updates.push(vec![without_comment(step_line(line)).to_owned()]);
+        } else if indent(line) == depth + 2 {
+            if let Some(update) = updates.last_mut() {
+                update.push(without_comment(line).trim().to_owned());
+            }
+        }
+    }
+    let unquoted = |value: &str| value.trim().trim_matches('"').trim_matches('\'').to_owned();
+    updates.iter().any(|update| {
+        let has = |key: &str, want: &str| {
+            update.iter().any(|entry| {
+                entry
+                    .split_once(':')
+                    .is_some_and(|(k, v)| k == key && unquoted(v) == want)
+            })
+        };
+        has("package-ecosystem", "github-actions") && has("directory", "/")
+    })
+}
+
+#[test]
+fn lib_qa_020_every_action_is_pinned_to_a_commit_sha() {
+    let workflows = workflows();
+    let checked: usize = workflows
+        .iter()
+        .map(|(_, text)| uses_lines(text).len())
+        .sum();
+    assert!(
+        checked > 0,
+        "LIB-QA-020: no `uses:` line found in {WORKFLOWS}/*.yml; the check would be vacuous"
+    );
+    let problems: Vec<String> = workflows
+        .iter()
+        .flat_map(|(file, text)| pin_problems(file, text))
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-020: every `uses:` must be `<owner>/<repo>[/<path>]@<40 lowercase hex> # <ref>` \
+         or `./<path>`, GitHub's own `actions/*` included. Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_020_every_workflow_has_read_only_top_level_permissions() {
+    let mut problems: Vec<String> = workflows()
+        .iter()
+        .flat_map(|(file, text)| permission_problems(file, text))
+        .collect();
+    let dependabot = read_for("LIB-QA-020", DEPENDABOT, "it keeps the action pins fresh");
+    require(
+        &mut problems,
+        dependabot_updates_actions(&dependabot),
+        format!(
+            "{DEPENDABOT}: no update with `package-ecosystem: github-actions` and `directory: /`"
+        ),
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-020: every workflow needs a top-level `permissions:` of `contents: read`, \
+         `read-all` or `{{}}`, and Dependabot must update the actions. Found: {problems:#?}"
+    );
+}
+
+/// A workflow of one job whose one step is `step`, with `permissions` as its
+/// top-level permissions text (no line when empty).
+fn synthetic_workflow(permissions: &str, step: &str) -> String {
+    let mut text = String::from("name: t\non: push\n");
+    if !permissions.is_empty() {
+        text.push_str(permissions);
+        text.push('\n');
+    }
+    text.push_str("jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n");
+    text.push_str(step);
+    text.push('\n');
+    text
+}
+
+/// A commit SHA for the synthetic workflows.
+const SHA: &str = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+
+#[test]
+fn lib_qa_020_the_checks_report_each_unpinned_or_writable_form() {
+    assert_pin_controls();
+    assert_permission_controls();
+    assert_dependabot_controls();
+}
+
+/// Each unpinned `uses:` form is reported at its line; pinned and exempt
+/// forms are not.
+fn assert_pin_controls() {
+    let sha = SHA;
+    let read_only = "permissions:\n  contents: read";
+
+    let reported = [
+        ("`@v7`", "      - uses: actions/checkout@v7".to_owned()),
+        ("`@main`", "      - uses: a/b@main # main".to_owned()),
+        ("a 7-hex SHA", "      - uses: a/b@3d3c42e # v7".to_owned()),
+        (
+            "an uppercase SHA",
+            format!("      - uses: a/b@{} # v7", sha.to_uppercase()),
+        ),
+        ("a SHA with no comment", format!("      - uses: a/b@{sha}")),
+        ("an empty ref", format!("      - uses: a/b@{sha} # ")),
+        (
+            "an empty ref, trimmed",
+            format!("      - uses: a/b@{sha} #"),
+        ),
+        (
+            "a quoted value",
+            format!("      - uses: \"a/b@{sha} # v1\""),
+        ),
+        (
+            "a Docker image",
+            "      - uses: docker://alpine:3.20".to_owned(),
+        ),
+        (
+            "a `uses:` under `- name:`",
+            "      - name: x\n        uses: actions/cache@v6".to_owned(),
+        ),
+    ];
+    for (what, step) in &reported {
+        let text = synthetic_workflow(read_only, step);
+        let line = text.lines().count();
+        let problems = pin_problems("w.yml", &text);
+        assert!(
+            problems.len() == 1 && problems[0].starts_with(&format!("w.yml:{line}: ")),
+            "LIB-QA-020: {what} must be reported once, at w.yml:{line}; got {problems:#?}"
+        );
+        assert_eq!(
+            permission_problems("w.yml", &text),
+            Vec::<String>::new(),
+            "LIB-QA-020: the read-only control workflow for {what} has no permission problem"
+        );
+    }
+
+    let accepted = [
+        format!("      - uses: actions/cache/restore@{sha} # v6.1.0"),
+        format!("      - name: x\n        uses: actions/checkout@{sha} # v7.0.1"),
+        "      - uses: ./.github/actions/x".to_owned(),
+        "      # - uses: a/b@v1".to_owned(),
+        "      - run: echo uses: a/b@v1".to_owned(),
+    ];
+    for step in &accepted {
+        let text = synthetic_workflow(read_only, step);
+        assert_eq!(
+            pin_problems("w.yml", &text),
+            Vec::<String>::new(),
+            "LIB-QA-020: `{step}` is pinned or exempt, but was reported"
+        );
+    }
+}
+
+/// Each writable or missing top-level `permissions:` is reported; read-only
+/// ones, and a job's own permissions, are not.
+fn assert_permission_controls() {
+    let step = format!("      - uses: a/b@{SHA} # v1");
+    let writable = [
+        ("a missing top-level `permissions`", "", "w.yml: "),
+        ("`write-all`", "permissions: write-all", "w.yml:3: "),
+        (
+            "a top-level `contents: write`",
+            "permissions:\n  contents: write",
+            "w.yml:4: ",
+        ),
+        (
+            "a top-level `id-token: write`",
+            "permissions:\n  contents: read\n  id-token: write # for OIDC",
+            "w.yml:5: ",
+        ),
+        ("an empty top-level block", "permissions:", "w.yml:3: "),
+    ];
+    for (what, permissions, prefix) in writable {
+        let text = synthetic_workflow(permissions, &step);
+        let problems = permission_problems("w.yml", &text);
+        assert!(
+            problems.len() == 1 && problems[0].starts_with(prefix),
+            "LIB-QA-020: {what} must be reported once, as `{prefix}…`; got {problems:#?}"
+        );
+    }
+    let job_level = format!(
+        "{step}\n  b:\n    permissions:\n      contents: write\n      id-token: write\n    \
+         runs-on: ubuntu-latest"
+    );
+    for permissions in [
+        "permissions: {}",
+        "permissions: read-all",
+        "permissions:\n  contents: read",
+        "permissions:\n  # Read-only by default.\n  contents: read # clone",
+    ] {
+        for step in [step.as_str(), job_level.as_str()] {
+            let text = synthetic_workflow(permissions, step);
+            assert_eq!(
+                permission_problems("w.yml", &text),
+                Vec::<String>::new(),
+                "LIB-QA-020: top-level `{permissions}` is read-only, and a job's own \
+                 permissions are not top-level, but this was reported:\n{text}"
+            );
+        }
+    }
+}
+
+/// Dependabot must update `github-actions` at `directory: /`.
+fn assert_dependabot_controls() {
+    let actions = "version: 2\nupdates:\n  - package-ecosystem: cargo\n    directory: /\n  \
+                   - package-ecosystem: github-actions\n    directory: /\n    schedule:\n      \
+                   interval: weekly\n";
+    assert!(
+        dependabot_updates_actions(actions),
+        "LIB-QA-020: an update of `github-actions` at `directory: /` was not found"
+    );
+    for (what, text) in [
+        (
+            "only cargo",
+            "version: 2\nupdates:\n  - package-ecosystem: cargo\n    directory: /\n",
+        ),
+        (
+            "actions in another directory",
+            "version: 2\nupdates:\n  - package-ecosystem: github-actions\n    directory: /fuzz\n",
+        ),
+        (
+            "the directory of another update",
+            "version: 2\nupdates:\n  - package-ecosystem: github-actions\n    directory: /x\n  \
+             - package-ecosystem: cargo\n    directory: /\n",
+        ),
+        (
+            "a commented-out update",
+            "version: 2\nupdates:\n  # - package-ecosystem: github-actions\n  #   directory: /\n  \
+             - package-ecosystem: cargo\n    directory: /fuzz\n",
+        ),
+    ] {
+        assert!(
+            !dependabot_updates_actions(text),
+            "LIB-QA-020: Dependabot with {what} does not update the actions, but was accepted"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-021: trusted publishing
+// ---------------------------------------------------------------------------
+
+#[test]
+fn lib_qa_021_the_release_workflow_publishes_by_trusted_publishing() {
+    let release = read_for(
+        "LIB-QA-021",
+        RELEASE,
+        "it publishes sacm and sacm-cli by crates.io trusted publishing",
+    );
+    let releasing = read_for("LIB-QA-021", RELEASING, "it gives the one-time setup");
+    let mut problems = release_top_level_problems(&release);
+    problems.extend(publish_job_problems(&workflow_jobs(&release)));
+    problems.extend(one_time_setup_problems(&releasing));
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-021: {RELEASE} must publish sacm, then sacm-cli, by trusted publishing from a \
+         `v*` tag, in the `release` environment, with no secret and no cache. Found: {problems:#?}"
+    );
+}
+
+/// The problems of `release.yml`'s top level: its triggers, token and caches.
+fn release_top_level_problems(release: &str) -> Vec<String> {
+    let top: Vec<&str> = release.lines().collect();
+    let mut problems = Vec::new();
+
+    match section(&top, "on") {
+        Some((value, body)) if value.is_empty() => {
+            require(
+                &mut problems,
+                keys(&body) == ["push", "workflow_dispatch"],
+                format!(
+                    "`on:` must hold exactly `push:` and `workflow_dispatch:`, not {:?}",
+                    keys(&body)
+                ),
+            );
+            require(
+                &mut problems,
+                section(&body, "push")
+                    .is_some_and(|(v, b)| v.is_empty() && entries(&b) == [r#"tags: ["v*"]"#]),
+                r#"`push:` must hold exactly `tags: ["v*"]`"#,
+            );
+            require(
+                &mut problems,
+                section(&body, "workflow_dispatch")
+                    .is_some_and(|(v, b)| v.is_empty() && b.is_empty()),
+                "`workflow_dispatch:` must take no inputs",
+            );
+        }
+        _ => problems.push("no top-level `on:` block".to_owned()),
+    }
+    require(
+        &mut problems,
+        permission_entries(&top).is_some_and(|e| e == ["contents: read"]),
+        "top-level `permissions:` must be the block `contents: read`",
+    );
+    require(
+        &mut problems,
+        section(&top, "cache-mode").is_some_and(|(v, _)| v == "none"),
+        "top-level `cache-mode: none` is missing (no cache)",
+    );
+    require(
+        &mut problems,
+        !release.contains("secrets."),
+        "`secrets.` is read: no stored token or repository secret",
+    );
+    for (line, trimmed, value) in uses_lines(release) {
+        let action = value.trim();
+        if action.starts_with("actions/cache") || action.starts_with("Swatinem/rust-cache") {
+            problems.push(format!("{RELEASE}:{line}: a cache: `{trimmed}`"));
+        }
+    }
+    problems
+}
+
+/// The problems of the `publish` job, and of any other job that could reach
+/// the crates.io token.
+fn publish_job_problems(jobs: &[(String, Vec<&str>)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let publish = job(jobs, "publish");
+    require(&mut problems, !publish.is_empty(), "no job `publish`");
+    require(
+        &mut problems,
+        section(publish, "needs").is_some_and(|(v, _)| v == "check" || v == "[check]"),
+        "`publish` must have `needs: check`",
+    );
+    require(
+        &mut problems,
+        section(publish, "environment").is_some_and(|(v, b)| v == "release" && b.is_empty()),
+        "`publish` must have `environment: release`",
+    );
+    require(
+        &mut problems,
+        permission_entries(publish).is_some_and(|e| e == ["contents: read", "id-token: write"]),
+        "`publish` permissions must be exactly `contents: read` and `id-token: write`",
+    );
+    let steps = job_steps(publish);
+    let auth = step_index(&steps, |step| {
+        step_action(step) == "rust-lang/crates-io-auth-action"
+            && step_value(step, "id").as_deref() == Some("auth")
+    });
+    require(
+        &mut problems,
+        auth.is_some(),
+        "`publish` needs a step `uses: rust-lang/crates-io-auth-action@…` with `id: auth`",
+    );
+    let publishing = step_index(&steps, |step| {
+        step_nested(step, "env", "CARGO_REGISTRY_TOKEN").as_deref()
+            == Some("${{ steps.auth.outputs.token }}")
+    });
+    match publishing {
+        None => problems.push(
+            "`publish` needs a step with `CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}`"
+                .to_owned(),
+        ),
+        Some(index) => {
+            require(
+                &mut problems,
+                auth.is_some_and(|auth| auth < index),
+                "the token step must come after the `auth` step",
+            );
+            let run = step_run(&steps[index]);
+            let at = |needle: &str| run.find(needle);
+            let order = [
+                "for crate in sacm sacm-cli; do",
+                "https://index.crates.io/sa/cm/$crate",
+                "select(.vers == $v)",
+                r#"cargo publish -p "$crate" --locked --no-verify"#,
+            ];
+            for needle in order {
+                require(
+                    &mut problems,
+                    at(needle).is_some(),
+                    format!("the publish run lacks `{needle}`"),
+                );
+            }
+            let positions: Vec<usize> = order.iter().filter_map(|needle| at(needle)).collect();
+            require(
+                &mut problems,
+                positions.windows(2).all(|pair| pair[0] < pair[1]),
+                "the publish run must loop over sacm then sacm-cli, check the index, then publish",
+            );
+        }
+    }
+    for (name, body) in jobs {
+        if name == "publish" {
+            continue;
+        }
+        require(
+            &mut problems,
+            section(body, "environment").is_none(),
+            format!("only `publish` may have `environment:`, but `{name}` has one"),
+        );
+        require(
+            &mut problems,
+            !body.iter().any(|line| line.contains("steps.auth")),
+            format!("only `publish` may read `steps.auth`, but `{name}` does"),
+        );
+    }
+    problems
+}
+
+/// The problems of `docs/releasing.md`'s one-time setup of the trusted publishers.
+fn one_time_setup_problems(releasing: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    match markdown_section(releasing, "## One-time setup") {
+        None => problems.push(format!("{RELEASING}: no `## One-time setup` section")),
+        Some(setup) => {
+            for needle in [
+                "`lasrod`",
+                "`libSACM`",
+                "`release.yml`",
+                "`release`",
+                "Trusted Publishing only",
+            ] {
+                require(
+                    &mut problems,
+                    setup.contains(needle),
+                    format!("{RELEASING}: `## One-time setup` does not name {needle}"),
+                );
+            }
+        }
+    }
+    problems
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-022: a signed tag on main
+// ---------------------------------------------------------------------------
+
+/// The six refusals of the `check` job's `tag` step, in order: a guard and
+/// the `fail` call on the same line.
+const REFUSALS: [(&str, &str); 6] = [
+    (
+        r#"[ "$REF_TYPE" = tag ]"#,
+        r#"fail "run release.yml from a release tag, not from the $REF_TYPE $TAG""#,
+    ),
+    (
+        r#"[ "$TAG" = "v$version" ]"#,
+        r#"fail "the tag $TAG is not v$version, the workspace version""#,
+    ),
+    (
+        r#"[ "$(jq -r .object.type <<< "$ref")" = tag ]"#,
+        r#"fail "$TAG is a lightweight tag; a release tag is annotated and signed (git tag -s)""#,
+    ),
+    (
+        r#"[ "$(jq -r .verification.verified <<< "$tag")" = true ]"#,
+        r#"fail "$TAG is not signed with a key GitHub verifies (reason: "#,
+    ),
+    (
+        r#"[ "$commit" = "$head" ]"#,
+        r#"fail "$TAG points at $commit, not at the checked-out commit $head""#,
+    ),
+    (
+        r#"case "$status" in identical | behind) ;;"#,
+        r#"fail "$TAG is not on main (compare status: $status)""#,
+    ),
+];
+
+#[test]
+fn lib_qa_022_a_release_needs_a_signed_tag_on_main() {
+    let release = read_for(
+        "LIB-QA-022",
+        RELEASE,
+        "its `check` job refuses a tag that is not signed and on main",
+    );
+    let releasing = read_for("LIB-QA-022", RELEASING, "it gives the signed tag commands");
+    let jobs = workflow_jobs(&release);
+    let mut problems = tag_step_problems(job(&jobs, "check"));
+    problems.extend(later_job_problems(&jobs));
+    problems.extend(signing_doc_problems(&releasing));
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-022: {RELEASE}'s `check` job must refuse, in order, a run not from a tag, a \
+         tag that is not the workspace version, lightweight, unverified, not the checked-out \
+         commit or not on main; later jobs check out that commit. Found: {problems:#?}"
+    );
+}
+
+/// The problems of the `check` job's `tag` step and of the job's outputs.
+fn tag_step_problems(check: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    require(&mut problems, !check.is_empty(), "no job `check`");
+
+    let steps = job_steps(check);
+    let run = step_index(&steps, |step| {
+        step_value(step, "id").as_deref() == Some("tag")
+    })
+    .map(|index| step_run(&steps[index]))
+    .unwrap_or_default();
+    require(
+        &mut problems,
+        !run.is_empty(),
+        "`check` needs a step `id: tag` with a `run:` script",
+    );
+    require(
+        &mut problems,
+        run.contains(r#"fail() { echo "::error::$1"; exit 1; }"#),
+        r#"the tag step must define `fail() { echo "::error::$1"; exit 1; }`"#,
+    );
+    require(
+        &mut problems,
+        run.contains(r#"gh api "repos/$REPO/compare/main...$commit""#),
+        "the tag step must compare the tag's commit with `main`",
+    );
+    let lines: Vec<&str> = run.lines().collect();
+    let mut after = 0;
+    for (n, (guard, refusal)) in REFUSALS.iter().enumerate() {
+        match lines
+            .iter()
+            .position(|line| line.contains(guard) && line.contains(refusal))
+        {
+            Some(index) if index >= after => after = index + 1,
+            Some(_) => problems.push(format!("refusal {} is out of order: `{refusal}`", n + 1)),
+            None => problems.push(format!(
+                "refusal {} is missing: `{guard} … {refusal}`",
+                n + 1
+            )),
+        }
+    }
+    for output in [
+        r#"echo "version=$version" >> "$GITHUB_OUTPUT""#,
+        r#"echo "commit=$commit" >> "$GITHUB_OUTPUT""#,
+    ] {
+        require(
+            &mut problems,
+            lines
+                .iter()
+                .position(|line| *line == output)
+                .is_some_and(|index| index >= after),
+            format!("the tag step must end with `{output}`, after the six refusals"),
+        );
+    }
+    let outputs = section(check, "outputs")
+        .map(|(_, body)| entries(&body))
+        .unwrap_or_default();
+    for output in [
+        "version: ${{ steps.tag.outputs.version }}",
+        "commit: ${{ steps.tag.outputs.commit }}",
+    ] {
+        require(
+            &mut problems,
+            outputs.iter().any(|entry| entry == output),
+            format!("`check.outputs` lacks `{output}`"),
+        );
+    }
+    problems
+}
+
+/// The problems of the jobs after `check`: each checks out the tag's commit
+/// by SHA, never the tag.
+fn later_job_problems(jobs: &[(String, Vec<&str>)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let commit = "${{ needs.check.outputs.commit }}";
+    let publish_checks_out = job_steps(job(jobs, "publish")).iter().any(|step| {
+        step_action(step) == "actions/checkout"
+            && step_nested(step, "with", "ref").as_deref() == Some(commit)
+    });
+    require(
+        &mut problems,
+        publish_checks_out,
+        format!("`publish` must check out `ref: {commit}`"),
+    );
+    for (name, body) in jobs {
+        if name == "check" {
+            continue;
+        }
+        for step in job_steps(body) {
+            if step_action(&step) == "actions/checkout" {
+                require(
+                    &mut problems,
+                    step_nested(&step, "with", "ref").as_deref() == Some(commit),
+                    format!("`{name}` checks out something other than `ref: {commit}`"),
+                );
+            }
+        }
+    }
+    require(
+        &mut problems,
+        section(job(jobs, "github-release"), "needs").is_some_and(|(v, _)| v == "[check, publish]"),
+        "`github-release` must have `needs: [check, publish]`",
+    );
+    problems
+}
+
+/// The problems of `docs/releasing.md`'s signing setup and tag commands.
+fn signing_doc_problems(releasing: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for needle in [r#"git tag -s vX.Y.Z -m "sacm X.Y.Z""#, "git tag -v vX.Y.Z"] {
+        require(
+            &mut problems,
+            releasing.contains(needle),
+            format!("{RELEASING} lacks `{needle}`"),
+        );
+    }
+    require(
+        &mut problems,
+        !releasing.contains("git tag -a"),
+        format!("{RELEASING} still has an unsigned `git tag -a`"),
+    );
+    let setup = markdown_section(releasing, "## One-time setup").unwrap_or_default();
+    for needle in [
+        "gpg.format ssh",
+        "user.signingkey",
+        "tag.gpgSign true",
+        "Signing Key",
+    ] {
+        require(
+            &mut problems,
+            setup.contains(needle),
+            format!("{RELEASING}: `## One-time setup` does not name `{needle}`"),
+        );
+    }
+    problems
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-023: SBOMs and provenance
+// ---------------------------------------------------------------------------
+
+/// Whether `text` is a version `X.Y.Z` of numbers.
+fn is_exact_version(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
+#[test]
+fn lib_qa_023_each_release_carries_sboms_and_provenance() {
+    let release = read_for(
+        "LIB-QA-023",
+        RELEASE,
+        "it attaches SBOMs and provenance to each release",
+    );
+    let releasing = read_for("LIB-QA-023", RELEASING, "it names the release assets");
+    let jobs = workflow_jobs(&release);
+    let mut problems = sbom_problems(job(&jobs, "check"));
+    problems.extend(github_release_problems(job(&jobs, "github-release")));
+    for needle in [
+        "sacm-X.Y.Z.crate",
+        "sacm-cli-X.Y.Z.crate",
+        "sacm-X.Y.Z.cdx.json",
+        "sacm-cli-X.Y.Z.cdx.json",
+        "sacm-X.Y.Z.sigstore.json",
+        "gh attestation verify",
+    ] {
+        require(
+            &mut problems,
+            releasing.contains(needle),
+            format!("{RELEASING} does not name `{needle}`"),
+        );
+    }
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-023: {RELEASE} must write the SBOMs before the publish, and after it attest the \
+         published `.crate` files and create the release with its five assets. Found: {problems:#?}"
+    );
+}
+
+/// The problems of the `check` job's SBOMs and release notes.
+fn sbom_problems(check: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let check_steps = job_steps(check);
+    require(
+        &mut problems,
+        check_steps.iter().any(|step| {
+            step_action(step) == "taiki-e/install-action"
+                && step_nested(step, "with", "tool")
+                    .and_then(|tool| tool.strip_prefix("cargo-cyclonedx@").map(is_exact_version))
+                    == Some(true)
+        }),
+        "`check` must install `tool: cargo-cyclonedx@X.Y.Z` with taiki-e/install-action",
+    );
+    let check_runs = job_runs(check);
+    for needle in [
+        "cargo cyclonedx --format json --spec-version 1.5 --all-features --target all",
+        "sacm-$VERSION.cdx.json",
+        "sacm-cli-$VERSION.cdx.json",
+        "CHANGELOG.md > target/release-files/notes.md",
+        "::error::CHANGELOG.md has no ## [$VERSION] section with notes",
+    ] {
+        require(
+            &mut problems,
+            check_runs.contains(needle),
+            format!("`check` does not run `{needle}`"),
+        );
+    }
+    require(
+        &mut problems,
+        check_steps.iter().any(|step| {
+            step_action(step) == "actions/upload-artifact"
+                && step_nested(step, "with", "name").as_deref() == Some("release-files")
+        }),
+        "`check` must upload the artifact `release-files`",
+    );
+    problems
+}
+
+/// The problems of the `github-release` job: checksums, provenance and the
+/// draft release with its assets.
+fn github_release_problems(github_release: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    require(
+        &mut problems,
+        permission_entries(github_release).is_some_and(|e| {
+            e == [
+                "artifact-metadata: write",
+                "attestations: write",
+                "contents: write",
+                "id-token: write",
+            ]
+        }),
+        "`github-release` permissions must be exactly `contents: write`, `id-token: write`, \
+         `attestations: write` and `artifact-metadata: write`",
+    );
+    let steps = job_steps(github_release);
+    require(
+        &mut problems,
+        !steps
+            .iter()
+            .any(|step| step_action(step) == "actions/checkout"),
+        "`github-release` must not check out the repository",
+    );
+    let checksum = step_index(&steps, |step| {
+        let run = step_run(step);
+        run.contains("https://static.crates.io/crates/")
+            && run.contains("https://index.crates.io/sa/cm/$crate")
+            && run.contains("sha256sum --check --strict")
+    });
+    let attest = step_index(&steps, |step| {
+        step_action(step) == "actions/attest"
+            && step_nested(step, "with", "subject-path").as_deref() == Some("assets/*.crate")
+    });
+    let download = step_index(&steps, |step| {
+        step_action(step) == "actions/download-artifact"
+            && step_nested(step, "with", "name").as_deref() == Some("release-files")
+    });
+    let create = r#"gh release create "v$VERSION" --verify-tag --draft --title "sacm $VERSION" --notes-file release-files/notes.md assets/*"#;
+    let publish = r#"gh release edit "v$VERSION" --draft=false"#;
+    let creating = step_index(&steps, |step| step_run(step).contains(create));
+    require(
+        &mut problems,
+        checksum.is_some(),
+        "`github-release` must download each `.crate` from https://static.crates.io/crates/ and \
+         check it with `sha256sum --check --strict` against the index",
+    );
+    require(
+        &mut problems,
+        attest.is_some(),
+        "`github-release` must attest `subject-path: assets/*.crate` with actions/attest",
+    );
+    require(
+        &mut problems,
+        download.is_some(),
+        "`github-release` must download the artifact `release-files`",
+    );
+    match creating {
+        None => problems.push(format!("`github-release` does not run `{create}`")),
+        Some(index) => {
+            let run = step_run(&steps[index]);
+            for needle in [
+                r#"cp "$BUNDLE" "assets/sacm-$VERSION.sigstore.json""#,
+                "release-files/*.cdx.json assets/",
+            ] {
+                require(
+                    &mut problems,
+                    run.contains(needle),
+                    format!("the release step does not run `{needle}`"),
+                );
+            }
+            require(
+                &mut problems,
+                run.find(create)
+                    .zip(run.find(publish))
+                    .is_some_and(|(made, published)| made < published),
+                format!("the release step must run `{publish}` after the draft is created"),
+            );
+            require(
+                &mut problems,
+                step_nested(&steps[index], "env", "BUNDLE").as_deref()
+                    == Some("${{ steps.attest.outputs.bundle-path }}"),
+                "the release step must take `BUNDLE` from `steps.attest.outputs.bundle-path`",
+            );
+        }
+    }
+    let order = [checksum, attest, creating];
+    require(
+        &mut problems,
+        order.iter().all(Option::is_some) && order.windows(2).all(|pair| pair[0] < pair[1]),
+        "`github-release` must check the checksums, then attest, then create the release",
+    );
+    require(
+        &mut problems,
+        download.zip(creating).is_some_and(|(d, c)| d < c),
+        "`github-release` must download `release-files` before it creates the release",
+    );
+    problems
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-024: OpenSSF Scorecard
+// ---------------------------------------------------------------------------
+
+/// The actions a publishing Scorecard workflow may use (ossf/scorecard-action
+/// README, "Workflow Restrictions").
+const SCORECARD_ACTIONS: [&str; 4] = [
+    "actions/checkout",
+    "ossf/scorecard-action",
+    "actions/upload-artifact",
+    "github/codeql-action/upload-sarif",
+];
+
+/// The README's Scorecard badge.
+const SCORECARD_BADGE: &str = "[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/lasrod/libSACM/badge)](https://scorecard.dev/viewer/?uri=github.com/lasrod/libSACM)";
+
+#[test]
+fn lib_qa_024_scorecard_runs_weekly_and_on_main() {
+    let scorecard = read_for(
+        "LIB-QA-024",
+        SCORECARD,
+        "it runs OpenSSF Scorecard weekly and on main",
+    );
+    let mut problems = scorecard_top_level_problems(&scorecard);
+    problems.extend(analysis_job_problems(&workflow_jobs(&scorecard)));
+
+    let readme = read_for("LIB-QA-024", "README.md", "it shows the Scorecard badge");
+    require(
+        &mut problems,
+        readme.lines().any(|line| line.trim() == SCORECARD_BADGE),
+        format!("README.md lacks the badge line `{SCORECARD_BADGE}`"),
+    );
+    match read_optional(THREAT_MODEL).map(|text| markdown_section(&text, "## OpenSSF Scorecard")) {
+        None => problems.push(format!("{THREAT_MODEL} is missing")),
+        Some(None) => problems.push(format!("{THREAT_MODEL} has no `## OpenSSF Scorecard`")),
+        Some(Some(accepted)) => {
+            for check in [
+                "Code-Review",
+                "Contributors",
+                "Fuzzing",
+                "CII-Best-Practices",
+            ] {
+                require(
+                    &mut problems,
+                    accepted.contains(check),
+                    format!("{THREAT_MODEL}: `## OpenSSF Scorecard` does not explain `{check}`"),
+                );
+            }
+        }
+    }
+
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-024: {SCORECARD} must run Scorecard weekly, on main and on branch-protection \
+         changes, within the action's publishing restrictions. Found: {problems:#?}"
+    );
+}
+
+/// The problems of `scorecard.yml`'s top level: its triggers, token, `env`
+/// and `defaults`.
+fn scorecard_top_level_problems(scorecard: &str) -> Vec<String> {
+    let top: Vec<&str> = scorecard.lines().collect();
+    let mut problems = Vec::new();
+
+    match section(&top, "on") {
+        Some((value, body)) if value.is_empty() => {
+            let mut triggers = keys(&body);
+            triggers.sort();
+            require(
+                &mut problems,
+                triggers == ["branch_protection_rule", "push", "schedule"],
+                format!(
+                    "`on:` must hold exactly `branch_protection_rule:`, `schedule:` and `push:`, \
+                     not {triggers:?}"
+                ),
+            );
+            require(
+                &mut problems,
+                section(&body, "branch_protection_rule")
+                    .is_some_and(|(v, b)| v.is_empty() && b.is_empty()),
+                "`branch_protection_rule:` must take no filter",
+            );
+            require(
+                &mut problems,
+                section(&body, "schedule").is_some_and(|(v, b)| {
+                    let crons = entries(&b);
+                    v.is_empty() && crons.len() == 1 && crons[0].starts_with("- cron: ")
+                }),
+                "`schedule:` must hold exactly one `- cron:`",
+            );
+            require(
+                &mut problems,
+                section(&body, "push")
+                    .is_some_and(|(v, b)| v.is_empty() && entries(&b) == ["branches: [main]"]),
+                "`push:` must hold exactly `branches: [main]`",
+            );
+        }
+        _ => problems.push("no top-level `on:` block".to_owned()),
+    }
+    require(
+        &mut problems,
+        section(&top, "permissions").is_some_and(|(v, b)| v == "{}" && b.is_empty()),
+        "top-level `permissions: {}` is missing",
+    );
+    for key in ["env", "defaults"] {
+        require(
+            &mut problems,
+            section(&top, key).is_none(),
+            format!("a top-level `{key}:` stops Scorecard publishing its results"),
+        );
+    }
+    problems
+}
+
+/// The problems of the one job, `analysis`, within the action's publishing
+/// restrictions.
+fn analysis_job_problems(jobs: &[(String, Vec<&str>)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let names: Vec<&str> = jobs.iter().map(|(name, _)| name.as_str()).collect();
+    require(
+        &mut problems,
+        names == ["analysis"],
+        format!("there must be one job, `analysis`, not {names:?}"),
+    );
+    let analysis = job(jobs, "analysis");
+    require(
+        &mut problems,
+        section(analysis, "runs-on").is_some_and(|(v, _)| v == "ubuntu-latest"),
+        "`analysis` must have `runs-on: ubuntu-latest`",
+    );
+    require(
+        &mut problems,
+        permission_entries(analysis)
+            .is_some_and(|e| e == ["id-token: write", "security-events: write"]),
+        "`analysis` permissions must be exactly `security-events: write` and `id-token: write`",
+    );
+    for key in ["env", "defaults", "container", "services"] {
+        require(
+            &mut problems,
+            section(analysis, key).is_none(),
+            format!("`analysis` must have no `{key}:`"),
+        );
+    }
+    require(
+        &mut problems,
+        !analysis
+            .iter()
+            .any(|line| step_line(line).starts_with("run:")),
+        "`analysis` must have no `run:` step",
+    );
+    let steps = job_steps(analysis);
+    require(&mut problems, !steps.is_empty(), "`analysis` has no steps");
+    for step in &steps {
+        let action = step_action(step);
+        require(
+            &mut problems,
+            SCORECARD_ACTIONS.contains(&action.as_str()),
+            format!("`analysis` uses `{action}`, which is not one of {SCORECARD_ACTIONS:?}"),
+        );
+    }
+    require(
+        &mut problems,
+        steps.iter().any(|step| {
+            step_action(step) == "ossf/scorecard-action"
+                && step_nested(step, "with", "publish_results").as_deref() == Some("true")
+                && step_nested(step, "with", "results_format").as_deref() == Some("sarif")
+        }),
+        "the scorecard step must have `publish_results: true` and `results_format: sarif`",
+    );
+    require(
+        &mut problems,
+        steps.iter().any(|step| {
+            step_action(step) == "github/codeql-action/upload-sarif"
+                && step_nested(step, "with", "sarif_file").as_deref() == Some("results.sarif")
+        }),
+        "an upload-sarif step must upload `sarif_file: results.sarif` to code scanning",
+    );
+    problems
+}
+
+// ---------------------------------------------------------------------------
+// LIB-SEC-009: the threat model
+// ---------------------------------------------------------------------------
+
+/// The threat model's `#` and `##` headings, in order.
+const THREAT_MODEL_HEADINGS: [&str; 8] = [
+    "# Threat model",
+    "## What libSACM trusts",
+    "## What it does not trust",
+    "## Defences against hostile input",
+    "## Supply chain",
+    "## Verifying a release",
+    "## Out of scope",
+    "## OpenSSF Scorecard",
+];
+
+/// The rows the threat model names: the defences and the supply-chain controls.
+const THREAT_MODEL_ROWS: [&str; 15] = [
+    "LIB-SEC-001",
+    "LIB-SEC-002",
+    "LIB-SEC-003",
+    "LIB-SEC-004",
+    "LIB-SEC-005",
+    "LIB-SEC-006",
+    "LIB-SEC-007",
+    "LIB-SEC-008",
+    "LIB-QA-003",
+    "LIB-QA-017",
+    "LIB-QA-020",
+    "LIB-QA-021",
+    "LIB-QA-022",
+    "LIB-QA-023",
+    "LIB-QA-024",
+];
+
+/// The `#` and `##` headings of a Markdown text, outside code fences.
+fn top_headings(text: &str) -> Vec<&str> {
+    let mut in_fence = false;
+    let mut headings = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if !in_fence && (line.starts_with("# ") || line.starts_with("## ")) {
+            headings.push(line.trim_end());
+        }
+    }
+    headings
+}
+
+/// Whether `text` names the row `id`, not a longer id that starts with it.
+fn names_id(text: &str, id: &str) -> bool {
+    text.match_indices(id).any(|(at, _)| {
+        !text[at + id.len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+    })
+}
+
+#[test]
+fn lib_sec_009_the_threat_model_covers_each_defence_and_the_supply_chain() {
+    let threat_model = read_for(
+        "LIB-SEC-009",
+        THREAT_MODEL,
+        "it says what libSACM trusts and how it defends itself",
+    );
+    let mut problems = Vec::new();
+    let headings = top_headings(&threat_model);
+    require(
+        &mut problems,
+        headings == THREAT_MODEL_HEADINGS,
+        format!("the headings must be {THREAT_MODEL_HEADINGS:#?}, in order; found {headings:#?}"),
+    );
+    for id in THREAT_MODEL_ROWS {
+        require(
+            &mut problems,
+            names_id(&threat_model, id),
+            format!("{THREAT_MODEL} does not name {id}"),
+        );
+    }
+    for needle in ["D-PRESERVE", r#"unsafe_code = "forbid""#] {
+        require(
+            &mut problems,
+            threat_model.contains(needle),
+            format!("{THREAT_MODEL} does not name `{needle}`"),
+        );
+    }
+    let security = read_for("LIB-SEC-009", "SECURITY.md", "it links the threat model");
+    require(
+        &mut problems,
+        security.contains("(docs/threat-model.md)"),
+        "SECURITY.md does not link `docs/threat-model.md`",
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-009: {THREAT_MODEL} must cover what libSACM trusts, each defence and \
+         supply-chain control with its row, how to verify a release, what is out of scope and \
+         the accepted Scorecard results; SECURITY.md links it. Found: {problems:#?}"
+    );
+}
