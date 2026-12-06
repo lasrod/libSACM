@@ -26,6 +26,10 @@
 //!   the crate README names each example (LIB-DOC-004).
 //! - **The threat model.** `docs/threat-model.md` keeps the four-line rule
 //!   (LIB-SEC-009).
+//! - **The qualified-toolchain page.** `docs/qualified-toolchain.md` has its
+//!   sections in order, says libSACM is not qualified, names the schemes,
+//!   links each evidence file with no broken relative link, keeps the
+//!   four-line rule, and README.md and docs/README.md link it (LIB-DOC-016).
 //!
 //! The paragraph classifier is a function over a document's lines; its rules
 //! are pinned by synthetic snippets. Nothing on disk is changed.
@@ -1178,6 +1182,14 @@ impl S {
 
 #[inline]
 fn r() {}
+impl fmt::Debug for S {
+    fn fmt(..) {
+        impl T {
+            /// A private `fn` of an inherent impl inside a trait impl's `fn`.
+            fn n() {}
+        }
+    }
+}
 ";
     let counted: Vec<usize> = public_doc_blocks(source)
         .iter()
@@ -1203,6 +1215,12 @@ fn r() {}
         (
             38,
             "a private `fn` behind a blank line and an attribute",
+            false,
+        ),
+        (
+            45,
+            "a private `fn` of an inherent impl nested in a trait impl's `fn` (the innermost \
+             `impl` decides)",
             false,
         ),
     ] {
@@ -2014,6 +2032,8 @@ impl<'d> Batch<'d> {
     pub fn apply(&mut self, operation: impl Into<Operation>) -> Result<Mutation, BatchError> {
     }
 }
+/// A const function.
+pub const fn k() -> Result<u8, E> {}
 ";
     let found: Vec<usize> = fallible_functions(source)
         .iter()
@@ -2021,10 +2041,10 @@ impl<'d> Batch<'d> {
         .collect();
     assert_eq!(
         found,
-        [2, 4, 10, 12, 19],
+        [2, 4, 10, 12, 19, 23],
         "LIB-DOC-002: `pub fn f() -> Result<(), E>`, a multi-line signature returning `Result`, \
-         `io::Result`, a signature with a `Fn() -> bool` bound and a where clause, and a method \
-         are fallible"
+         `io::Result`, a signature with a `Fn() -> bool` bound and a where clause, a method \
+         and a `pub const fn` are fallible"
     );
     assert_eq!(
         fallible_example_problems("m.rs", source),
@@ -2034,6 +2054,7 @@ impl<'d> Batch<'d> {
             "m.rs:10 pub fn g",
             "m.rs:12 pub fn h",
             "m.rs:19 pub fn apply (in `impl<'d> Batch<'d>`)",
+            "m.rs:23 pub const fn k",
         ],
         "LIB-DOC-002: a fallible function without an example is reported at its first line"
     );
@@ -2998,5 +3019,197 @@ fn lib_sec_009_the_threat_model_keeps_the_four_line_rule() {
         "LIB-SEC-009: {THREAT_MODEL} must exist, and no prose paragraph or list item in it may \
          run over {MAX_LINES} display lines of {DISPLAY_WIDTH} characters (docs/style.md). \
          Found: {problems:#?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-DOC-016: the page for safety tooling built on libSACM
+// ---------------------------------------------------------------------------
+
+/// The page for teams building safety tooling on libSACM (LIB-DOC-016).
+const QUALIFIED_TOOLCHAIN: &str = "docs/qualified-toolchain.md";
+
+/// The page's `#` and `##` headings, in order.
+const QUALIFIED_TOOLCHAIN_HEADINGS: [&str; 8] = [
+    "# Using libSACM in a qualified toolchain",
+    "## libSACM is not qualified",
+    "## What tool qualification means",
+    "## Where a tool that uses libSACM may sit",
+    "## The evidence libSACM provides",
+    "## What you still do yourself",
+    "## No warranty, no legal advice",
+    "## Sources",
+];
+
+/// The statement the page must make, with white space normalised.
+const NOT_QUALIFIED: &str = "libSACM is not certified or qualified";
+
+/// The standards and their tool levels or classes the page names.
+const QUALIFICATION_TERMS: [&str; 9] = [
+    "DO-178C",
+    "DO-330",
+    "TQL",
+    "ISO 26262-8",
+    "TCL",
+    "IEC 61508-3",
+    "EN 50716",
+    "EN 50128",
+    "T1",
+];
+
+/// The repository files the page links as the evidence libSACM provides.
+const EVIDENCE: [&str; 18] = [
+    "docs/matrix/functionality-matrix.md",
+    "docs/matrix/README.md",
+    "docs/verification/README.md",
+    "docs/quality/mutants-triage.md",
+    "fuzz/README.md",
+    "crates/sacm/tests/properties.rs",
+    ".github/workflows/ci.yml",
+    "docs/sacm/decisions.md",
+    "docs/sacm/compliance-points.md",
+    "docs/sacm/reference/specification-defects.md",
+    "docs/sacm/diagnostics.md",
+    "Cargo.toml",
+    "CHANGELOG.md",
+    "docs/threat-model.md",
+    "docs/releasing.md",
+    "SECURITY.md",
+    "LICENSE",
+    "docs/loop.md",
+];
+
+/// The documents that link the page.
+const QUALIFIED_TOOLCHAIN_LINKED_FROM: [&str; 2] = ["README.md", "docs/README.md"];
+
+/// The `#` and `##` headings of a Markdown text, outside code fences.
+/// (Copied from `supply_chain.rs`.)
+fn top_headings(text: &str) -> Vec<&str> {
+    let mut in_fence = false;
+    let mut headings = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if !in_fence && (line.starts_with("# ") || line.starts_with("## ")) {
+            headings.push(line.trim_end());
+        }
+    }
+    headings
+}
+
+/// The relative links of `text`, in the file `doc`, that name no file or
+/// directory of the repository, as `doc: dest`. URLs and `#fragment` links
+/// are not checked; a link that leaves the repository is reported.
+fn broken_relative_links(doc: &str, text: &str) -> Vec<String> {
+    link_destinations(text)
+        .into_iter()
+        .filter(|d| !d.contains("://") && !d.starts_with('#') && !d.starts_with("mailto:"))
+        .filter(|d| resolve_relative(doc, d).is_none_or(|p| !repository_root().join(p).exists()))
+        .map(|d| format!("{doc}: {d}"))
+        .collect()
+}
+
+/// The page's text; a missing page fails the test with LIB-DOC-016's message.
+fn qualified_toolchain_text() -> String {
+    read_optional(QUALIFIED_TOOLCHAIN)
+        .unwrap_or_else(|| panic!("LIB-DOC-016: {QUALIFIED_TOOLCHAIN} is missing"))
+}
+
+#[test]
+fn lib_doc_016_the_qualified_toolchain_page_has_its_sections_in_order() {
+    let text = qualified_toolchain_text();
+    let headings = top_headings(&text);
+    assert_eq!(
+        headings, QUALIFIED_TOOLCHAIN_HEADINGS,
+        "LIB-DOC-016: the `#` and `##` headings of {QUALIFIED_TOOLCHAIN} must be exactly these, \
+         in order"
+    );
+}
+
+#[test]
+fn lib_doc_016_the_qualified_toolchain_page_says_libsacm_is_not_qualified() {
+    let text = qualified_toolchain_text()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let missing: Vec<&str> = std::iter::once(NOT_QUALIFIED)
+        .chain(QUALIFICATION_TERMS)
+        .filter(|needle| !text.contains(needle))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "LIB-DOC-016: {QUALIFIED_TOOLCHAIN} must say \"{NOT_QUALIFIED}\" and name each of \
+         {QUALIFICATION_TERMS:?}; missing {missing:?}"
+    );
+}
+
+#[test]
+fn lib_doc_016_the_link_check_reports_links_to_no_file() {
+    let doc = QUALIFIED_TOOLCHAIN;
+    for text in [
+        "[m](matrix/functionality-matrix.md)",
+        "[d](verification/)",
+        "[u](https://example.com/a.md)",
+        "[f](#sources)",
+    ] {
+        assert_eq!(
+            broken_relative_links(doc, text),
+            Vec::<String>::new(),
+            "LIB-DOC-016: `{text}` in {doc} names a file or directory, a URL or a fragment, \
+             and must not be reported"
+        );
+    }
+    for (text, dest) in [
+        ("[x](matrix/no-such-file.md)", "matrix/no-such-file.md"),
+        ("[o](../../outside.md)", "../../outside.md"),
+    ] {
+        assert_eq!(
+            broken_relative_links(doc, text),
+            [format!("{doc}: {dest}")],
+            "LIB-DOC-016: `{text}` in {doc} names no file of the repository and must be reported"
+        );
+    }
+}
+
+#[test]
+fn lib_doc_016_the_qualified_toolchain_page_links_each_evidence_file_and_every_link_resolves() {
+    let text = qualified_toolchain_text();
+    let unlinked: Vec<&str> = EVIDENCE
+        .into_iter()
+        .filter(|target| !links_to(QUALIFIED_TOOLCHAIN, &text, target, true))
+        .collect();
+    let broken = broken_relative_links(QUALIFIED_TOOLCHAIN, &text);
+    assert!(
+        unlinked.is_empty() && broken.is_empty(),
+        "LIB-DOC-016: {QUALIFIED_TOOLCHAIN} must link each evidence file, and each relative link \
+         must name a file or directory of the repository; not linked {unlinked:#?}, broken \
+         {broken:#?}"
+    );
+}
+
+#[test]
+fn lib_doc_016_the_qualified_toolchain_page_keeps_the_four_line_rule() {
+    let problems = short_prose_problems(QUALIFIED_TOOLCHAIN);
+    assert!(
+        problems.is_empty(),
+        "LIB-DOC-016: {QUALIFIED_TOOLCHAIN} must exist, hold more than 10 lines, and no prose \
+         paragraph or list item in it may run over {MAX_LINES} display lines of \
+         {DISPLAY_WIDTH} characters (docs/style.md). Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_doc_016_the_readme_and_the_docs_map_link_the_page() {
+    let missing: Vec<&str> = QUALIFIED_TOOLCHAIN_LINKED_FROM
+        .into_iter()
+        .filter(|doc| !links_to(doc, &read(doc), QUALIFIED_TOOLCHAIN, true))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "LIB-DOC-016: README.md and docs/README.md must link {QUALIFIED_TOOLCHAIN}; missing in \
+         {missing:?}"
     );
 }

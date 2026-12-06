@@ -9,7 +9,7 @@ use crate::model::{ElementId, ReferenceEnd, Revision};
 /// - **Holds** the [`Mutation`] `apply` would return, the references to deleted
 ///   elements, which a delete removes, and the document's [`Revision`] when the preview
 ///   was taken.
-/// - **From** [`edit::preview`](super::preview). [`edit::apply_preview`](super::apply_preview)
+/// - **From** [`edit::preview`](fn@super::preview). [`edit::apply_preview`](super::apply_preview)
 ///   applies it while the document is still at that revision.
 /// - **Written with serde, not read back.** It is written as `{"revision", "mutation",
 ///   "dangling_references"}`; its operation is the mutation's. A preview read back would

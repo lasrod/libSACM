@@ -70,8 +70,8 @@ impl CreateAssuranceCasePackage {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -259,8 +259,8 @@ impl CreateArgumentPackage {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -350,8 +350,8 @@ impl CreateClaim {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {

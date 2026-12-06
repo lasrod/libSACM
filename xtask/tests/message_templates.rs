@@ -1040,7 +1040,7 @@ fn lib_api_017_every_template_const_is_named_in_another_file_of_the_crate() {
 }
 
 #[test]
-fn lib_api_017_template_rs_declares_the_100_refusal_templates() {
+fn lib_api_017_template_rs_declares_the_pinned_number_of_refusal_templates() {
     let files = sacm_sources();
     let Some(source) = files.get(TEMPLATES) else {
         panic!("{ROW}: {SACM_SRC}/{TEMPLATES} does not exist");
@@ -1060,7 +1060,7 @@ fn lib_api_017_template_rs_declares_the_100_refusal_templates() {
 }
 
 #[test]
-fn lib_api_018_template_rs_declares_the_106_diagnostic_templates() {
+fn lib_api_018_template_rs_declares_the_pinned_number_of_diagnostic_templates() {
     let files = sacm_sources();
     let Some(source) = files.get(TEMPLATES) else {
         panic!("{ROW_018}: {SACM_SRC}/{TEMPLATES} does not exist");

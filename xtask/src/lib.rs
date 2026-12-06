@@ -33,8 +33,8 @@
 //! cargo xtask matrix next [-n N]  List the next ready rows for the slice loop
 //! cargo xtask matrix status       Summary of row statuses per milestone
 //! cargo xtask fetch-spec [--dest DIR]
-//!                                 Download the pinned OMG SACM 2.3 and XMI 2.5.1 references,
-//!                                 then the W3C XML Conformance Test Suite
+//!                                 Download the pinned OMG SACM 2.3, XMI 2.5.1 and XML Schema
+//!                                 Parts 1 and 2 references, then the W3C XML Conformance Test Suite
 //! cargo xtask fetch-spec --only xmlconf
 //!                                 Download and extract only the W3C suite
 //! cargo xtask fetch-corpus        Download the pinned SACM files written by other tools
@@ -87,8 +87,9 @@ commands:
   matrix next [-n N]      list the next N ready rows (default 10)
   matrix status           summarize row statuses per milestone
   fetch-spec [--dest DIR] download the pinned OMG SACM 2.3 and XMI 2.5.1 references
-                          (default DIR: third_party/sacm-2.3), then the W3C XML
-                          Conformance Test Suite into third_party/xmlconf
+                          and XML Schema Parts 1 and 2 (default DIR:
+                          third_party/sacm-2.3), then the W3C XML Conformance Test
+                          Suite into third_party/xmlconf
   fetch-spec --only xmlconf
                           download and extract only the W3C XML Conformance Test Suite
   fetch-corpus            download the pinned SACM files written by other tools

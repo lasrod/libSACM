@@ -18,6 +18,10 @@ All notable changes to this project are documented here. The format follows
   GitHub release carries a CycloneDX SBOM of each crate and signed build provenance of the
   `.crate` files; how to verify one is in `docs/threat-model.md`
   [LIB-QA-021, LIB-QA-022, LIB-QA-023].
+- docs/qualified-toolchain.md, for safety tooling built on libSACM: it is not certified or
+  qualified; what tool qualification means in DO-178C and DO-330, ISO 26262-8, IEC 61508-3
+  and EN 50716; the evidence libSACM provides; and what a tool vendor still does
+  [LIB-DOC-016].
 
 ### Changed
 

@@ -9,11 +9,11 @@
 //!    (UTF-32), and UTF-16 without a mark, are `Unsupported`, recognised by
 //!    the mark or by the first bytes of `<?xml` (XML 1.0 Appendix F).
 //! 2. The XML declaration's `<?xml`, `VersionInfo` and `EncodingDecl` must match
-//!    XML 1.0 [23]-[26], [80] and [81], or the input is `Malformed`. The
+//!    XML 1.0 \[23\]-\[26\], \[80\] and \[81\], or the input is `Malformed`. The
 //!    declaration is read from the longest valid prefix, so a Latin-1 file is
 //!    refused for its encoding, not as malformed.
 //! 3. The declared encoding decides how the input is decoded; the first table gives
-//!    each case. For an accepted name, the rest of the declaration (`SDDecl` [32] and
+//!    each case. For an accepted name, the rest of the declaration (`SDDecl` \[32\] and
 //!    `?>`) must match too.
 //! 4. Under an ASCII declaration, a non-ASCII character is `Malformed`.
 //! 5. Invalid UTF-8 is `Malformed`, at the first invalid byte. In UTF-16, an
@@ -419,12 +419,12 @@ fn declaration_start(text: &str) -> Option<usize> {
         .then_some(start)
 }
 
-/// The pseudo-attributes of the XML declaration, in the order XML 1.0 [23]
+/// The pseudo-attributes of the XML declaration, in the order XML 1.0 \[23\]
 /// requires.
 const PSEUDO_ATTRIBUTES: [&str; 3] = ["version", "encoding", "standalone"];
 
 /// Checks the XML declaration at the start of `text`, if it has one, and
-/// returns the encoding it declares (XML 1.0 [23]-[26], [32], [80], [81]).
+/// returns the encoding it declares (XML 1.0 \[23\]-\[26\], \[32\], \[80\], \[81\]).
 ///
 /// `<?xml`, `VersionInfo` and `EncodingDecl` are checked first, then whether the
 /// encoding is supported in `encoding`, and only then `SDDecl` and `?>`.
@@ -498,14 +498,14 @@ fn check_declaration<'a>(
     Err(cursor.misplaced(offset, name, spaced, "\"?>\""))
 }
 
-/// Whether `value` matches `VersionNum` [26]: `1.` and at least one digit.
+/// Whether `value` matches `VersionNum` \[26\]: `1.` and at least one digit.
 fn is_version_number(value: &str) -> bool {
     value
         .strip_prefix("1.")
         .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Whether `value` matches `EncName` [81]: a Latin letter, then Latin letters,
+/// Whether `value` matches `EncName` \[81\]: a Latin letter, then Latin letters,
 /// digits, `.`, `_` and `-`.
 fn is_encoding_name(value: &str) -> bool {
     let mut bytes = value.bytes();
@@ -557,7 +557,7 @@ impl<'a> Cursor<'a, '_> {
         (offset, name)
     }
 
-    /// The quoted value after `Eq` [25] at the cursor, and the offset of its
+    /// The quoted value after `Eq` \[25\] at the cursor, and the offset of its
     /// first character, moving past its closing quote.
     fn value(&mut self) -> Result<(usize, &'a str), ReadError> {
         self.skip_space();
@@ -640,8 +640,8 @@ impl<'a> Cursor<'a, '_> {
 /// undeclared with `xmlns:p=""`, an element or attribute name with an empty
 /// prefix (`<:c>`, `</:c>`, ` :a="1"`), which roxmltree reads as unprefixed,
 /// and a processing instruction whose target (the XML Name after `<?`,
-/// [4]/[4a]) is `xml` in any letter case, contains a colon (Namespaces 1.0 §7),
-/// or is followed by neither white space nor `?>` ([16]). The target checks run
+/// \[4\]/\[4a\]) is `xml` in any letter case, contains a colon (Namespaces 1.0 §7),
+/// or is followed by neither white space nor `?>` (\[16\]). The target checks run
 /// in that order, and none applies to the checked declaration. Within the W3C
 /// XML Conformance Test Suite, this list is closed (LIB-SEC-006). Outside it,
 /// other roxmltree leniencies may remain: LIB-SEC-005's sweep checks only that
@@ -703,10 +703,10 @@ fn check_unrepaired(text: &str) -> Result<(), ReadError> {
 }
 
 /// Checks the target of the processing instruction at byte `offset` of
-/// `text`, whose text after the `<?` is `body`: the XML Name there ([4]/[4a],
-/// as roxmltree reads it) must not be `xml` in any letter case ([17]), must
+/// `text`, whose text after the `<?` is `body`: the XML Name there (\[4\]/\[4a\],
+/// as roxmltree reads it) must not be `xml` in any letter case (\[17\]), must
 /// not contain a colon (Namespaces 1.0 §7), and must be followed by white
-/// space or `?>` ([16]), checked in that order.
+/// space or `?>` (\[16\]), checked in that order.
 fn check_pi_target(text: &str, offset: usize, body: &str) -> Result<(), ReadError> {
     let length = body.find(|c| !is_name_char(c)).unwrap_or(body.len());
     let target = body.get(..length).unwrap_or_default();
@@ -735,7 +735,7 @@ fn check_pi_target(text: &str, offset: usize, body: &str) -> Result<(), ReadErro
     Ok(())
 }
 
-/// Whether `c` is a `NameStartChar` (XML 1.0 [4]).
+/// Whether `c` is a `NameStartChar` (XML 1.0 \[4\]).
 fn is_name_start_char(c: char) -> bool {
     matches!(c,
         ':' | 'A'..='Z' | '_' | 'a'..='z'
@@ -746,7 +746,7 @@ fn is_name_start_char(c: char) -> bool {
     )
 }
 
-/// Whether `c` is a `NameChar` (XML 1.0 [4a]).
+/// Whether `c` is a `NameChar` (XML 1.0 \[4a\]).
 fn is_name_char(c: char) -> bool {
     is_name_start_char(c)
         || matches!(c,

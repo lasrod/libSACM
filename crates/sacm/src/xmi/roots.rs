@@ -2810,6 +2810,9 @@ impl Kept<DocumentHolder> {
         keep: DocumentKeep,
     ) -> Result<(), ReadError> {
         self.take_element(found, node)?;
+        // No EMF fragment path reaches this element: it is in an XMI
+        // namespace, and a path starts at a root outside those
+        // (resolve_paths' tops). It is marked like every kept element.
         found.preserved_at.insert(node.range().start);
         found.keep_in_document(keep)?;
         Ok(())
@@ -4040,6 +4043,9 @@ fn resolve(
             }
             Err(why) => {
                 found.unresolved(proxy, why)?;
+                // A path to a kept proxy is kept either way: a proxy has no
+                // xmi:id and no element child (proxy_link). It is marked like
+                // every kept element.
                 found.preserved_at.insert(proxy.at);
                 // A kept proxy stands for no element: what its start tag
                 // says is about its container (ADR 0040 amendment 1, A9).
@@ -6831,6 +6837,8 @@ fn read_lang_string<'a>(
         value: name,
         id: name_id,
         metadata: metadata.into_preserved(),
+        // path_at is set only when is_expression (the expression attribute
+        // and child are read only then); the gate restates it.
         path_at: if is_expression { path_at } else { None },
     })
 }
@@ -7042,7 +7050,7 @@ fn holds_beside(text: &str, name: Node<'_, '_>, value: Node<'_, '_>) -> bool {
 
 /// Where the refusal of `node` is, if it is text whose value is not all XML
 /// white space: its first character in the input that is not literal white
-/// space (see [`check_text`]).
+/// space.
 fn text_offset(text: &str, node: Node<'_, '_>) -> Option<usize> {
     let content = node.text().filter(|_| node.is_text())?;
     if content.chars().all(is_xml_space) {

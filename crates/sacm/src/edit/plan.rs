@@ -1,7 +1,7 @@
 //! What an operation's checks computed, and the one change that applies it
 //! (LIB-EDIT-013, ADR 0019 amendment 3).
 //!
-//! - **One code path.** [`check`](super::check), [`preview`](super::preview) and
+//! - **One code path.** [`check`](super::check), [`preview`](fn@super::preview) and
 //!   [`apply`](super::apply) share it: each operation's `plan` runs every check, builds
 //!   every refusal and returns a [`Plan`].
 //! - **What a `Plan` knows.** The ids the change creates, changes and deletes

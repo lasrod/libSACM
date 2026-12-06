@@ -177,7 +177,7 @@ impl fmt::Display for ElementId {
 }
 
 /// Whether `value` is an XML `NCName`: the XML 1.0 (fifth edition) `Name`
-/// production (§2.3, productions [4], [4a] and [5]) without `:`, as
+/// production (§2.3, productions \[4\], \[4a\] and \[5\]) without `:`, as
 /// Namespaces in XML 1.0 defines it. An `xmi:id` is an `xsd:ID`, which is an
 /// `NCName` (XMI 2.5.1 §7.6.1).
 pub(crate) fn is_ncname(value: &str) -> bool {
@@ -198,7 +198,7 @@ pub(crate) fn is_ncname(value: &str) -> bool {
     }
 }
 
-/// XML 1.0 production [4] `NameStartChar`, without `:`.
+/// XML 1.0 production \[4\] `NameStartChar`, without `:`.
 fn is_name_start_char(c: char) -> bool {
     matches!(c,
         'A'..='Z'
@@ -219,7 +219,7 @@ fn is_name_start_char(c: char) -> bool {
     )
 }
 
-/// XML 1.0 production [4a] `NameChar`, without `:`.
+/// XML 1.0 production \[4a\] `NameChar`, without `:`.
 fn is_name_char(c: char) -> bool {
     is_name_start_char(c)
         || matches!(c,

@@ -1,4 +1,5 @@
-//! Supply-chain and release checks of the repository's own files (slice 0104).
+//! Supply-chain and release checks of the repository's own files (slices 0104
+//! and 0105).
 //!
 //! - LIB-QA-020: every action is pinned to a commit SHA, every workflow's
 //!   top-level token is read-only, and Dependabot updates the actions.
@@ -7,6 +8,8 @@
 //! - LIB-QA-023: each release carries SBOMs and build provenance.
 //! - LIB-QA-024: the Scorecard workflow runs weekly and on `main`.
 //! - LIB-SEC-009: `docs/threat-model.md` covers each defence and the supply chain.
+//! - LIB-SEC-010: its `## OpenSSF Scorecard` table names real Scorecard checks,
+//!   with scores, and the two accepted gaps.
 //!
 //! The checks read the YAML line by line, as `repo_checks.rs` does. The
 //! LIB-QA-020 checks are also pinned by synthetic text; nothing on disk is changed.
@@ -784,6 +787,11 @@ fn publish_job_problems(jobs: &[(String, Vec<&str>)]) -> Vec<String> {
         permission_entries(publish).is_some_and(|e| e == ["contents: read", "id-token: write"]),
         "`publish` permissions must be exactly `contents: read` and `id-token: write`",
     );
+    require(
+        &mut problems,
+        permission_entries(job(jobs, "check")).is_some_and(|e| e == ["contents: read"]),
+        "`check` permissions must be exactly `contents: read`",
+    );
     let steps = job_steps(publish);
     let auth = step_index(&steps, |step| {
         step_action(step) == "rust-lang/crates-io-auth-action"
@@ -869,6 +877,16 @@ fn one_time_setup_problems(releasing: &str) -> Vec<String> {
                     format!("{RELEASING}: `## One-time setup` does not name {needle}"),
                 );
             }
+            require(
+                &mut problems,
+                setup
+                    .lines()
+                    .any(|line| line.trim() == "| Environment | `release` |"),
+                format!(
+                    "{RELEASING}: the `## One-time setup` table lacks the row \
+                     | Environment | `release` |"
+                ),
+            );
         }
     }
     problems
@@ -968,6 +986,23 @@ fn tag_step_problems(check: &[&str]) -> Vec<String> {
             )),
         }
     }
+    let (guard, refusal) = REFUSALS[4];
+    let refusal_5 = lines
+        .iter()
+        .position(|line| line.contains(guard) && line.contains(refusal));
+    let heads: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.starts_with("head="))
+        .map(|(index, _)| index)
+        .collect();
+    require(
+        &mut problems,
+        matches!(heads.as_slice(), [index]
+            if lines[*index] == "head=$(git rev-parse HEAD)"
+                && refusal_5.is_some_and(|refusal_5| *index < refusal_5)),
+        "the tag step must set `head=$(git rev-parse HEAD)` once, before refusal 5",
+    );
     for output in [
         r#"echo "version=$version" >> "$GITHUB_OUTPUT""#,
         r#"echo "commit=$commit" >> "$GITHUB_OUTPUT""#,
@@ -1281,24 +1316,12 @@ fn lib_qa_024_scorecard_runs_weekly_and_on_main() {
         readme.lines().any(|line| line.trim() == SCORECARD_BADGE),
         format!("README.md lacks the badge line `{SCORECARD_BADGE}`"),
     );
-    match read_optional(THREAT_MODEL).map(|text| markdown_section(&text, "## OpenSSF Scorecard")) {
-        None => problems.push(format!("{THREAT_MODEL} is missing")),
-        Some(None) => problems.push(format!("{THREAT_MODEL} has no `## OpenSSF Scorecard`")),
-        Some(Some(accepted)) => {
-            for check in [
-                "Code-Review",
-                "Contributors",
-                "Fuzzing",
-                "CII-Best-Practices",
-            ] {
-                require(
-                    &mut problems,
-                    accepted.contains(check),
-                    format!("{THREAT_MODEL}: `## OpenSSF Scorecard` does not explain `{check}`"),
-                );
-            }
-        }
-    }
+    require(
+        &mut problems,
+        read_optional(THREAT_MODEL)
+            .is_some_and(|text| markdown_section(&text, "## OpenSSF Scorecard").is_some()),
+        format!("{THREAT_MODEL} has no `## OpenSSF Scorecard` (LIB-SEC-010 checks its contents)"),
+    );
 
     assert!(
         problems.is_empty(),
@@ -1531,4 +1554,244 @@ fn lib_sec_009_the_threat_model_covers_each_defence_and_the_supply_chain() {
          supply-chain control with its row, how to verify a release, what is out of scope and \
          the accepted Scorecard results; SECURITY.md links it. Found: {problems:#?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-SEC-010: the threat model's Scorecard section
+// ---------------------------------------------------------------------------
+
+/// The checks Scorecard runs (ossf/scorecard `docs/checks.md`).
+const SCORECARD_CHECKS: [&str; 20] = [
+    "Binary-Artifacts",
+    "Branch-Protection",
+    "CI-Tests",
+    "CII-Best-Practices",
+    "Code-Review",
+    "Contributors",
+    "Dangerous-Workflow",
+    "Dependency-Update-Tool",
+    "Fuzzing",
+    "License",
+    "Maintained",
+    "Packaging",
+    "Pinned-Dependencies",
+    "SAST",
+    "SBOM",
+    "Security-Policy",
+    "Signed-Releases",
+    "Token-Permissions",
+    "Vulnerabilities",
+    "Webhooks",
+];
+
+/// The checks whose low score is accepted: human review stays optional (the
+/// maintainer, 2026-12-06).
+const SCORECARD_ACCEPTED: [&str; 2] = ["Code-Review", "Contributors"];
+
+/// The Scorecard viewer of the repository's published result.
+const SCORECARD_VIEWER: &str = "https://scorecard.dev/viewer/?uri=github.com/lasrod/libSACM";
+
+/// The rows of the first table of the Markdown `text`: the first run of lines
+/// starting with `|`, each split on `|` inside its outer pipes, cells
+/// trimmed. The delimiter row (every cell non-empty and only `-` or `:`) is
+/// dropped; the header is the first row.
+fn table_rows(text: &str) -> Vec<Vec<String>> {
+    text.lines()
+        .map(str::trim)
+        .skip_while(|line| !line.starts_with('|'))
+        .take_while(|line| line.starts_with('|'))
+        .map(|line| {
+            let inner = line.strip_prefix('|').unwrap_or(line);
+            let inner = inner.strip_suffix('|').unwrap_or(inner);
+            inner
+                .split('|')
+                .map(|cell| cell.trim().to_owned())
+                .collect::<Vec<String>>()
+        })
+        .filter(|cells| {
+            !cells
+                .iter()
+                .all(|cell| !cell.is_empty() && cell.chars().all(|c| c == '-' || c == ':'))
+        })
+        .collect()
+}
+
+/// The destinations of the links in the Markdown `text`.
+fn link_destinations(text: &str) -> Vec<String> {
+    use pulldown_cmark::{Event, Options, Parser, Tag};
+    Parser::new_ext(text, Options::ENABLE_TABLES)
+        .filter_map(|event| match event {
+            Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.into_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The problems of the threat model's `## OpenSSF Scorecard` section, its
+/// text `section`: the viewer link, then the table (its header, a row per
+/// check below 10 with a whole-number score and a Why), then the accepted
+/// gaps. Without a table, or with another header, the rows are not read.
+fn scorecard_section_problems(section: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    require(
+        &mut problems,
+        link_destinations(section)
+            .iter()
+            .any(|dest| dest == SCORECARD_VIEWER),
+        format!("the section does not link {SCORECARD_VIEWER}"),
+    );
+    let rows = table_rows(section);
+    let Some((header, rows)) = rows.split_first() else {
+        problems.push("the section has no table".to_owned());
+        return problems;
+    };
+    if header != &["Check", "Score", "Why"] {
+        problems.push(format!(
+            "the table's header is `{}`, not `Check | Score | Why`",
+            header.join(" | ")
+        ));
+        return problems;
+    }
+    require(&mut problems, !rows.is_empty(), "the table has no row");
+    let mut seen: Vec<&str> = Vec::new();
+    for row in rows {
+        let check = row.first().map_or("", String::as_str);
+        require(
+            &mut problems,
+            SCORECARD_CHECKS.contains(&check),
+            format!("`{check}` is not a Scorecard check"),
+        );
+        require(
+            &mut problems,
+            !seen.contains(&check),
+            format!("`{check}` is listed twice"),
+        );
+        seen.push(check);
+        require(
+            &mut problems,
+            row.get(1)
+                .and_then(|score| score.parse::<i8>().ok())
+                .is_some_and(|score| (-1..=10).contains(&score)),
+            format!("`{check}`'s score is not a whole number from -1 to 10"),
+        );
+        require(
+            &mut problems,
+            row.len() == 3 && !row[2].is_empty(),
+            format!("`{check}` needs a Why"),
+        );
+    }
+    for check in SCORECARD_ACCEPTED {
+        require(
+            &mut problems,
+            rows.iter().any(|row| {
+                row.first().is_some_and(|c| c == check)
+                    && row.get(2).is_some_and(|why| why.starts_with("Accepted"))
+            }),
+            format!("`{check}` needs a row whose Why starts with `Accepted`"),
+        );
+    }
+    problems
+}
+
+#[test]
+fn lib_sec_010_the_scorecard_section_names_real_checks_and_the_accepted_gaps() {
+    let threat_model = read_for(
+        "LIB-SEC-010",
+        THREAT_MODEL,
+        "its `## OpenSSF Scorecard` explains the published result",
+    );
+    let problems = match markdown_section(&threat_model, "## OpenSSF Scorecard") {
+        None => vec![format!("{THREAT_MODEL} has no `## OpenSSF Scorecard`")],
+        Some(section) => scorecard_section_problems(&section),
+    };
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-010: {THREAT_MODEL}'s `## OpenSSF Scorecard` must link the viewer and list, in \
+         a `Check | Score | Why` table, real Scorecard checks, each once, with a score from -1 \
+         to 10 and a Why; Code-Review and Contributors are `Accepted`. Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_sec_010_the_scorecard_check_reports_each_wrong_section() {
+    const LINK: &str =
+        "[Latest results](https://scorecard.dev/viewer/?uri=github.com/lasrod/libSACM).";
+    const HEADER: &str = "| Check | Score | Why |\n|---|---|---|";
+    const CODE_REVIEW: &str = "| Code-Review | 0 | Accepted: one maintainer merges |";
+    const CONTRIBUTORS: &str = "| Contributors | 0 | Accepted: one maintainer |";
+    const SAST: &str = "| SAST | 0 | CodeQL from 2026-12-06 |";
+    let good = format!("{LINK}\n\n{HEADER}\n{CODE_REVIEW}\n{CONTRIBUTORS}\n{SAST}\n");
+    assert_eq!(
+        scorecard_section_problems(&good),
+        Vec::<String>::new(),
+        "LIB-SEC-010: a section with the viewer link, the header and real checks, the accepted \
+         gaps among them, has no problem"
+    );
+
+    let mutations: [(&str, String, &[&str]); 11] = [
+        (
+            "SAST renamed `Fuzz`",
+            good.replace("| SAST |", "| Fuzz |"),
+            &["`Fuzz`", "not a Scorecard check"],
+        ),
+        (
+            "SAST listed twice",
+            format!("{good}{SAST}\n"),
+            &["`SAST`", "listed twice"],
+        ),
+        (
+            "SAST scored 11",
+            good.replace("| SAST | 0 |", "| SAST | 11 |"),
+            &["`SAST`", "score"],
+        ),
+        (
+            "SAST scored `n/a`",
+            good.replace("| SAST | 0 |", "| SAST | n/a |"),
+            &["`SAST`", "score"],
+        ),
+        (
+            "SAST with an empty Why",
+            good.replace("| CodeQL from 2026-12-06 |", "| |"),
+            &["`SAST`", "needs a Why"],
+        ),
+        (
+            "Code-Review's Why `One maintainer`",
+            good.replace(CODE_REVIEW, "| Code-Review | 0 | One maintainer |"),
+            &["`Code-Review`", "starts with `Accepted`"],
+        ),
+        (
+            "the Contributors row dropped",
+            good.replace(&format!("{CONTRIBUTORS}\n"), ""),
+            &["`Contributors`", "starts with `Accepted`"],
+        ),
+        (
+            "the header `| Check | Why |`",
+            good.replace(HEADER, "| Check | Why |\n|---|---|"),
+            &["header"],
+        ),
+        (
+            "the viewer link removed",
+            good.replace(LINK, "Latest results."),
+            &[SCORECARD_VIEWER],
+        ),
+        ("no table", format!("{LINK}\n\nNo checks.\n"), &["no table"]),
+        (
+            "a header and no row",
+            format!("{LINK}\n\n{HEADER}\n"),
+            &["no row"],
+        ),
+    ];
+    for (what, section, markers) in mutations {
+        assert_ne!(
+            section, good,
+            "LIB-SEC-010: the mutation \"{what}\" must change the good section"
+        );
+        let problems = scorecard_section_problems(&section);
+        assert!(
+            problems
+                .iter()
+                .any(|problem| markers.iter().all(|marker| problem.contains(marker))),
+            "LIB-SEC-010: {what} must give a problem naming {markers:?}; found {problems:#?}"
+        );
+    }
 }

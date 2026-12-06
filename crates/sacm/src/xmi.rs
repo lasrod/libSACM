@@ -1470,6 +1470,8 @@ impl ReadOptions {
     /// - **Never applies** to a proxy, to an element that carries a type in both
     ///   XMI namespaces, or to a type in the root's SACM namespaces or in SACM
     ///   2.3's. An empty `namespace` matches no type.
+    /// - **The name is not checked.** A `name` that is no `NCName`, such as `""` or
+    ///   `"a:b"`, matches only a type value written the same way, and nothing is lost.
     /// - **Declared twice.** A later declaration of the same class replaces this
     ///   one.
     /// - **Why a tolerance.** SACM 2.3's own extension mechanism is the
@@ -2912,6 +2914,9 @@ impl std::error::Error for ReadError {}
 ///   which can be larger than its input.
 /// - **After edits** there is no such bound: the output grows with the
 ///   document's elements, their text and their depth.
+/// - **A raised depth limit.** The bound grows with D·B, so with D far above the
+///   default it allows a very large output: indentation alone grows with the square
+///   of the nesting depth.
 ///
 /// # Errors
 ///

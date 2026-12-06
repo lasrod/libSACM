@@ -10,6 +10,7 @@ every change follows.
 | [style.md](style.md) | The documentation style guide: the rules, an example, and where they apply. |
 | [loop.md](loop.md) | How work is done: slices, agent roles, verification, checkpoints. |
 | [performance.md](performance.md) | The large-cases benchmark: how to run it, what it measures, and the recorded figures. |
+| [qualified-toolchain.md](qualified-toolchain.md) | For safety tooling built on libSACM: it is not qualified; what tool qualification means, the evidence libSACM provides, and what you still do. |
 | [matrix/](matrix/) | The functionality matrix: every requirement as a row with a status. Edit the `.toml`, then run `cargo xtask matrix render`. The `.md` is generated. |
 | [adr/](adr/) | Architecture decision records: decisions with lasting consequences, and why. |
 | [sacm/](sacm/) | The standard as this project reads it: [decisions.md](sacm/decisions.md) (settled interpretations), [diagnostics.md](sacm/diagnostics.md) (stable diagnostic codes), [metamodel-inventory.md](sacm/metamodel-inventory.md), [compliance-points.md](sacm/compliance-points.md) and the [specification defects](sacm/reference/specification-defects.md). |

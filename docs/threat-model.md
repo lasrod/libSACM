@@ -76,15 +76,17 @@ The steps are in [releasing.md](releasing.md), step 7.
 
 ## OpenSSF Scorecard
 
-[Latest results](https://scorecard.dev/viewer/?uri=github.com/lasrod/libSACM). The checks
-the repository does not pass, and why:
+[Latest results](https://scorecard.dev/viewer/?uri=github.com/lasrod/libSACM). The first
+published run, on 2026-12-06, scored 6.7 of 10. The checks below 10, and why:
 
-| Check | Why |
-|---|---|
-| Code-Review | One maintainer merges pull requests after CI and an independent verification step, without a second human review |
-| Contributors | One maintainer |
-| Fuzzing | Scorecard does not recognise cargo-fuzz; fuzzing runs on each pull request and weekly (LIB-SEC-004) |
-| CII-Best-Practices | No OpenSSF Best Practices badge |
-| SAST | No CodeQL; clippy (pedantic, warnings denied) runs on every pull request |
-| Branch-Protection | `main` uses classic branch protection, which Scorecard reads only with an admin token |
-| Signed-Releases | Scorecard reads the last five releases: 0.5.2 and earlier carry no signature. From the release after 0.5.2, 8 of 10: releases carry Sigstore bundles, not `.intoto.jsonl` files |
+| Check | Score | Why |
+|---|---|---|
+| Code-Review | 0 | Accepted: one maintainer merges after CI and an independent verifier agent; a second human review is not required (the maintainer, 2026-12-06) |
+| Contributors | 0 | Accepted: one maintainer, and no contributing organisation |
+| Branch-Protection | 3 | `main` requires the CI checks and forbids force pushes and deletion, but requires no approving review (as Code-Review) |
+| Maintained | 0 | The repository was created on 2026-11-06; Scorecard scores activity only from 90 days |
+| CII-Best-Practices | 0 | No OpenSSF Best Practices badge |
+| SAST | 0 | CodeQL default setup (Rust, Python, Actions) was enabled on 2026-12-06; Scorecard looks for it on recently merged pull requests |
+| CI-Tests | 8 | Scorecard found CI tests on 7 of 8 recently merged pull requests |
+| Packaging | -1 | No result: `release.yml` publishes with `cargo publish`, and Scorecard counts a publishing workflow once it has run successfully, which the first release from CI does (LIB-QA-025) |
+| Signed-Releases | -1 | No result: no release has assets yet. From the release after 0.5.2, each carries `sacm-X.Y.Z.sigstore.json`, which Scorecard counts as a signature |

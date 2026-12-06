@@ -95,8 +95,8 @@ impl CreateTerminologyPackage {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -300,8 +300,8 @@ impl CreateCategory {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -459,8 +459,8 @@ impl CreateTerm {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -653,8 +653,8 @@ impl CreateExpression {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -764,7 +764,7 @@ impl From<CreateExpression> for super::Operation {
 ///   purpose" (§10.3).
 /// - **The end's name.** In XMI it is `terminologyElement`, like the composite role of a
 ///   `TerminologyPackage`; it is
-///   [`ReferenceEnd::TerminologyGroupMember`](crate::model::ReferenceEnd::TerminologyGroupMember).
+///   [`ReferenceEnd::TerminologyGroupMember`].
 /// - **Its members.** With [`with_group_members`](Self::with_group_members) it names
 ///   them. Each must name a `TerminologyElement`, checked as for [`CreateCategory`].
 /// - **Id.** Without [`with_id`](Self::with_id), it is generated:
@@ -819,8 +819,8 @@ impl CreateTerminologyGroup {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {

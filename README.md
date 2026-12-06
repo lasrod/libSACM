@@ -71,7 +71,7 @@ Minimum supported Rust version: **1.85** (`rust-version` in `Cargo.toml`).
 cargo build --workspace
 cargo test --workspace --all-features
 cargo xtask matrix check     # the matrix gate
-cargo xtask fetch-spec       # download the OMG SACM 2.3 and XMI 2.5.1 references (not redistributed)
+cargo xtask fetch-spec       # download the OMG SACM 2.3, XMI 2.5.1 and XML Schema references (not redistributed)
 ```
 
 ## How it is built
@@ -89,6 +89,7 @@ Agents with fixed roles do most of the work; the maintainer reviews and merges. 
 ## Links
 
 - [docs/README.md](docs/README.md): a map of the documentation.
+- [Using libSACM in a qualified toolchain](docs/qualified-toolchain.md): for safety tooling; libSACM is not qualified, and this says what evidence it offers.
 - [Architecture](docs/architecture.md) and [decision records](docs/adr/).
 - [Documentation style](docs/style.md).
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).

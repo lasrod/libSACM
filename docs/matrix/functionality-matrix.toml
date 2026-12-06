@@ -8069,7 +8069,7 @@ tests = [
   "crates/sacm/tests/serde_refusals.rs::lib_api_017_arguments_display_by_name_and_serde_says_what_it_expects",
 
   "crates/sacm/tests/refusal_codes.rs::lib_api_017_an_xmi_element_in_no_namespace_is_unsupported_with_its_template_and_arguments",
-  "xtask/tests/message_templates.rs::lib_api_017_template_rs_declares_the_100_refusal_templates",
+  "xtask/tests/message_templates.rs::lib_api_017_template_rs_declares_the_pinned_number_of_refusal_templates",
 ]
 acceptance = [
   "For one input per refusal-list entry, read strictly, `code()` is the code stated, and for every entry a tolerant read keeps, the strict refusal's code equals the code of the tolerant Warning at the same location. `OtherXmiNamespace`, `Encoding` and `Sacm24` give `Unsupported` with SACM-XMI-015, SACM-XML-002 and SACM-XMI-008 in both modes; `OtherSacmNamespace`, `OtherRevision` and (since slice 0075a) `EmfXmiNamespace` give it with SACM-XMI-002, SACM-XMI-008 and SACM-XMI-015 in strict mode, and a tolerant read reads such input with a Warning of the same code at the same location. `WriteError` gives SACM-XMI-001 for `NoRoot`, SACM-XML-003 for `UnrepresentableCharacter`, SACM-XMI-016 for `Invalid` and SACM-XMI-006 for `PreservedContent`.",
@@ -8111,7 +8111,7 @@ tests = [
   "xtask/tests/message_templates.rs::lib_api_018_the_crate_builds_diagnostics_only_from_templates",
   "xtask/tests/message_templates.rs::lib_api_018_construction_check_reports_a_diagnostic_built_without_a_template",
 
-  "xtask/tests/message_templates.rs::lib_api_018_template_rs_declares_the_106_diagnostic_templates",
+  "xtask/tests/message_templates.rs::lib_api_018_template_rs_declares_the_pinned_number_of_diagnostic_templates",
 ]
 acceptance = [
   "A table-driven test (`crates/sacm/tests/diagnostic_templates.rs`) gives one input for each of the 111 diagnostic templates: a tolerant or strict read, or `validate`, of a document built through the public API. It checks `code()`, `severity()`, `requirement_id()`, `clause()`, `template()`, every argument by name, kind and value, and `message()`. It also checks the table against itself: the pattern rendered with the arguments is the message, and the inputs cover the 111 templates once each. The message half runs green on the code before the slice changes it.",
@@ -10225,6 +10225,113 @@ kind = "quality"
 status = "planned"
 depends_on = ["LIB-QA-021", "LIB-QA-022", "LIB-QA-023"]
 notes = "Stays planned until the next release; acceptance is written then (run URL, both crates published by the workflow, the five assets, `gh attestation verify`, Trusted Publishing only on)."
+
+[[row]]
+id = "LIB-DOC-016"
+area = "DOC"
+milestone = "M8"
+title = "A page for safety tooling built on libSACM"
+requirement = "`docs/qualified-toolchain.md` tells a team building safety tooling on the `sacm` crate, short and structured: that libSACM is not certified or qualified, and is built largely by AI agents with no required second human review; what tool qualification means in DO-178C/DO-330 (TQL), ISO 26262-8 clause 11 (TCL), IEC 61508-3 7.4.4 (T1 to T3) and EN 50716, which supersedes EN 50128, each quoted from a primary public source with clause and page or cited by clause alone where the text is sold; the questions that decide where a tool using libSACM sits, without a ruling; the evidence libSACM provides, each linked where it is in the repository; what the tool vendor still does (pin a version, validate its use cases, check its files' round trip, review the diagnostics, watch advisories); and that it is no legal advice and no promise of fitness. README.md and docs/README.md link it."
+source = "The maintainer, 2026-12-05 (a page for qualified toolchains); FAA AC 20-115D (2017-07-21) paragraph 10; EN 50716:2023 3.1.37 to 3.1.39 and 6.7 (the copy NEK publishes); ISO 26262-8:2018 clause 11; IEC 61508-3:2010 7.4.4; LICENSE"
+kind = "docs"
+status = "verified"
+verification = "docs/verification/0105-docs.md"
+depends_on = ["LIB-DOC-009", "LIB-SEC-009"]
+code = [
+  "docs/qualified-toolchain.md",
+  "README.md",
+  "docs/README.md",
+  "docs/style.md",
+  "CHANGELOG.md",
+]
+tests = [
+  "xtask/tests/docs_style.rs::lib_doc_016_the_qualified_toolchain_page_has_its_sections_in_order",
+  "xtask/tests/docs_style.rs::lib_doc_016_the_qualified_toolchain_page_says_libsacm_is_not_qualified",
+  "xtask/tests/docs_style.rs::lib_doc_016_the_link_check_reports_links_to_no_file",
+  "xtask/tests/docs_style.rs::lib_doc_016_the_qualified_toolchain_page_links_each_evidence_file_and_every_link_resolves",
+  "xtask/tests/docs_style.rs::lib_doc_016_the_qualified_toolchain_page_keeps_the_four_line_rule",
+  "xtask/tests/docs_style.rs::lib_doc_016_the_readme_and_the_docs_map_link_the_page",
+]
+acceptance = [
+  "`lib_doc_016_the_qualified_toolchain_page_has_its_sections_in_order` (`xtask/tests/docs_style.rs`): the page's `#` and `##` headings are exactly, in order, `# Using libSACM in a qualified toolchain`, `## libSACM is not qualified`, `## What tool qualification means`, `## Where a tool that uses libSACM may sit`, `## The evidence libSACM provides`, `## What you still do yourself`, `## No warranty, no legal advice`, `## Sources`.",
+  "`lib_doc_016_the_qualified_toolchain_page_says_libsacm_is_not_qualified`: with white space normalised the page contains \"libSACM is not certified or qualified\" and names DO-178C, DO-330, TQL, ISO 26262-8, TCL, IEC 61508-3, EN 50716, EN 50128 and T1.",
+  "`lib_doc_016_the_qualified_toolchain_page_links_each_evidence_file_and_every_link_resolves`: the page links each of the 18 evidence files the design lists, and every relative link in it resolves to a file or directory of the repository; `lib_doc_016_the_link_check_reports_links_to_no_file` is the control (a missing file and a link leaving the repository are reported; URLs and `#fragment` links are not).",
+  "`lib_doc_016_the_qualified_toolchain_page_keeps_the_four_line_rule` and `lib_doc_016_the_readme_and_the_docs_map_link_the_page`.",
+  "By review (verifier): every quotation matches its source at the stated clause and page; no sold clause is quoted; nothing is claimed that the matrix does not show as verified or the repository cannot back; signed releases are worded \"from the release after 0.5.2\".",
+]
+
+[[row]]
+id = "LIB-SEC-010"
+area = "SEC"
+milestone = "M8"
+title = "The threat model's Scorecard section matches the published result"
+requirement = "`docs/threat-model.md`'s `## OpenSSF Scorecard` links the Scorecard viewer and dates the published result it explains, and in a `| Check | Score | Why |` table lists each check that scored below 10 with its score and why: Code-Review and Contributors as accepted gaps (human review stays optional), the others with the reason or the planned change. A test keeps the table to real Scorecard check names, each once, with scores from -1 to 10, and requires the accepted gaps; whether each score is current is the verifier's check against the live result."
+source = "OpenSSF Scorecard result https://api.securityscorecards.dev/projects/github.com/lasrod/libSACM (2026-12-06, 6.7, Scorecard v5.7.0 at 029bee3); ossf/scorecard docs/checks.md; the maintainer, 2026-12-06 (human code review stays optional)"
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0105-docs.md"
+depends_on = ["LIB-SEC-009", "LIB-QA-024"]
+notes = "Corrects slice 0104's table, written before the first published result: Fuzzing passes (10), Branch-Protection is read (3), and Maintained, Packaging and CI-Tests were missing. The check names move here from LIB-QA-024's test, which keeps the heading check its acceptance names."
+code = [
+  "docs/threat-model.md",
+]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_sec_010_the_scorecard_section_names_real_checks_and_the_accepted_gaps",
+  "xtask/tests/supply_chain.rs::lib_sec_010_the_scorecard_check_reports_each_wrong_section",
+]
+acceptance = [
+  "`lib_sec_010_the_scorecard_section_names_real_checks_and_the_accepted_gaps` (`xtask/tests/supply_chain.rs`): the section links `https://scorecard.dev/viewer/?uri=github.com/lasrod/libSACM`; its first table's header is exactly `Check | Score | Why`; every row's Check is one of the 20 Scorecard checks, none twice; every Score is a whole number from -1 to 10 and every Why is non-empty; Code-Review and Contributors each have a row whose Why starts with `Accepted`.",
+  "`lib_sec_010_the_scorecard_check_reports_each_wrong_section`: on synthetic sections, a good one gives no problem and each mutation the design lists gives a problem naming it.",
+  "By review: the scores match the live result at verification time.",
+]
+
+[[row]]
+id = "LIB-PERF-006"
+area = "PERF"
+milestone = "M8"
+title = "A kept fragment declares only the bindings its place lacks"
+requirement = "`xmi::write` writes a kept fragment (preserved content) with only the namespace declarations whose prefix its written place does not already bind to the same URI, instead of re-declaring every in-scope prefix on each fragment. The output stays byte-stable, reads back equal, and keeps every binding the fragment's names and values use (LIB-COMPAT-013, LIB-COMPAT-022)."
+source = "docs/follow-ups.md (slice 0073a: verbose on real MagicDraw files)"
+kind = "xmi"
+status = "candidate"
+depends_on = ["LIB-COMPAT-013", "LIB-COMPAT-022", "SACM23-XMI-007"]
+notes = "Changes the bytes a tolerant write gives for kept fragments (golden files). A candidate until a real file's size makes it matter."
+
+[[row]]
+id = "LIB-PERF-007"
+area = "PERF"
+milestone = "M8"
+title = "The benchmark refuses arguments it does not use"
+requirement = "`cargo bench -p sacm --bench large_cases` refuses, with a message, a size that is not a positive whole number (such as `-5`) and sizes given without `--bench`, instead of ignoring them; its smoke header says `best of 1 run`."
+source = "docs/follow-ups.md (slice 0099, LIB-PERF-002)"
+kind = "tooling"
+status = "candidate"
+depends_on = ["LIB-PERF-002"]
+notes = "Benchmark harness only; the library is unchanged."
+
+[[row]]
+id = "LIB-SEC-011"
+area = "SEC"
+milestone = "M8"
+title = "A same-file proxy chain is read in linear time"
+requirement = "A test in the style of LIB-SEC-007's linearity test reads, in both modes and within a deadline, a same-file proxy chain as long as the default limits admit, so a size-scaled slowdown that fuzzing's small inputs cannot find is caught."
+source = "docs/follow-ups.md (slice 0093 verification, LIB-SEC-004); LIB-SEC-007"
+kind = "security"
+status = "candidate"
+depends_on = ["LIB-SEC-004", "LIB-SEC-007", "SACM23-XMI-030"]
+notes = "A test gap, not a known defect."
+
+[[row]]
+id = "LIB-RT-006"
+area = "RT"
+milestone = "M8"
+title = "Property 7 also copies from another document"
+requirement = "LIB-COMPAT-023's property 7 also copies elements, with kept content and XMI metadata, from a second generated document into the first, as a root and into a holder, and asserts that the result writes and reads back equal."
+source = "docs/follow-ups.md (slice 0093 verification, LIB-COMPAT-023); `lib_compat_023_a_copy_into_a_holder_or_as_a_root_reads_back_equal`"
+kind = "quality"
+status = "candidate"
+depends_on = ["LIB-COMPAT-023", "LIB-RT-004"]
+notes = "A test gap; one fixed case covers it today."
 
 [[row]]
 id = "LIB-DOC-010"

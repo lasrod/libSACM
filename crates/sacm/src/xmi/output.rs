@@ -2,7 +2,7 @@
 //!
 //! - **Two passes.** [`plan`] checks the document and every element, and resolves what
 //!   each is written as. Only if that succeeds does [`emit`] build the output from the
-//!   plan: whole and indented for [`write`], and flat, piece by piece, for a read's
+//!   plan: whole and indented for [`write`](fn@write), and flat, piece by piece, for a read's
 //!   check of its written form (LIB-COMPAT-024).
 //! - **No partial output.** So a refusal never leaves any, and the output pass has no
 //!   lookup that could fail.
@@ -76,7 +76,7 @@ pub(super) fn write(document: &Document, mode: Mode) -> Result<String, WriteErro
 /// How [`emit`] lays the output out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Layout {
-    /// Two spaces per depth: the pinned form [`write`] writes.
+    /// Two spaces per depth: the pinned form [`write`](fn@write) writes.
     Indented,
     /// No indentation: the form a read checks its element limits on
     /// (LIB-COMPAT-024, ADR 0041 D11). Otherwise the same bytes.
@@ -94,7 +94,7 @@ pub(super) trait Sink {
     fn take(&mut self, owner: Option<&ElementId>, out: &mut String) -> Result<(), Self::Stop>;
 }
 
-/// The sink that keeps the whole output, [`write`]'s.
+/// The sink that keeps the whole output, [`write`](fn@write)'s.
 struct Whole;
 
 impl Sink for Whole {

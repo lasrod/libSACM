@@ -93,8 +93,8 @@ impl CreateArtifactPackage {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -394,7 +394,7 @@ named_create! {
 ///   `ArtifactGroups` "serve no structural purpose" (§12.3).
 /// - **The end's name.** In XMI it is `artifactElement`, like the composite role of an
 ///   `ArtifactPackage`; it is
-///   [`ReferenceEnd::ArtifactGroupMember`](crate::model::ReferenceEnd::ArtifactGroupMember).
+///   [`ReferenceEnd::ArtifactGroupMember`].
 /// - **Its members.** With [`with_group_members`](Self::with_group_members) it names
 ///   them. None is required, and the ids are kept in the order given, repeats included.
 /// - **Id.** Without [`with_id`](Self::with_id), it is generated: `artifact_group_<n>`.
@@ -465,8 +465,8 @@ impl CreateArtifactGroup {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -480,8 +480,8 @@ impl CreateArtifactGroup {
     ///
     /// Each must name an `ArtifactElement` of the document (any element but a
     /// `UtilityElement`); otherwise [`apply`](super::apply) refuses with
-    /// [`EditError::ReferenceNotFound`](super::EditError::ReferenceNotFound) or
-    /// [`EditError::WrongReferenceType`](super::EditError::WrongReferenceType).
+    /// [`EditError::ReferenceNotFound`] or
+    /// [`EditError::WrongReferenceType`].
     #[doc(alias = "artifactElement")]
     #[must_use]
     pub fn with_group_members(self, ids: impl IntoIterator<Item = impl Into<ElementId>>) -> Self {
@@ -609,8 +609,8 @@ impl CreateArtifact {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -751,8 +751,8 @@ impl CreateEvent {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -875,8 +875,8 @@ impl CreateResource {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -1010,8 +1010,8 @@ impl CreateActivity {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -1108,8 +1108,8 @@ impl CreateActivity {
 ///   [`properties`](crate::model::SacmElement::properties) and be the source or target
 ///   of another.
 /// - **The ends** are
-///   [`ReferenceEnd::ArtifactSource`](crate::model::ReferenceEnd::ArtifactSource) and
-///   [`ReferenceEnd::ArtifactTarget`](crate::model::ReferenceEnd::ArtifactTarget).
+///   [`ReferenceEnd::ArtifactSource`] and
+///   [`ReferenceEnd::ArtifactTarget`].
 /// - **Read them** with [`sources`](crate::model::SacmElement::sources) and
 ///   [`targets`](crate::model::SacmElement::targets).
 /// - **Id.** Without [`with_id`](Self::with_id), it is generated:
@@ -1170,7 +1170,7 @@ impl CreateArtifactAssetRelationship {
     /// - **Order.** Each end is kept in the order given, repeats included.
     /// - **At least one id each** (§12.14 `[1..*]`); otherwise [`apply`](super::apply)
     ///   refuses with
-    ///   [`EditError::TooFewReferences`](super::EditError::TooFewReferences).
+    ///   [`EditError::TooFewReferences`].
     #[must_use]
     pub fn new(
         parent: impl Into<ElementId>,
@@ -1190,8 +1190,8 @@ impl CreateArtifactAssetRelationship {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
