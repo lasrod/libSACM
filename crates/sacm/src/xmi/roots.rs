@@ -1817,7 +1817,15 @@ fn classify<'a>(
         }
         // Another XMI element is XMI metadata, or no XMI element at all: as
         // the document element, it holds no SACM package (SACM23-XMI-019).
-        (Some(XMI_NS | EMF_XMI_NS), _) => Err(ReadError::invalid_root(
+        // In EMF's namespace, the template names that namespace
+        // (SACM23-XMI-033).
+        (Some(EMF_XMI_NS), _) => Err(ReadError::invalid_root(
+            locate(text, element.range().start),
+            written_name(text, element),
+            &template::XMI_001_EMF_XMI_NAMESPACE_ROOT,
+            Vec::new(),
+        )),
+        (Some(XMI_NS), _) => Err(ReadError::invalid_root(
             locate(text, element.range().start),
             written_name(text, element),
             &template::XMI_001_XMI_NAMESPACE_ROOT,

@@ -17,7 +17,7 @@
 //!   `SACM-XMI-015/not-xmi-element`, and on
 //!   `SACM-XMI-008/other-revision-root`, whose `Display` ends with the label
 //!   of their code; and the inputs and the templates no input reaches
-//!   together are the 104 refusal templates, once each.
+//!   together are the 105 refusal templates, once each.
 //! - `lib_api_017_each_refusal_template_has_its_code_template_and_arguments`
 //!   checks that `code()`, `template()` and `arguments()` are the
 //!   table's.
@@ -124,8 +124,10 @@ const NS: &str = concat!(
 /// `SACM-XMI-015/emf-xmi-namespace` (LIB-COMPAT-002, ADR 0044 D1), and 103
 /// once slice 0077 adds `SACM-SEC-003/attributes` (LIB-SEC-007, ADR 0041
 /// amendment 2), and 104 once slice 0082 adds
-/// `SACM-XML-003/unrepresentable-character-in-value` (LIB-API-013).
-const REFUSAL_TEMPLATES: usize = 104;
+/// `SACM-XML-003/unrepresentable-character-in-value` (LIB-API-013), and 105
+/// once slice 0108 adds `SACM-XMI-001/emf-xmi-namespace-root`
+/// (SACM23-XMI-033).
+const REFUSAL_TEMPLATES: usize = 105;
 
 /// The refusal templates no input reaches through the public API, and why.
 /// A unit test of their crate-private constructors builds each.
@@ -443,6 +445,15 @@ fn cases() -> Vec<Case> {
             &[("element", t("xmi:Extension"))],
             "the document element {element:?} is in the XMI namespace but is not xmi:XMI, so the document holds no SACM package",
             "the document element \"xmi:Extension\" is in the XMI namespace but is not xmi:XMI, so the document holds no SACM package at line 1, column 1",
+        ),
+        // A document element in EMF's XMI namespace other than `XMI` (slice
+        // 0108, SACM23-XMI-033): `SACM-XMI-001/xmi-namespace-root` until then.
+        read(
+            "SACM-XMI-001/emf-xmi-namespace-root",
+            "<xmi:Documentation xmlns:xmi=\"http://www.omg.org/XMI\"/>",
+            &[("element", t("xmi:Documentation"))],
+            "the document element {element:?} is in the namespace \"http://www.omg.org/XMI\" but is not named XMI, so the document holds no SACM package",
+            "the document element \"xmi:Documentation\" is in the namespace \"http://www.omg.org/XMI\" but is not named XMI, so the document holds no SACM package at line 1, column 1",
         ),
         // A package-kind root outside any SACM namespace (slice 0072, ADR 0041
         // D4).
@@ -1414,7 +1425,7 @@ fn check_row(case: &Case) {
 #[test]
 fn lib_api_017_each_refusal_template_input_gives_its_0_1_0_display() {
     let cases = cases();
-    // The inputs and the templates without one are the 104, once each.
+    // The inputs and the templates without one are the 105, once each.
     let mut ids: Vec<&str> = cases.iter().map(|case| case.template).collect();
     ids.extend(NO_INPUT.iter().map(|(template, _)| *template));
     let count = ids.len();

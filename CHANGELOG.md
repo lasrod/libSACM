@@ -12,6 +12,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking
+
+- A read of a document element in EMF's XMI namespace (`http://www.omg.org/XMI`) other than
+  `XMI` gives the template `SACM-XMI-001/emf-xmi-namespace-root`, whose message names that
+  namespace, not `SACM-XMI-001/xmi-namespace-root` as in 0.5.3 [SACM23-XMI-033].
+
+### Added
+
+- The template `SACM-XMI-001/emf-xmi-namespace-root` [SACM23-XMI-033].
+
 ## [0.5.3] - 2026-12-06
 
 ### Added

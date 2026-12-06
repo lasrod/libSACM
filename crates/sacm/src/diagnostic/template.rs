@@ -181,6 +181,9 @@ templates! {
     XMI_001_XMI_NAMESPACE_ROOT = XMI_INVALID_ROOT, Read("InvalidRoot"), "SACM-XMI-001/xmi-namespace-root",
         [Text("element")],
         "the document element {element:?} is in the XMI namespace but is not xmi:XMI, so the document holds no SACM package";
+    XMI_001_EMF_XMI_NAMESPACE_ROOT = XMI_INVALID_ROOT, Read("InvalidRoot"), "SACM-XMI-001/emf-xmi-namespace-root",
+        [Text("element")],
+        "the document element {element:?} is in the namespace \"http://www.omg.org/XMI\" but is not named XMI, so the document holds no SACM package";
     XMI_002_OTHER_NAMESPACE = XMI_NAMESPACE_NOT_PINNED, Unread, "SACM-XMI-002/other-namespace",
         [Text("element"), Text("namespace"), Text("row")],
         "the root element {element:?} is in the namespace {namespace:?}, not the SACM 2.3 namespace \"http://www.omg.org/spec/SACM/20220301\"";
@@ -908,8 +911,9 @@ mod tests {
         // ADR 0041 amendment 2); slice 0079 added one diagnostic template
         // (LIB-COMPAT-020); slice 0081 added two diagnostic templates
         // (SACM23-XMI-032); slice 0082 added one refusal template
-        // (LIB-API-013).
-        assert_eq!(count, 217, "LIB-API-017: the number of templates");
+        // (LIB-API-013); slice 0108 added one refusal template
+        // (SACM23-XMI-033).
+        assert_eq!(count, 218, "LIB-API-017: the number of templates");
         let diagnostics = TEMPLATES
             .iter()
             .filter(|template| template.carrier == Carrier::Diagnostic)

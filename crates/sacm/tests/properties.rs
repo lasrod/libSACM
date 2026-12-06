@@ -5,7 +5,7 @@
 //! into an [`Operation`] against the document it is applied to, so the
 //! sequences reach every operation, valid and invalid ids, colliding caller
 //! ids and text with every XML 1.0 `Char` range plus characters it cannot
-//! represent (LIB-EDIT-025). The seven properties:
+//! represent (LIB-EDIT-025). The properties:
 //!
 //! 1. A built document writes and reads back `==` in both modes, and writes
 //!    the same bytes every time.
@@ -22,6 +22,8 @@
 //! 8. In a built document, from `start()` or a read with kept bindings,
 //!    every delete of every element under every policy combination plans as
 //!    the walks of 0.5.2 did (LIB-PERF-005).
+//! 9. Property 7 with copies, as roots and into holders, from a second
+//!    generated document (LIB-RT-006).
 //!
 //! # Reproducibility
 //!
@@ -1422,8 +1424,12 @@ fn bound_document(input: &str, mode: Mode) -> Document {
 
 /// `doc` writes in `mode`, reads back in `mode` (with no diagnostic in strict
 /// mode) `==` to it, and writes the same bytes again; with no root left the
-/// write refuses with `NoRoot` (LIB-EDIT-026).
-fn assert_edited_document_reads_back(doc: &Document, mode: Mode) -> Result<(), TestCaseError> {
+/// write refuses with `NoRoot` (LIB-EDIT-026). The written text, or `None`
+/// when no root is left.
+fn assert_edited_document_reads_back(
+    doc: &Document,
+    mode: Mode,
+) -> Result<Option<String>, TestCaseError> {
     let written = xmi::write(doc, &write_options(mode));
     if doc.roots().next().is_none() {
         prop_assert_eq!(
@@ -1433,7 +1439,7 @@ fn assert_edited_document_reads_back(doc: &Document, mode: Mode) -> Result<(), T
             COMPAT_023,
             mode
         );
-        return Ok(());
+        return Ok(None);
     }
     let text = match written {
         Ok(text) => text,
@@ -1469,7 +1475,7 @@ fn assert_edited_document_reads_back(doc: &Document, mode: Mode) -> Result<(), T
         again.as_ref() == Ok(&text),
         "{COMPAT_023}: the {mode} read back writes other bytes"
     );
-    Ok(())
+    Ok(Some(text))
 }
 
 /// Property 7 (D-RT, LIB-COMPAT-023): a document read in a mode, with kept
@@ -1488,12 +1494,235 @@ fn lib_compat_023_a_read_document_after_accepted_edits_writes_and_reads_back_equ
         let result = runner.run(&steps(), |steps| {
             let mut doc = start.clone();
             apply_steps(&mut doc, &steps, &tally);
-            assert_edited_document_reads_back(&doc, mode)
+            assert_edited_document_reads_back(&doc, mode).map(drop)
         });
         if let Err(error) = result {
             panic!("{COMPAT_023}: property 7, {mode}: {error}");
         }
         tally.assert_every_operation_accepted(&format!("property 7, {mode}"));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-RT-006
+// ---------------------------------------------------------------------------
+
+const RT_006: &str = "LIB-RT-006";
+
+/// Property 9's tolerant source, read beside [`TOLERANT_BOUND`]: it binds `z`
+/// where the target binds `w`, binds `v` to `urn:own` and `x` to `urn:x2`
+/// where the target binds them to `urn:v` and `urn:x`, and reuses the ids
+/// `p` and `c`. Kept content and XMI metadata ([`MARKER`]) stand at the
+/// package, a name and a Claim.
+const TOLERANT_SOURCE: &str = "<xmi:XMI xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" \
+     xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" xmlns:z=\"urn:z\" z:e=\"1\">\
+     <sacm:ArgumentPackage xmi:id=\"p\" xmlns:v=\"urn:own\" v:a=\"2\" xmi:label=\"from-source\">\
+     <name content=\"P2\"><xmi:Extension extender=\"from-source\"><g/></xmi:Extension></name>\
+     <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c\" xmi:label=\"from-source\"><name content=\"C2\"/>\
+     <foo v:b=\"1\"><bar xmlns:x=\"urn:x2\"/></foo></argumentElement>\
+     <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"k\"><name content=\"K\"/><kept z:f=\"1\"/></argumentElement>\
+     </sacm:ArgumentPackage><sacm:TerminologyPackage xmi:id=\"s\" xmlns:u=\"urn:u2\" u:c=\"1\"><name content=\"S\"/>\
+     <terminologyElement xmi:type=\"sacm:Term\" xmi:id=\"term2\" value=\"w\"><name content=\"Term2\"/>\
+     </terminologyElement></sacm:TerminologyPackage></xmi:XMI>";
+
+/// Property 9's strict source, read beside [`STRICT_BOUND`]: XMI metadata
+/// ([`MARKER`]) under prefixes of its own (`x4`, `x2`) and an
+/// `xmi:Extension` in a name, with the ids `p` and `c` reused.
+const STRICT_SOURCE: &str = "<sacm:AssuranceCasePackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
+     xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" xmi:id=\"src\" xmi:label=\"from-source\"><name content=\"Src\"/>\
+     <argumentPackage xmi:id=\"p\" xmlns:x4=\"http://www.omg.org/spec/XMI/20131001\" x4:label=\"from-source\">\
+     <name content=\"P2\"><xmi:Extension extender=\"from-source\"><g/></xmi:Extension></name>\
+     <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c\" xmlns:x2=\"http://www.omg.org/spec/XMI/20131001\" \
+     x2:uuid=\"u-c2\" x2:label=\"from-source\"><name content=\"C2\"/></argumentElement></argumentPackage>\
+     <terminologyPackage xmi:id=\"s\"><name content=\"S\"/></terminologyPackage></sacm:AssuranceCasePackage>";
+
+/// The XMI metadata of the sources: a written document holding it holds
+/// copied metadata, since neither target does.
+const MARKER: &str = "from-source";
+
+/// One drawn copy from the source into the target.
+#[derive(Clone, Debug)]
+struct CopyDraw {
+    /// Copies as roots, of the source's packages; otherwise into a holder.
+    as_root: bool,
+    /// The copied elements: each the `n % len`-th of the pool.
+    picks: Vec<u16>,
+    /// The holder: the `n % len`-th of the target's elements that may
+    /// contain the first copied element.
+    holder: u16,
+}
+
+fn copy_draws() -> impl Strategy<Value = Vec<CopyDraw>> {
+    vec(
+        (any::<bool>(), vec(any::<u16>(), 1..=2), any::<u16>()).prop_map(
+            |(as_root, picks, holder)| CopyDraw {
+                as_root,
+                picks,
+                holder,
+            },
+        ),
+        1..=4,
+    )
+}
+
+/// The copy `draw` decodes to from `source` into `doc`, or `None` when the
+/// source has nothing to copy, the target has no holder, or the copy is
+/// refused when built.
+fn copy_of(doc: &Document, source: &Document, draw: &CopyDraw) -> Option<CopyElements> {
+    let elements: Vec<(ElementId, ElementKind)> = source
+        .elements()
+        .map(|element| (element.id().clone(), element.kind()))
+        .collect();
+    let pool: Vec<&(ElementId, ElementKind)> = elements
+        .iter()
+        .filter(|(_, kind)| !draw.as_root || kind.is_package())
+        .collect();
+    let picked: Vec<&(ElementId, ElementKind)> = draw
+        .picks
+        .iter()
+        .map(|&n| {
+            usize::from(n)
+                .checked_rem(pool.len())
+                .and_then(|at| pool.get(at).copied())
+        })
+        .collect::<Option<_>>()?;
+    let ids: Vec<ElementId> = picked.iter().map(|(id, _)| id.clone()).collect();
+    if draw.as_root {
+        return CopyElements::root(source, &ids).ok();
+    }
+    let (_, first) = picked.first()?;
+    let holders: Vec<ElementId> = doc
+        .elements()
+        .filter(|element| element.kind().may_contain(*first))
+        .map(|element| element.id().clone())
+        .collect();
+    let holder = usize::from(draw.holder)
+        .checked_rem(holders.len())
+        .and_then(|at| holders.get(at))?;
+    CopyElements::new(source, &ids, holder).ok()
+}
+
+/// What property 9's copies reached over a run, shrinking included.
+struct CopyTally {
+    /// Accepted copies as roots.
+    roots: AtomicUsize,
+    /// Accepted copies into a holder.
+    holders: AtomicUsize,
+    /// Accepted copies as roots that created an element with kept content.
+    roots_kept: AtomicUsize,
+    /// Accepted copies into a holder that created an element with kept
+    /// content.
+    holders_kept: AtomicUsize,
+    /// Written documents that hold the sources' XMI metadata ([`MARKER`]).
+    metadata: AtomicUsize,
+}
+
+impl CopyTally {
+    fn new() -> Self {
+        Self {
+            roots: AtomicUsize::new(0),
+            holders: AtomicUsize::new(0),
+            roots_kept: AtomicUsize::new(0),
+            holders_kept: AtomicUsize::new(0),
+            metadata: AtomicUsize::new(0),
+        }
+    }
+
+    fn record(&self, as_root: bool, kept: bool) {
+        let (accepted, with_kept) = if as_root {
+            (&self.roots, &self.roots_kept)
+        } else {
+            (&self.holders, &self.holders_kept)
+        };
+        accepted.fetch_add(1, Ordering::Relaxed);
+        if kept {
+            with_kept.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// The run accepted copies as roots and into holders, wrote copied XMI
+    /// metadata, and in tolerant mode copied kept content both ways. Not
+    /// checked when `PROPTEST_CASES` sets fewer cases.
+    fn assert_reached(&self, mode: Mode) {
+        if std::env::var_os("PROPTEST_CASES").is_some() {
+            return;
+        }
+        let count = |counter: &AtomicUsize| counter.load(Ordering::Relaxed);
+        let mut never = Vec::new();
+        if count(&self.roots) == 0 {
+            never.push("accepts a copy as roots");
+        }
+        if count(&self.holders) == 0 {
+            never.push("accepts a copy into a holder");
+        }
+        if count(&self.metadata) == 0 {
+            never.push("writes copied XMI metadata");
+        }
+        if mode == Mode::Tolerant {
+            if count(&self.roots_kept) == 0 {
+                never.push("copies kept content as roots");
+            }
+            if count(&self.holders_kept) == 0 {
+                never.push("copies kept content into a holder");
+            }
+        }
+        assert!(
+            never.is_empty(),
+            "{RT_006}: setup: property 9, {mode}, never {}",
+            never.join(", nor ")
+        );
+    }
+}
+
+/// Property 9 (D-RT, LIB-RT-006): property 7 with copies from a second
+/// document. After drawn edits of both, drawn copies of the source's
+/// elements, as roots and into holders of the target, bring kept content and
+/// XMI metadata under bindings the target lacks or binds otherwise; the
+/// target then writes in the read's mode, reads back `==` and writes the
+/// same bytes again.
+#[test]
+fn lib_rt_006_a_document_after_copies_from_a_second_generated_document_writes_and_reads_back_equal()
+{
+    for (mode, target, source, seed) in [
+        (Mode::Tolerant, TOLERANT_BOUND, TOLERANT_SOURCE, 40_409),
+        (Mode::Strict, STRICT_BOUND, STRICT_SOURCE, 40_410),
+    ] {
+        let start = bound_document(target, mode);
+        let source_start = bound_document(source, mode);
+        // The steps' tally is property 7's assertion, not this one's.
+        let tally = Tally::new();
+        let copies = CopyTally::new();
+        let mut runner = TestRunner::new(config(256, seed));
+        let result = runner.run(
+            &(steps(), steps(), copy_draws()),
+            |(first, second, draws)| {
+                let mut doc = start.clone();
+                apply_steps(&mut doc, &first, &tally);
+                let mut source = source_start.clone();
+                apply_steps(&mut source, &second, &tally);
+                for draw in &draws {
+                    let Some(copy) = copy_of(&doc, &source, draw) else {
+                        continue;
+                    };
+                    if let Ok(mutation) = edit::apply(&mut doc, copy) {
+                        let kept = mutation.created_ids().iter().any(|id| {
+                            doc.get(id)
+                                .is_some_and(sacm::model::SacmElement::has_preserved_content)
+                        });
+                        copies.record(draw.as_root, kept);
+                    }
+                }
+                let written = assert_edited_document_reads_back(&doc, mode)?;
+                if written.is_some_and(|text| text.contains(MARKER)) {
+                    copies.metadata.fetch_add(1, Ordering::Relaxed);
+                }
+                Ok(())
+            },
+        );
+        if let Err(error) = result {
+            panic!("{RT_006}: property 9, {mode}: {error}");
+        }
+        copies.assert_reached(mode);
     }
 }
 
