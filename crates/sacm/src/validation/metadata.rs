@@ -8,90 +8,12 @@ use std::ops::ControlFlow;
 use crate::diagnostic::template::{ID_002_METADATA_ID_NOT_AN_NCNAME, REF_001_METADATA_DANGLING};
 use crate::diagnostic::{Argument, Diagnostic, Severity, Specification};
 use crate::model::{
-    Attr, Document, ElementId, Event, Item, Preserved, QName, Region, SacmElement, Scope, XMI_NS,
-    is_ncname,
+    Attr, Document, ElementId, Event, Item, MetadataType, Preserved, QName, Region, SacmElement,
+    Scope, XMI_NS, is_ncname,
 };
 
 /// The row the findings enforce.
 const ROW: &str = "SACM23-XMI-019";
-
-/// The XMI.xsd type of an element of XMI metadata, which says which of its
-/// attributes are `IDREF` or `IDREFS` and which of its children are walked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Type {
-    /// `documentation` or `Documentation`.
-    Documentation,
-    /// `extension` or `Extension`.
-    Extension,
-    /// `difference`, `Difference` or `Delete`.
-    Difference,
-    /// `Add`.
-    Add,
-    /// `Replace`.
-    Replace,
-}
-
-impl Type {
-    /// The type of the XMI element `name`, if it is one of XMI.xsd's.
-    fn of_xmi(name: &QName) -> Option<Self> {
-        if name.namespace.as_deref() != Some(XMI_NS) {
-            return None;
-        }
-        match name.local.as_str() {
-            "documentation" | "Documentation" => Some(Self::Documentation),
-            "extension" | "Extension" => Some(Self::Extension),
-            "difference" | "Difference" | "Delete" => Some(Self::Difference),
-            "Add" => Some(Self::Add),
-            "Replace" => Some(Self::Replace),
-            _ => None,
-        }
-    }
-
-    /// The type of the child `name` of an element of this type, if it is
-    /// walked: an `xmi:Extension` in a Documentation or a Difference, an XMI
-    /// element in an Extension, and an unqualified `difference` or
-    /// `container` in a Difference. A Difference's `target` never is.
-    fn child(self, name: &QName) -> Option<Self> {
-        let is_extension = name.namespace.as_deref() == Some(XMI_NS) && name.local == "Extension";
-        match self {
-            Self::Documentation => is_extension.then_some(Self::Extension),
-            Self::Extension => Self::of_xmi(name),
-            Self::Difference | Self::Add | Self::Replace => {
-                if is_extension {
-                    Some(Self::Extension)
-                } else if name.namespace.is_none()
-                    && matches!(name.local.as_str(), "difference" | "container")
-                {
-                    Some(Self::Difference)
-                } else {
-                    None
-                }
-            }
-        }
-    }
-
-    /// Whether `attr` of an element of this type is an `IDREF` or `IDREFS`
-    /// attribute of XMI.xsd: `xmi:idref` on each, and the unqualified
-    /// `target` and `container` of a Difference, with `addition` on an Add
-    /// and `replacement` on a Replace.
-    fn is_reference(self, attr: &Attr) -> bool {
-        let name = &attr.name;
-        if name.namespace.as_deref() == Some(XMI_NS) {
-            return name.local == "idref";
-        }
-        if name.namespace.is_some() {
-            return false;
-        }
-        matches!(
-            (self, name.local.as_str()),
-            (
-                Self::Difference | Self::Add | Self::Replace,
-                "target" | "container"
-            ) | (Self::Add, "addition")
-                | (Self::Replace, "replacement")
-        )
-    }
-}
 
 /// The element of XMI metadata that carries an `xmi:id` or a reference: the
 /// document's `xmi:XMI`, or an element of a fragment.
@@ -175,14 +97,14 @@ pub(crate) fn walk_fragments<'a, B>(
         // For each open element, innermost last: its type, `None` for one
         // that is not walked, whose children are not either; and the scope
         // of its children.
-        let mut open: Vec<(Option<Type>, Scope)> = Vec::new();
+        let mut open: Vec<(Option<MetadataType>, Scope)> = Vec::new();
         for event in &fragment.events {
             match event {
                 Event::Start {
                     name, attributes, ..
                 } => {
                     let (kind, scope) = match open.last() {
-                        None => (Type::of_xmi(name), Scope::default()),
+                        None => (MetadataType::of_xmi(name), Scope::default()),
                         Some(&(parent, scope)) => {
                             (parent.and_then(|parent| parent.child(name)), scope)
                         }
@@ -458,5 +380,164 @@ mod tests {
             )]
         );
         assert_eq!(errors("<xmi:Extension xmi:id=\" ok \"/>"), []);
+    }
+
+    /// The metadata of the design cases T1-T14 of LIB-COMPAT-026, and where
+    /// each stands: under `xmi:XMI`, in the body of the Claim `c1`, or in its
+    /// name.
+    const HELD_REFERENCE_CASES: [(&str, &str); 14] = [
+        ("xmi", "<xmi:Difference container=\"claim_1\"/>"),
+        ("xmi", "<xmi:difference container=\"claim_1\"/>"),
+        ("xmi", "<xmi:Delete container=\"claim_1\"/>"),
+        ("xmi", "<xmi:Add addition=\"claim_1\"/>"),
+        ("xmi", "<xmi:Add container=\"claim_1\"/>"),
+        ("xmi", "<xmi:Replace replacement=\"claim_1\"/>"),
+        ("xmi", "<xmi:Replace container=\"claim_1\"/>"),
+        (
+            "xmi",
+            "<xmi:Difference><difference container=\"claim_1\"/></xmi:Difference>",
+        ),
+        (
+            "xmi",
+            "<xmi:Difference><container container=\"claim_1\"/></xmi:Difference>",
+        ),
+        (
+            "xmi",
+            "<xmi:Extension><xmi:Add addition=\"claim_1\"/></xmi:Extension>",
+        ),
+        (
+            "xmi",
+            "<xmi:Documentation><xmi:Extension><xmi:Replace replacement=\"claim_1\"/>\
+             </xmi:Extension></xmi:Documentation>",
+        ),
+        (
+            "body",
+            "<xmi:Extension><xmi:Add addition=\"claim_1\"/></xmi:Extension>",
+        ),
+        (
+            "name",
+            "<xmi:Extension><xmi:Difference container=\"claim_1\"/></xmi:Extension>",
+        ),
+        ("xmi", "<xmi:Add addition=\" p&#9;claim_1 \"/>"),
+    ];
+
+    /// Every file under `dir` whose name ends in `.xmi`, sorted.
+    fn idref_fixtures(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let entries = std::fs::read_dir(dir)
+            .unwrap_or_else(|error| panic!("LIB-COMPAT-026: list {}: {error}", dir.display()));
+        for entry in entries {
+            let path = entry
+                .unwrap_or_else(|error| panic!("LIB-COMPAT-026: list {}: {error}", dir.display()))
+                .path();
+            if path.is_dir() {
+                idref_fixtures(&path, out);
+            } else if path.extension().is_some_and(|extension| extension == "xmi") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// Records each token of `found`, if it is a reference, that `part` does
+    /// not hold as a reference or `document` does not count as referenced.
+    fn check_held(
+        what: &str,
+        document: &crate::model::Document,
+        part: &crate::model::Preserved,
+        found: super::Found<'_>,
+        walked: &mut usize,
+        wrong: &mut Vec<String>,
+    ) {
+        let super::Found::Reference { carrier, attribute } = found else {
+            return;
+        };
+        for token in super::tokens(&attribute.value) {
+            *walked += 1;
+            let held = part.references.iter().any(|id| id.as_str() == token);
+            let referenced = document.is_referenced(token);
+            if !held || !referenced {
+                wrong.push(format!(
+                    "{what}: {} {}=\"{}\": the token {token:?} is held by the part: {held}, \
+                     referenced in the document: {referenced}",
+                    carrier.written(),
+                    attribute.name.written(),
+                    attribute.value
+                ));
+            }
+        }
+    }
+
+    /// Every token of an IDREF or IDREFS attribute the strict check walks
+    /// (`walk_document`, `walk_fragments`), in the design cases and in the
+    /// metadata of every fixture, is a reference its part holds and the
+    /// document counts, so no id is generated that it would then resolve to.
+    /// Backs LIB-COMPAT-026.
+    #[test]
+    fn every_metadata_idref_token_is_a_held_reference() {
+        use std::ops::ControlFlow;
+
+        let mut inputs: Vec<(String, Vec<u8>)> = Vec::new();
+        for (index, (place, metadata)) in HELD_REFERENCE_CASES.iter().enumerate() {
+            let (before, name, body) = match *place {
+                "body" => ("", "", *metadata),
+                "name" => ("", *metadata, ""),
+                _ => (*metadata, "", ""),
+            };
+            let input = format!(
+                "<xmi:XMI xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" \
+                 xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\">{before}\
+                 <sacm:ArgumentPackage xmi:id=\"p\"><name content=\"p\"/>\
+                 <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c1\">\
+                 <name content=\"c1\">{name}</name>{body}</argumentElement>\
+                 </sacm:ArgumentPackage></xmi:XMI>"
+            );
+            inputs.push((format!("T{}", index + 1), input.into_bytes()));
+        }
+        let mut paths = Vec::new();
+        idref_fixtures(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data"),
+            &mut paths,
+        );
+        paths.sort();
+        for path in paths {
+            let bytes = std::fs::read(&path)
+                .unwrap_or_else(|error| panic!("LIB-COMPAT-026: read {}: {error}", path.display()));
+            inputs.push((path.display().to_string(), bytes));
+        }
+
+        let options = ReadOptions::default().with_mode(Mode::Tolerant);
+        let (mut walked, mut wrong) = (0, Vec::new());
+        let mut cases_walked = 0;
+        for (index, (what, input)) in inputs.iter().enumerate() {
+            let Ok(output) = read(input.as_slice(), &options) else {
+                continue;
+            };
+            let document = output.document();
+            if let Some(metadata) = document.document_metadata() {
+                let _ = super::walk_document(metadata, &mut |found| {
+                    check_held(what, document, metadata, found, &mut walked, &mut wrong);
+                    ControlFlow::<()>::Continue(())
+                });
+            }
+            for element in document.elements() {
+                for part in element.metadata_parts() {
+                    let _ = super::walk_fragments(part, &mut |found| {
+                        check_held(what, document, part, found, &mut walked, &mut wrong);
+                        ControlFlow::<()>::Continue(())
+                    });
+                }
+            }
+            if index < HELD_REFERENCE_CASES.len() {
+                cases_walked = walked;
+            }
+        }
+        assert_eq!(
+            cases_walked, 15,
+            "LIB-COMPAT-026: the walk does not visit the 15 tokens of T1-T14"
+        );
+        assert!(
+            wrong.is_empty(),
+            "LIB-COMPAT-026: IDREF tokens of metadata the document does not hold as references:\n{}",
+            wrong.join("\n")
+        );
     }
 }

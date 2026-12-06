@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LIB-COMPAT-026: generated ids skip the ids XMI metadata names through an IDREFS attribute of XMI.xsd. Under xmi:XMI, the container of a Difference, the addition of an Add and the replacement of a Replace each name an id no element carries (claim_1, claim_2, claim_3), and an Add in the Extension of the Claim c1 lists two such ids (other, claim_5). The Claim without an xmi:id is read as claim_4, and the next generated Claim is claim_6. A strict read gives one SACM-XMI-004; a strict write refuses the five dangling tokens (SACM-REF-001). Hand-written; no third-party content. -->
+<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:sacm="http://www.omg.org/spec/SACM/20220301">
+  <xmi:Difference container="claim_1"/>
+  <xmi:Add addition="claim_2"/>
+  <xmi:Replace replacement="claim_3"/>
+  <sacm:ArgumentPackage xmi:id="p">
+    <name content="Arguments"/>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="c1">
+      <name content="Safe"/>
+      <xmi:Extension><xmi:Add addition="other claim_5"/></xmi:Extension>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:Claim">
+      <name content="Read"/>
+    </argumentElement>
+  </sacm:ArgumentPackage>
+</xmi:XMI>

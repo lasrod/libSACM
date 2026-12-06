@@ -1907,8 +1907,9 @@ pub enum EditError {
     ///   id, or leave out `with_id` to have one generated.
     /// - **Ask first.** [`Document::is_id_in_use`] answers this before applying.
     /// - **A [`CopyElements`]** also refuses with it for an `xmi:id` of the preserved
-    ///   content it copies: one that is not free in the target (in use, or named by a
-    ///   reference), or that names an id the copy changes or drops. `id` is that id.
+    ///   content or XMI metadata it copies: one that is not free in the target (in use, or
+    ///   named by a reference), or that names an id the copy changes or drops. `id` is that
+    ///   id.
     #[non_exhaustive]
     DuplicateId {
         /// The id, as given.

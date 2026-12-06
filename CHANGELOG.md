@@ -34,6 +34,13 @@ All notable changes to this project are documented here. The format follows
   measurement (`docs/performance.md`). What a delete returns, refuses and reports is
   unchanged [LIB-PERF-005].
 
+### Fixed
+
+- A generated id no longer takes an id that XMI metadata names but no element carries: the
+  reader, edits and copies skip each id a Difference's `container`, an Add's `addition` or a
+  Replace's `replacement` names, so a strict write that refused the dangling reference keeps
+  refusing it [LIB-COMPAT-026].
+
 ## [0.5.2] - 2026-12-05
 
 ### Changed

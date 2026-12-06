@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xmi:XMI xmlns:sacm="http://www.omg.org/spec/SACM/20220301" xmlns:xmi="http://www.omg.org/spec/XMI/20131001">
+  <xmi:Difference container="claim_1" />
+  <xmi:Add addition="claim_2" />
+  <xmi:Replace replacement="claim_3" />
+  <sacm:ArgumentPackage xmi:id="p">
+    <name content="Arguments" />
+    <argumentElement xmi:type="sacm:Claim" xmi:id="c1">
+      <name content="Safe" />
+      <xmi:Extension><xmi:Add addition="other claim_5" /></xmi:Extension>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="claim_4">
+      <name content="Read" />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="claim_6">
+      <name content="Added" />
+    </argumentElement>
+  </sacm:ArgumentPackage>
+</xmi:XMI>
