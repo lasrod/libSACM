@@ -1,8 +1,8 @@
 ---
 slice: 0108
 name: pre-1-0-gaps
-state: in-progress
-step: implementation
+state: done
+step: closed
 rows: [LIB-API-027, LIB-SEC-011, LIB-RT-006, SACM23-XMI-033, LIB-PERF-007]
 mode: pr
 ---
@@ -61,3 +61,8 @@ LIB-COMPAT-023 and LIB-PERF-002. Base: `main` at 596ddde (after slice 0107, rele
   - Hand mutations: all killed except the arm-order swap, which is equivalent because the
     two patterns never match the same input.
   - LIB-COMPAT-002's row notes the moved C15 pin. Gate green. Rows `implemented`.
+- 2026-12-07 verification: PASS for all five rows (`docs/verification/0108-pre-1-0-gaps.md`).
+  - Fixed after the PASS: the `complete_element` mutants pin, re-pinned to `4940:49`, and the
+    verifier's text in `xmi.rs`, `docs/performance.md` and the bench's module doc.
+  - Logged as follow-ups: two.
+  - Rows `verified`.

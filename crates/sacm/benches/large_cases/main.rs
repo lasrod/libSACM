@@ -10,8 +10,10 @@
 //! elements once, with a wide package of 100 Claims, so it stays fast. See
 //! `docs/performance.md` for what each figure is.
 //!
-//! A size must be a positive whole number, and sizes need `--bench`; anything
-//! else is refused on stderr with exit code 1.
+//! A size must be a positive whole number of elements, and sizes need
+//! `--bench`. Any other argument not starting with `--`, and sizes without
+//! `--bench`, are refused on stderr with exit code 1; other `--` flags are
+//! ignored.
 
 // A benchmark reports on stdout, and a bad argument on stderr.
 #![allow(clippy::print_stdout, clippy::print_stderr)]

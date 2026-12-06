@@ -8,8 +8,9 @@ to measure it. Each performance slice records its figures here against the same 
 - **Benchmark.** `cargo bench -p sacm --bench large_cases` measures 4,440, 17,760 and
   35,520 elements in a release build and prints one table. Give other sizes after `--`,
   each a positive whole number of elements: `cargo bench -p sacm --bench large_cases -- 4440`.
-  Any other size, and sizes without `--bench` (`cargo test --benches`), is refused with a
-  message. It needs no benchmark framework: it times with the standard library and counts memory with the `cap` dev-dependency.
+  Any other argument that does not start with `--`, and sizes without `--bench` (as
+  `cargo test --benches -- 4440` gives them), are refused with a message on stderr and exit
+  code 1. It needs no benchmark framework: it times with the standard library and counts memory with the `cap` dev-dependency.
 - **Smoke test.** `cargo test -p sacm --test large_cases_smoke` runs the smallest case
   (444 elements, once) in the normal gate; `cargo test -p sacm --benches` runs the same.
 
