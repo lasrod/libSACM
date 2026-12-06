@@ -38,7 +38,7 @@ what that covers and how it is checked.
 
 | | |
 |---|---|
-| Released | 0.5.2, on 2026-12-05: 0.5.1 with faster, leaner reads and faster validation on large documents. The API is pre-1.0 and not stable yet. |
+| Released | 0.5.3, on 2026-12-06: 0.5.2 with faster writes, validation and deletes on large documents, a fix for generated ids that XMI metadata names, and releases published from CI with signed tags, SBOMs and build provenance. The API is pre-1.0 and not stable yet. |
 | Done | Milestones M0 to M7: the foundation through the compliance claims, then the 1.0 candidate's API, guide, primer, examples, property tests, fuzzing, coverage and semver checks. |
 | Next | 1.0, once consumers have tried 0.5. In progress: M8, large cases. |
 

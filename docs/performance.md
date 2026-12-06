@@ -70,7 +70,7 @@ ASCII id is checked as an XML name byte by byte. Measured 2026-12-06 on the same
 five rounds alternately, best of each figure. The 0.5.2 figures are from this run, not the
 table above: times differ between runs, so compare figures within one table only.
 
-| Figure | 0.5.2, 17,760 | Unreleased, 17,760 | 0.5.2, 35,520 | Unreleased, 35,520 |
+| Figure | 0.5.2, 17,760 | 0.5.3, 17,760 | 0.5.2, 35,520 | 0.5.3, 35,520 |
 |---|--:|--:|--:|--:|
 | write (ms) | 17.4 | 11.2 | 46.3 | 32.0 |
 | validate (ms) | 9.20 | 4.53 | 21.6 | 13.2 |
@@ -87,7 +87,7 @@ slice builder's run, on the same machine, against `main` at 6848f50 (after slice
 rounds alternately, best of each figure. Times under about 0.02 ms are close to the timer's
 resolution.
 
-| Figure | 6848f50, 17,760 | Unreleased, 17,760 | 6848f50, 35,520 | Unreleased, 35,520 |
+| Figure | 6848f50, 17,760 | 0.5.3, 17,760 | 6848f50, 35,520 | 0.5.3, 35,520 |
 |---|--:|--:|--:|--:|
 | delete claim (ms) | 6.46 | 0.005 | 25.9 | 0.004 |
 
