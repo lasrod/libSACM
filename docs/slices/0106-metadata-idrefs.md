@@ -1,8 +1,8 @@
 ---
 slice: 0106
 name: metadata-idrefs
-state: in-progress
-step: implementation
+state: done
+step: closed
 rows: [LIB-COMPAT-026]
 mode: pr
 ---
@@ -65,3 +65,5 @@ the document's id space, and the strict save checks metadata's IDREFs. Design by
   `EditError::DuplicateId` and "Which `n`" rustdoc, and D34 (now with a suggested resolution).
   The surviving mutant in `MetadataType::is_reference` is killed by a new unit test case. Two
   mutants pins are re-pinned (`roots.rs` 4932:49, `validation/metadata.rs` 114:71).
+- 2026-12-06 verification round 2: PASS (`docs/verification/0106-metadata-idrefs.md`). The
+  verifier's acceptance item for the new test is added. Row `verified`.

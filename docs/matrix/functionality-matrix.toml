@@ -10065,7 +10065,8 @@ title = "Generated ids skip the ids XMI metadata references"
 requirement = "Generated ids, in the reader and in edits, skip every id that XMI metadata names through an attribute XMI.xsd types IDREFS on a Difference, an Add or a Replace (`target`, `container`, `addition`, `replacement`), as they skip every other referenced id (ADR 0026). Each token of an attribute in no namespace so named counts as a reference wherever it stands outside a Difference's `target` child (SACM23-XMI-031). So a generated id never resolves a dangling metadata reference, a copy keeps no id one names, and a strict write that refuses such a reference keeps refusing it after any edit. One table of XMI.xsd's IDREF attributes, by metadata type, serves the reservation, the strict write's check (SACM-REF-001) and the edits' checks (LIB-EDIT-026). An `xmi:idref` in EMF's XMI namespace on `xmi:XMI`, which a tolerant read holds as XMI 2.5.1's (ADR 0044 D1), counts in edits as it does in the reader."
 source = "Verification 0103 (sacm-verifier, 2026-12-06), confirmed on main 6848f50: `reference_tokens` (`xmi/roots.rs`), which fills `Preserved.references` and the reserved ids, skipped `container`, `addition` and `replacement`, which `validation/metadata.rs` types as IDREFS; a Claim without `xmi:id` beside `<xmi:Add addition=\"claim_1\"/>` was read as `claim_1`, and `CreateClaim` gave a new Claim that id. XMI.xsd (complexTypes Difference, Add, Replace: `target`, `container`, `addition`, `replacement` are `xsd:IDREFS`); XMI 2.5.1 §7.5.6 (p. 12), §7.12.4 (p. 39); ADR 0026 (\"Generated ids skip referenced ids\"); ADR 0036 D2; ADR 0042 D5, D6."
 kind = "xmi"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0106-metadata-idrefs.md"
 depends_on = ["SACM23-XMI-019", "SACM23-XMI-005", "SACM23-XMI-020", "SACM23-XMI-031", "LIB-EDIT-018"]
 code = [
   "crates/sacm/src/model/preserved.rs",
@@ -10093,6 +10094,7 @@ acceptance = [
   "`lib_compat_026_what_no_idref_name_holds_reserves_nothing`: an attribute in another namespace, `extender`/`extenderID`, and anything in a Difference's `target` reserve nothing.",
   "Unit tests in `model/preserved.rs` (the one table: exactly XMI.xsd's IDREFS attributes per metadata type) and `validation/metadata.rs` (every IDREF token the strict check walks, in every fixture's metadata, is a reference the document holds), named without the row prefix as unit tests are.",
   "No public API, diagnostic or existing golden output changes; the messages file gains 8 lines for the new fixture and golden file.",
+  "`lib_compat_026_an_emf_wrapper_xmi_idref_steers_an_edits_generated_id`: in a tolerant read of an EMF `xmi:XMI` whose `xmi:idref` names `claim_1`, the strict write refuses that one dangling `xmi:idref` (SACM-REF-001), `CreateClaim` gives `claim_2`, and the strict write refuses it the same way after the edit.",
 ]
 
 [[row]]
