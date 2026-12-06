@@ -2582,6 +2582,12 @@ impl<H: Holder> Kept<H> {
                 kept = kept.saturating_add(preserve::binding_bytes(Some(prefix), uri));
             }
             found.keep_namespace_text(kept, at)?;
+            self.references.extend(
+                reference_tokens(attribute, false)
+                    .into_iter()
+                    .filter(|token| !token.is_empty())
+                    .map(ElementId::new),
+            );
             self.offsets.insert(at);
             self.attributes.push((at, attr));
             return Ok(());

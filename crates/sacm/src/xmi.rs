@@ -587,9 +587,9 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///   `<snake_case kind>_<n>`, as [`edit::apply`](crate::edit::apply) generates one
 ///   (`claim_1`).
 /// - **Which `n`.** The smallest whose id is the value of no `xmi:id` in the input outside a
-///   Difference's `target`, is named by no reference in it, an XMI metadata IDREF such as an
-///   `xmi:Add`'s `addition` included, and was not generated earlier in the read. So a reference
-///   that names no element never resolves to a generated one.
+///   Difference's `target`, is named by no reference in it (an XMI metadata IDREF, such as an
+///   `xmi:Add`'s `addition`, included), and was not generated earlier in the read. So a
+///   reference that names no element never resolves to a generated one.
 /// - **A generated id is ordinary.** [`write()`] writes it, and an edit continues
 ///   above it, also skipping every referenced id. The same bytes always give the
 ///   same ids.

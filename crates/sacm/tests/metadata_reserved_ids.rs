@@ -665,6 +665,38 @@ fn lib_compat_026_an_edits_generated_id_skips_a_metadata_idref_and_the_strict_wr
     );
 }
 
+#[test]
+fn lib_compat_026_an_emf_wrapper_xmi_idref_steers_an_edits_generated_id() {
+    // An xmi:idref in EMF's XMI namespace on xmi:XMI, which a tolerant read
+    // holds as XMI 2.5.1's (ADR 0044 D1); tolerant only.
+    let input = format!(
+        "<xmi:XMI xmlns:xmi=\"{EMF_NS}\" xmlns:sacm=\"{SACM_NS}\" xmi:idref=\"{RESERVED}\">\
+         <sacm:ArgumentPackage xmi:id=\"p\"><name content=\"p\"/></sacm:ArgumentPackage>\
+         </xmi:XMI>"
+    );
+    let what = "an EMF xmi:XMI whose xmi:idref names claim_1, read Tolerant";
+    let mut doc = read_ok(what, Mode::Tolerant, &input).into_document();
+    let expected = vec![dangling("xmi:idref", "xmi:XMI", RESERVED, &[RESERVED])];
+    assert_eq!(
+        strict_refusal(what, &doc),
+        expected,
+        "{ROW}: {what}: the strict write before the edit does not refuse the one dangling \
+         {RESERVED}"
+    );
+    assert_eq!(
+        create_claim(what, &mut doc),
+        ["claim_2"],
+        "{ROW}: {what}: CreateClaim does not create claim_2"
+    );
+    let what = format!("{what}, after CreateClaim");
+    assert_eq!(
+        strict_refusal(&what, &doc),
+        expected,
+        "{ROW}: {what}: the strict write after the edit does not refuse the one dangling \
+         {RESERVED}"
+    );
+}
+
 // --- 5. A copy keeps no id metadata names ---------------------------------------------
 
 #[test]

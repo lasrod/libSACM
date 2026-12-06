@@ -570,7 +570,9 @@ Difference's `target`.
 
 *Found by libSACM (slice 0106, 2026-12-06); a defect of XMI 2.5.1 (formal/15-06-07), not of SACM.*
 
-§7.5.6 (p. 13) declares Replace's `<xsd:attribute name="position" type="xsd:string" use="optional"/>`, while XMI.xsd declares `<xsd:attribute name="position" type="xsd:integer" use="optional"/>`, as both do for Add's. No effect on this crate, which keeps metadata as written (ADR 0042).
+§7.5.6 (p. 13) declares Replace's `<xsd:attribute name="position" type="xsd:string" use="optional"/>`, while XMI.xsd declares it `<xsd:attribute name="position" type="xsd:integer" use="optional"/>`; both declare Add's `position` as `xsd:integer` (p. 12). No effect on this crate, which keeps metadata as written (ADR 0042).
+
+**Suggested resolution.** Declare Replace's `position` as `xsd:integer` in §7.5.6, as XMI.xsd does and as §7.5.6 does for Add's.
 
 ## Related
 

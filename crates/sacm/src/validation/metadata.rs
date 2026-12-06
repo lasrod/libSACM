@@ -321,6 +321,7 @@ mod tests {
             "<xmi:Add replacement=\"nope\"/>",
             "<xmi:Documentation target=\"nope\"/>",
             "<xmi:Extension target=\"nope\"/>",
+            "<xmi:Add xmlns:v=\"urn:example:v\" v:addition=\"nope\" v:container=\"nope\"/>",
         ] {
             assert_eq!(errors(metadata), [], "{metadata}");
         }

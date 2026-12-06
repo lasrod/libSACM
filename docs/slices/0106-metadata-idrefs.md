@@ -56,3 +56,12 @@ the document's id space, and the strict save checks metadata's IDREFs. Design by
   `reference_tokens` counts `is_metadata_idref_name`. Rustdoc, CHANGELOG "Fixed", and
   specification defect D34 (Replace's `position`: `xsd:string` in the PDF, `xsd:integer` in
   XMI.xsd). Hand mutations 1-8 (12 variants) all killed. Gate green. Row `implemented`.
+- 2026-12-06 verification round 1: FAIL on one blocking finding. An `xmi:idref` in EMF's XMI
+  namespace on `xmi:XMI` was reserved by the reader but not by edits (a gap already on main), so
+  the CHANGELOG claimed more than the code did. Fix round, as the verifier prescribed: the EMF
+  branch of `take_metadata_attribute` records its references, with the new test
+  `lib_compat_026_an_emf_wrapper_xmi_idref_steers_an_edits_generated_id`; the row's
+  requirement gains the EMF sentence; the verifier's text is used for the CHANGELOG, the
+  `EditError::DuplicateId` and "Which `n`" rustdoc, and D34 (now with a suggested resolution).
+  The surviving mutant in `MetadataType::is_reference` is killed by a new unit test case. Two
+  mutants pins are re-pinned (`roots.rs` 4932:49, `validation/metadata.rs` 114:71).
