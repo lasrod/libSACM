@@ -30,7 +30,7 @@ Quality rows: design by `sacm-designer` (2026-12-06), acceptance by the lead. Ba
   `github-actions` update.
 - **`release.yml`**, three jobs, so the job that creates the GitHub release never holds a
   crates.io token:
-  - `check` (read-only): the six tag refusals (LIB-QA-022), the gate, the SBOMs and the release
+  - `check` (read-only): the six tag refusals (LIB-QA-022), the publish dry run, the SBOMs and the release
     notes; it outputs the version and the tag's commit.
   - `publish` (environment `release`, `id-token: write`): crates.io trusted publishing,
     `sacm` then `sacm-cli`, skipping a version the index already has.

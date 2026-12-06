@@ -1,8 +1,9 @@
 # Threat model
 
 libSACM reads assurance cases that other people wrote. It treats every input as hostile, has
-no `unsafe` code, does no I/O of its own, and is released from signed tags by a reviewed CI
-workflow. This page lists what it trusts, how it defends itself, and what it leaves to you.
+no `unsafe` code and does no I/O of its own. From the release after 0.5.2, it is released
+from signed tags by a reviewed CI workflow. This page lists what it trusts, how it defends
+itself, and what it leaves to you.
 
 ## What libSACM trusts
 
@@ -44,8 +45,8 @@ workflow. This page lists what it trusts, how it defends itself, and what it lea
 |---|---|---|
 | Dependencies | `roxmltree`; `serde` behind a feature; `clap` in the CLI. cargo-deny allows permissive licences and crates.io only, and denies advisories and yanked crates; Dependabot proposes updates weekly | LIB-QA-003 |
 | CI | Every action pinned to a commit SHA; a read-only token by default; Dependabot keeps the pins fresh | LIB-QA-020 |
-| Release tags | Signed; the release workflow refuses an unsigned tag, or one not on `main` | LIB-QA-022 |
-| Publishing | crates.io trusted publishing from `release.yml`, after the maintainer approves; no stored token | LIB-QA-021 |
+| Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main` | LIB-QA-022 |
+| Publishing | crates.io trusted publishing from `release.yml`, after the maintainer approves; no token stored in the repository. Until the first release from CI, the maintainer's API token can also publish (LIB-QA-025) | LIB-QA-021 |
 | Release contents | A CycloneDX SBOM of each crate, and signed build provenance of each `.crate` | LIB-QA-023 |
 | Posture | OpenSSF Scorecard, weekly and on each push to `main` | LIB-QA-024 |
 
@@ -86,4 +87,4 @@ the repository does not pass, and why:
 | CII-Best-Practices | No OpenSSF Best Practices badge |
 | SAST | No CodeQL; clippy (pedantic, warnings denied) runs on every pull request |
 | Branch-Protection | `main` uses classic branch protection, which Scorecard reads only with an admin token |
-| Signed-Releases | 8 of 10: releases carry Sigstore bundles, not `.intoto.jsonl` files |
+| Signed-Releases | Scorecard reads the last five releases: 0.5.2 and earlier carry no signature. From the release after 0.5.2, 8 of 10: releases carry Sigstore bundles, not `.intoto.jsonl` files |

@@ -18,15 +18,19 @@ the crate's Settings → Trusted Publishing → Add → GitHub.
 | Workflow filename | `release.yml` |
 | Environment | `release` |
 
+Do not leave **Environment** empty: the `GitHub release` job also requests an OIDC token (for
+its provenance), and only the environment stops crates.io giving it one.
+
 **GitHub: the `release` environment.** Settings → Environments → New environment `release`:
 
 - **Required reviewers:** the maintainer. Leave *Prevent self-review* off.
 - **Deployment branches and tags:** *Selected branches and tags*, one Tag rule, `v*`.
 - **Administrators bypass:** off. **Secrets:** none.
 
-**GitHub: release tags and releases.** A tag ruleset for `v*` restricts creations, updates
-and deletions, with Repository admin as the bypass; Settings → General → Releases → *Enable
-release immutability*.
+**GitHub: release tags and releases.** Settings → Rules → Rulesets → New ruleset → New tag
+ruleset: *Enforcement status* Active, target tags matching `v*`, *Restrict creations*,
+*Restrict updates* and *Restrict deletions*, bypass list Repository admin. Then Settings →
+General → Releases → *Enable release immutability*.
 
 **A signing key.** Release tags are SSH-signed (Git 2.34 or later):
 
@@ -138,7 +142,7 @@ The tag starts `release.yml`. Its `release checks` job refuses a tag that is not
 `publish to crates.io` waits: open the run, *Review deployments*, approve `release`.
 
 It publishes `sacm`, then `sacm-cli`, with a 30-minute token from crates.io's trusted
-publishing; no token is stored anywhere.
+publishing; no token is stored in the repository or its settings.
 
 **Check:** both versions are on crates.io, and the `sacm` docs build on docs.rs.
 

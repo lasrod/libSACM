@@ -14,8 +14,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- Releases come signed, from CI, with a CycloneDX SBOM of each crate and signed build
-  provenance; how to verify one is in `docs/releasing.md` [LIB-QA-021, LIB-QA-022, LIB-QA-023].
+- Releases are published from CI by crates.io trusted publishing, from signed tags, and each
+  GitHub release carries a CycloneDX SBOM of each crate and signed build provenance of the
+  `.crate` files; how to verify one is in `docs/threat-model.md`
+  [LIB-QA-021, LIB-QA-022, LIB-QA-023].
 
 ### Changed
 
