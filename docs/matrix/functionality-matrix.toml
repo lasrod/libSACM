@@ -10062,12 +10062,52 @@ id = "LIB-COMPAT-026"
 area = "COMPAT"
 milestone = "M8"
 title = "Generated ids skip the ids XMI metadata references"
-requirement = "Generated ids, in the reader and in edits, skip every id that XMI metadata names through an IDREF attribute (a Difference's `container`, an `Add`'s `addition`, a `Replace`'s `replacement`), as they skip every other referenced id (ADR 0026). So a generated id never resolves a dangling metadata reference, and a strict write that refuses such a reference keeps refusing it after an edit."
-source = "Verification 0103 (sacm-verifier, 2026-12-06), confirmed on main 6848f50: `reference_tokens` (`xmi/roots.rs:1658`), which fills `Preserved.references` and the reserved ids, skips `container`, `addition` and `replacement`, which `validation/metadata.rs:85-92` types as IDREF. Reading `<xmi:Add addition=\"claim_1\"/>` beside an ArgumentPackage `p`, then `CreateClaim::new(\"p\", \"New\")`, gives the new Claim `claim_1`, and a strict write that refused the file before now succeeds; a Claim without `xmi:id` beside the same `xmi:Add` is read as `claim_1`. XMI 2.5.1 §7.10.2; ADR 0026; ADR 0042."
+requirement = "Generated ids, in the reader and in edits, skip every id that XMI metadata names through an attribute XMI.xsd types IDREFS on a Difference, an Add or a Replace (`target`, `container`, `addition`, `replacement`), as they skip every other referenced id (ADR 0026). Each token of an attribute in no namespace so named counts as a reference wherever it stands outside a Difference's `target` child (SACM23-XMI-031). So a generated id never resolves a dangling metadata reference, a copy keeps no id one names, and a strict write that refuses such a reference keeps refusing it after any edit. One table of XMI.xsd's IDREF attributes, by metadata type, serves the reservation, the strict write's check (SACM-REF-001) and the edits' checks (LIB-EDIT-026). An `xmi:idref` in EMF's XMI namespace on `xmi:XMI`, which a tolerant read holds as XMI 2.5.1's (ADR 0044 D1), counts in edits as it does in the reader."
+source = "Verification 0103 (sacm-verifier, 2026-12-06), confirmed on main 6848f50: `reference_tokens` (`xmi/roots.rs`), which fills `Preserved.references` and the reserved ids, skipped `container`, `addition` and `replacement`, which `validation/metadata.rs` types as IDREFS; a Claim without `xmi:id` beside `<xmi:Add addition=\"claim_1\"/>` was read as `claim_1`, and `CreateClaim` gave a new Claim that id. XMI.xsd (complexTypes Difference, Add, Replace: `target`, `container`, `addition`, `replacement` are `xsd:IDREFS`); XMI 2.5.1 §7.5.6 (p. 12), §7.12.4 (p. 39); ADR 0026 (\"Generated ids skip referenced ids\"); ADR 0036 D2; ADR 0042 D5, D6."
 kind = "xmi"
-status = "planned"
-depends_on = ["SACM23-XMI-019"]
-notes = "Found outside LIB-PERF-005, whose slice does not change it."
+status = "verified"
+verification = "docs/verification/0106-metadata-idrefs.md"
+depends_on = ["SACM23-XMI-019", "SACM23-XMI-005", "SACM23-XMI-020", "SACM23-XMI-031", "LIB-EDIT-018"]
+code = [
+  "crates/sacm/src/model/preserved.rs",
+  "crates/sacm/src/model.rs",
+  "crates/sacm/src/validation/metadata.rs",
+  "crates/sacm/src/xmi/roots.rs",
+  "crates/sacm/src/xmi.rs",
+  "crates/sacm/src/edit.rs",
+]
+tests = [
+  "crates/sacm/tests/metadata_reserved_ids.rs::lib_compat_026_the_fixture_reads_its_id_less_claim_as_claim_4_in_both_modes",
+  "crates/sacm/tests/metadata_reserved_ids.rs::lib_compat_026_the_fixture_after_create_claim_gives_claim_6_writes_the_golden_output_and_still_refuses_strictly",
+  "crates/sacm/tests/metadata_reserved_ids.rs::lib_compat_026_each_metadata_idref_steers_the_readers_generated_id",
+  "crates/sacm/tests/metadata_reserved_ids.rs::lib_compat_026_an_edits_generated_id_skips_a_metadata_idref_and_the_strict_write_still_refuses",
+  "crates/sacm/tests/metadata_reserved_ids.rs::lib_compat_026_a_copy_keeps_no_id_a_metadata_idref_names",
+  "crates/sacm/tests/metadata_reserved_ids.rs::lib_compat_026_a_copy_refuses_metadata_naming_a_copied_id_it_changes",
+  "crates/sacm/tests/metadata_reserved_ids.rs::lib_compat_026_a_move_keeps_the_reservation_and_a_delete_releases_it_with_the_metadata",
+  "crates/sacm/tests/metadata_reserved_ids.rs::lib_compat_026_what_no_idref_name_holds_reserves_nothing",
+  "crates/sacm/tests/metadata_reserved_ids.rs::lib_compat_026_an_emf_wrapper_xmi_idref_steers_an_edits_generated_id",
+]
+acceptance = [
+  "`lib_compat_026_the_fixture_reads_its_id_less_claim_as_claim_4_in_both_modes` and `lib_compat_026_the_fixture_after_create_claim_gives_claim_6_writes_the_golden_output_and_still_refuses_strictly` (`tests/metadata_reserved_ids.rs`): `xmi/metadata-idrefs-reserved.sacm.xmi` reads in both modes with exactly one SACM-XMI-004 and its id-less Claim as `claim_4`; `CreateClaim` then gives `claim_6`; the tolerant write is `compat/golden/metadata-idrefs-reserved.golden.sacm.xmi` (it keeps the dangling tokens, so it is no strict golden); the strict write refuses the five dangling tokens (SACM-REF-001) before and after the edit.",
+  "`lib_compat_026_each_metadata_idref_steers_the_readers_generated_id` and `lib_compat_026_an_edits_generated_id_skips_a_metadata_idref_and_the_strict_write_still_refuses`: each IDREFS attribute XMI.xsd gives a Difference, Add, Replace or Delete steers the reader's and an edit's generated id, under `xmi:XMI`, in an Extension (of `xmi:XMI`, an element or a name), in a `difference` or `container` child, and as a later token of a list; the strict write gives the same SACM-REF-001 before and after the edit.",
+  "`lib_compat_026_a_copy_keeps_no_id_a_metadata_idref_names`, `lib_compat_026_a_copy_refuses_metadata_naming_a_copied_id_it_changes` and `lib_compat_026_a_move_keeps_the_reservation_and_a_delete_releases_it_with_the_metadata`: a copy keeps no id such an attribute names, and refuses as `DuplicateId` metadata whose such attribute names a copied element it renames, as for `xmi:idref`; a move keeps the reservation; deleting the holder releases it.",
+  "`lib_compat_026_what_no_idref_name_holds_reserves_nothing`: an attribute in another namespace, `extender`/`extenderID`, and anything in a Difference's `target` reserve nothing.",
+  "Unit tests in `model/preserved.rs` (the one table: exactly XMI.xsd's IDREFS attributes per metadata type) and `validation/metadata.rs` (every IDREF token the strict check walks, in every fixture's metadata, is a reference the document holds), named without the row prefix as unit tests are.",
+  "No public API, diagnostic or existing golden output changes; the messages file gains 8 lines for the new fixture and golden file.",
+  "`lib_compat_026_an_emf_wrapper_xmi_idref_steers_an_edits_generated_id`: in a tolerant read of an EMF `xmi:XMI` whose `xmi:idref` names `claim_1`, the strict write refuses that one dangling `xmi:idref` (SACM-REF-001), `CreateClaim` gives `claim_2`, and the strict write refuses it the same way after the edit.",
+]
+
+[[row]]
+id = "SACM23-XMI-034"
+area = "XMI"
+milestone = "M8"
+title = "A strict save checks the IDREFs of an XMI element nested under an undeclared element in an Extension"
+requirement = "A strict save checks the XMI.xsd IDREF and IDREFS attributes (SACM-REF-001) of an XMI metadata element, such as `xmi:Add`, that stands in an Extension's content under an element XMI.xsd does not declare, as XML Schema's lax assessment would."
+source = "Design of slice 0106 (sacm-designer, 2026-12-06), reproduced: a strict write accepts `<xmi:Extension><v><xmi:Add addition=\"nope\"/></v></xmi:Extension>`. XML Schema Part 1 §3.10.1 (lax: \"validate if you can\"), §3.3.4 (an undeclared element \"may be laxly assessed\"). After LIB-COMPAT-026 such tokens are reserved; only the strict check is affected."
+kind = "xmi"
+status = "candidate"
+depends_on = ["SACM23-XMI-019", "LIB-COMPAT-026"]
+notes = "XML Schema says \"may\": a compliance call. The maintainer, 2026-12-06: it stays a candidate."
 
 [[row]]
 id = "LIB-QA-020"

@@ -114,6 +114,108 @@ impl Scope {
     }
 }
 
+/// The XMI.xsd type of an element of XMI metadata, which says which of its
+/// attributes are `IDREF` or `IDREFS` and which of its children are walked.
+/// The one table the strict save's check (SACM23-XMI-019), the edits'
+/// checks (LIB-EDIT-026) and the ids generated ids skip (LIB-COMPAT-026)
+/// read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MetadataType {
+    /// `documentation` or `Documentation`.
+    Documentation,
+    /// `extension` or `Extension`.
+    Extension,
+    /// `difference`, `Difference` or `Delete`.
+    Difference,
+    /// `Add`.
+    Add,
+    /// `Replace`.
+    Replace,
+}
+
+impl MetadataType {
+    /// Every metadata type, in declaration order.
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Documentation,
+        Self::Extension,
+        Self::Difference,
+        Self::Add,
+        Self::Replace,
+    ];
+
+    /// The type of the XMI element `name`, if it is one of XMI.xsd's.
+    pub(crate) fn of_xmi(name: &QName) -> Option<Self> {
+        if name.namespace.as_deref() != Some(XMI_NS) {
+            return None;
+        }
+        match name.local.as_str() {
+            "documentation" | "Documentation" => Some(Self::Documentation),
+            "extension" | "Extension" => Some(Self::Extension),
+            "difference" | "Difference" | "Delete" => Some(Self::Difference),
+            "Add" => Some(Self::Add),
+            "Replace" => Some(Self::Replace),
+            _ => None,
+        }
+    }
+
+    /// The type of the child `name` of an element of this type, if it is
+    /// walked: an `xmi:Extension` in a Documentation or a Difference, an XMI
+    /// element in an Extension, and an unqualified `difference` or
+    /// `container` in a Difference. A Difference's `target` never is.
+    pub(crate) fn child(self, name: &QName) -> Option<Self> {
+        let is_extension = name.namespace.as_deref() == Some(XMI_NS) && name.local == "Extension";
+        match self {
+            Self::Documentation => is_extension.then_some(Self::Extension),
+            Self::Extension => Self::of_xmi(name),
+            Self::Difference | Self::Add | Self::Replace => {
+                if is_extension {
+                    Some(Self::Extension)
+                } else if name.namespace.is_none()
+                    && matches!(name.local.as_str(), "difference" | "container")
+                {
+                    Some(Self::Difference)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    /// The attributes in no namespace that XMI.xsd types `IDREFS` on this
+    /// type: `target` and `container` on a Difference, with `addition` on an
+    /// Add and `replacement` on a Replace.
+    pub(crate) const fn unqualified_idrefs(self) -> &'static [&'static str] {
+        match self {
+            Self::Documentation | Self::Extension => &[],
+            Self::Difference => &["target", "container"],
+            Self::Add => &["target", "container", "addition"],
+            Self::Replace => &["target", "container", "replacement"],
+        }
+    }
+
+    /// Whether `attr` of an element of this type is an `IDREF` or `IDREFS`
+    /// attribute of XMI.xsd: `xmi:idref` (XMI 2.5.1's namespace) on each,
+    /// and the [`unqualified_idrefs`](Self::unqualified_idrefs) of the type.
+    pub(crate) fn is_reference(self, attr: &Attr) -> bool {
+        match attr.name.namespace.as_deref() {
+            Some(XMI_NS) => attr.name.local == "idref",
+            Some(_) => false,
+            None => self
+                .unqualified_idrefs()
+                .contains(&attr.name.local.as_str()),
+        }
+    }
+}
+
+/// Whether `local`, the name of an attribute in no namespace, is typed
+/// `IDREFS` on some metadata type ([`MetadataType::unqualified_idrefs`]), so
+/// that generated ids skip its tokens (LIB-COMPAT-026).
+pub(crate) fn is_metadata_idref_name(local: &str) -> bool {
+    MetadataType::ALL
+        .iter()
+        .any(|kind| kind.unqualified_idrefs().contains(&local))
+}
+
 /// The preserved content of one element, its holder, or of the document
 /// outside its elements: attributes after the typed ones (for the document,
 /// on `xmi:XMI`), in input order, and children placed among its typed
@@ -139,9 +241,11 @@ pub(crate) struct Preserved {
     /// Derived from the rest: the `xmi:id` value of every element of the
     /// fragments, which stays in the document's id space.
     pub(crate) ids: Vec<ElementId>,
-    /// Derived from the rest: every id an `xmi:idref`, an `href="#id"` or an
-    /// attribute named after a reference end may name, so that no id is
-    /// generated that it would then resolve to.
+    /// Derived from the rest: every id an `xmi:idref`, an `href="#id"`, an
+    /// attribute named after a reference end or an attribute XMI.xsd types
+    /// `IDREFS` on some XMI metadata type (`target`, `container`, `addition`,
+    /// `replacement`) may name, so that no id is generated that it would
+    /// then resolve to.
     pub(crate) references: Vec<ElementId>,
 }
 
@@ -1258,5 +1362,60 @@ mod tests {
             [Closed, Closed],
             "SACM23-XMI-031: a target in an xmi:Documentation is not Skip"
         );
+    }
+
+    /// The one table of XMI.xsd's IDREFS attributes in no namespace, by
+    /// metadata type (complexTypes `Documentation`, `Extension`,
+    /// `Difference`, `Add`, `Replace`), and the names any type gives, which
+    /// generated ids skip. Backs LIB-COMPAT-026.
+    #[test]
+    fn the_reserved_names_are_the_idrefs_xmi_xsd_gives_each_metadata_type() {
+        use super::{MetadataType, is_metadata_idref_name};
+
+        let expected: [(MetadataType, &[&str]); 5] = [
+            (MetadataType::Documentation, &[]),
+            (MetadataType::Extension, &[]),
+            (MetadataType::Difference, &["target", "container"]),
+            (MetadataType::Add, &["target", "container", "addition"]),
+            (
+                MetadataType::Replace,
+                &["target", "container", "replacement"],
+            ),
+        ];
+        assert_eq!(
+            MetadataType::ALL.to_vec(),
+            expected.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
+            "LIB-COMPAT-026: MetadataType::ALL is not every metadata type, in order"
+        );
+        for (kind, names) in expected {
+            assert_eq!(
+                kind.unqualified_idrefs(),
+                names,
+                "LIB-COMPAT-026: the IDREFS attributes XMI.xsd gives {kind:?}"
+            );
+        }
+        for name in ["target", "container", "addition", "replacement"] {
+            assert!(
+                is_metadata_idref_name(name),
+                "LIB-COMPAT-026: {name:?} is typed IDREFS on some metadata type"
+            );
+        }
+        for name in [
+            "position",
+            "extender",
+            "extenderID",
+            "href",
+            "idref",
+            "id",
+            "type",
+            "uuid",
+            "label",
+            "",
+        ] {
+            assert!(
+                !is_metadata_idref_name(name),
+                "LIB-COMPAT-026: {name:?} is typed IDREFS in no namespace on no metadata type"
+            );
+        }
     }
 }

@@ -202,7 +202,8 @@ use crate::model::{
     AbstractClass, AssertionDeclaration, Attr, Bindings, DeclaredType, Document, ElementId,
     ElementKind, Flag, Href, IdGenerator, Item, LangString, Placed, Preserved, Proxy as HeldProxy,
     QName, ReferenceEnd, Region, Role, Scope, StringAttribute, Text, TextRole, changes_scope,
-    declared_bindings, flag_named, is_ncname, reference_end_named, role_named, scope_with,
+    declared_bindings, flag_named, is_metadata_idref_name, is_ncname, reference_end_named,
+    role_named, scope_with,
 };
 
 /// The machine-readable model's spelling of the class
@@ -1618,8 +1619,9 @@ impl Findings<'_, '_> {
 /// The ids a generated one must avoid, in the tree under `element`, on any
 /// element: the value of every `xmi:id`, as [`id_value`] gives it (ADR
 /// 0024), and every id a reference may hold: each token of an attribute in
-/// no namespace named as a reference end, each `xmi:idref` value, trimmed,
-/// and each `href` fragment (ADR 0026). So a dangling reference never
+/// no namespace named as a reference end, or as an attribute XMI.xsd types
+/// `IDREFS` on some XMI metadata type (LIB-COMPAT-026), each `xmi:idref`
+/// value, trimmed, and each `href` fragment (ADR 0026). So a dangling reference never
 /// resolves to a generated element. It refuses nothing, and may hold more
 /// than is read, which only skips more candidates. With them, the `xmi:id`
 /// values that begin with `/`, which no EMF fragment path is
@@ -1652,8 +1654,10 @@ fn reserved_ids<'a>(element: Node<'a, '_>) -> (BTreeSet<&'a str>, BTreeSet<&'a s
 /// The ids `attribute` may name as a reference (ADR 0026, ADR 0033): its
 /// value, trimmed, for an `xmi:idref`; the fragment of an `href`, trimmed;
 /// and each token of an attribute in no namespace named as a reference end,
-/// or as the spelling `argumentationElement` of one (SACM23-XMI-009). None
-/// for any other attribute. `open` says whether it stands in the content
+/// as the spelling `argumentationElement` of one (SACM23-XMI-009), or as an
+/// attribute XMI.xsd types `IDREFS` on some XMI metadata type, such as an
+/// `xmi:Add`'s `addition` (LIB-COMPAT-026), whatever element carries it.
+/// None for any other attribute. `open` says whether it stands in the content
 /// XMI.xsd leaves open ([`walk`]).
 fn reference_tokens<'a>(attribute: &Attribute<'a, '_>, open: bool) -> Vec<&'a str> {
     let value = attribute.value();
@@ -1669,7 +1673,8 @@ fn reference_tokens<'a>(attribute: &Attribute<'a, '_>, open: bool) -> Vec<&'a st
         && (attribute.name() == TEXT_SPELLING
             || ReferenceEnd::ALL
                 .iter()
-                .any(|end| end.name() == attribute.name()))
+                .any(|end| end.name() == attribute.name())
+            || is_metadata_idref_name(attribute.name()))
     {
         id_tokens(value).collect()
     } else {
@@ -2577,6 +2582,12 @@ impl<H: Holder> Kept<H> {
                 kept = kept.saturating_add(preserve::binding_bytes(Some(prefix), uri));
             }
             found.keep_namespace_text(kept, at)?;
+            self.references.extend(
+                reference_tokens(attribute, false)
+                    .into_iter()
+                    .filter(|token| !token.is_empty())
+                    .map(ElementId::new),
+            );
             self.offsets.insert(at);
             self.attributes.push((at, attr));
             return Ok(());

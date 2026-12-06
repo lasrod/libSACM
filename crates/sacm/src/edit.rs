@@ -1906,9 +1906,10 @@ pub enum EditError {
     /// - **Fix.** Ids are unique across the whole document, not per parent. Choose another
     ///   id, or leave out `with_id` to have one generated.
     /// - **Ask first.** [`Document::is_id_in_use`] answers this before applying.
-    /// - **A [`CopyElements`]** also refuses with it for an `xmi:id` of the preserved
-    ///   content it copies: one that is not free in the target (in use, or named by a
-    ///   reference), or that names an id the copy changes or drops. `id` is that id.
+    /// - **A [`CopyElements`]** also refuses with it for the preserved content or XMI
+    ///   metadata it copies: when an `xmi:id` in it is not free in the target (in use, or
+    ///   named by a reference), or when a reference in it, such as an `xmi:idref` or an
+    ///   `xmi:Add`'s `addition`, names an id the copy changes or drops. `id` is that id.
     #[non_exhaustive]
     DuplicateId {
         /// The id, as given.

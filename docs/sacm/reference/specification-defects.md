@@ -566,6 +566,14 @@ nothing inside a target is an id, in both modes (SACM23-XMI-031, ADR 0042 amendm
 **Suggested resolution.** Say in §7.6.1 whether its uniqueness rule covers the content of a
 Difference's `target`.
 
+## D34 — XMI 2.5.1 types Replace's position two ways (editorial)
+
+*Found by libSACM (slice 0106, 2026-12-06); a defect of XMI 2.5.1 (formal/15-06-07), not of SACM.*
+
+§7.5.6 (p. 13) declares Replace's `<xsd:attribute name="position" type="xsd:string" use="optional"/>`, while XMI.xsd declares it `<xsd:attribute name="position" type="xsd:integer" use="optional"/>`; both declare Add's `position` as `xsd:integer` (p. 12). No effect on this crate, which keeps metadata as written (ADR 0042).
+
+**Suggested resolution.** Declare Replace's `position` as `xsd:integer` in §7.5.6, as XMI.xsd does and as §7.5.6 does for Add's.
+
 ## Related
 
 - [GSN / SACM metamodel gaps](sacm-gsn-metamodel-gaps.md) — the GSN v3 side, for the SCSC ACWG.
