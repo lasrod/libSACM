@@ -1,8 +1,8 @@
 ---
 slice: 0104
 name: release-hardening
-state: in-progress
-step: implementation
+state: done
+step: closed
 rows: [LIB-QA-020, LIB-QA-021, LIB-QA-022, LIB-QA-023, LIB-QA-024, LIB-SEC-009]
 mode: pr
 ---
@@ -30,8 +30,8 @@ Quality rows: design by `sacm-designer` (2026-12-06), acceptance by the lead. Ba
   `github-actions` update.
 - **`release.yml`**, three jobs, so the job that creates the GitHub release never holds a
   crates.io token:
-  - `check` (read-only): the six tag refusals (LIB-QA-022), the publish dry run, the SBOMs and the release
-    notes; it outputs the version and the tag's commit.
+  - `check` (read-only): the six tag refusals (LIB-QA-022), the publish dry run, the SBOMs and
+    the release notes; it outputs the version and the tag's commit.
   - `publish` (environment `release`, `id-token: write`): crates.io trusted publishing,
     `sacm` then `sacm-cli`, skipping a version the index already has.
   - `github-release` (`contents: write`, attestations): downloads the published `.crate` files,
@@ -65,3 +65,10 @@ Quality rows: design by `sacm-designer` (2026-12-06), acceptance by the lead. Ba
   (YAML parses). SBOM run locally with cargo-cyclonedx 0.5.10: `sacm.cdx.json` and
   `sacm-cli.cdx.json`, CycloneDX 1.5, no dev-dependencies; files deleted. Gate green. Rows
   `implemented`.
+- 2026-12-06 verification: PASS for LIB-QA-020 to 024; FAIL for LIB-SEC-009 (the threat model
+  stated as current what holds only from the next release). Fix round: the verifier's text in
+  `docs/threat-model.md`, `docs/releasing.md` and the CHANGELOG; LIB-QA-005's acceptance names
+  the signed tag; three surviving weakenings logged in `docs/follow-ups.md`.
+- 2026-12-06 re-verification: PASS on 63ce200
+  ([docs/verification/0104-release-hardening.md](../verification/0104-release-hardening.md)).
+  Rows `verified`.
