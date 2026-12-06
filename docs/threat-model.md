@@ -46,7 +46,7 @@ itself, and what it leaves to you.
 | Dependencies | `roxmltree`; `serde` behind a feature; `clap` in the CLI. cargo-deny allows permissive licences and crates.io only, and denies advisories and yanked crates; Dependabot proposes updates weekly | LIB-QA-003 |
 | CI | Every action pinned to a commit SHA; a read-only token by default; Dependabot keeps the pins fresh | LIB-QA-020 |
 | Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main` | LIB-QA-022 |
-| Publishing | crates.io trusted publishing from `release.yml`, after the maintainer approves; no token stored in the repository. Until the first release from CI, the maintainer's API token can also publish (LIB-QA-025) | LIB-QA-021 |
+| Publishing | crates.io trusted publishing from `release.yml`, after the maintainer approves; no token stored in the repository. *Trusted Publishing only* has been on for both crates since 0.5.3, so crates.io refuses an API token for them | LIB-QA-021, LIB-QA-025 |
 | Release contents | A CycloneDX SBOM of each crate, and signed build provenance of each `.crate` | LIB-QA-023 |
 | Posture | OpenSSF Scorecard, weekly and on each push to `main` | LIB-QA-024 |
 

@@ -454,22 +454,23 @@ fn version_triple(version: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some((major, minor, patch))
 }
 
-#[test]
-fn lib_qa_019_the_changelog_keeps_the_dated_0_1_0_section() {
-    const SECTION: &str = "## [0.1.0] - 2026-11-17";
+/// Asserts, for the row `row`, that `CHANGELOG.md` holds the published
+/// section line `section` exactly once, after the first `## [Unreleased]`,
+/// and that the workspace version is `minimum` or later.
+fn assert_dated_section(section: &str, minimum: (u64, u64, u64), row: &str) {
     let changelog = read("CHANGELOG.md");
     let lines: Vec<&str> = changelog.lines().collect();
 
     let sections: Vec<usize> = lines
         .iter()
         .enumerate()
-        .filter(|(_, line)| **line == SECTION)
+        .filter(|(_, line)| **line == section)
         .map(|(index, _)| index)
         .collect();
     assert_eq!(
         sections.len(),
         1,
-        "LIB-QA-019: CHANGELOG.md must hold the line {SECTION:?} exactly once, as published; \
+        "{row}: CHANGELOG.md must hold the line {section:?} exactly once, as published; \
          it holds it on lines {:?}",
         sections.iter().map(|index| index + 1).collect::<Vec<_>>()
     );
@@ -477,7 +478,7 @@ fn lib_qa_019_the_changelog_keeps_the_dated_0_1_0_section() {
     let unreleased = lines.iter().position(|line| *line == "## [Unreleased]");
     assert!(
         unreleased.is_some_and(|unreleased| unreleased < sections[0]),
-        "LIB-QA-019: {SECTION:?} (line {}) must come after the first `## [Unreleased]` \
+        "{row}: {section:?} (line {}) must come after the first `## [Unreleased]` \
          (line {:?})",
         sections[0] + 1,
         unreleased.map(|index| index + 1)
@@ -486,16 +487,21 @@ fn lib_qa_019_the_changelog_keeps_the_dated_0_1_0_section() {
     let workspace = toml_table("Cargo.toml");
     let version = lookup(&workspace, &["workspace", "package", "version"])
         .and_then(toml::Value::as_str)
-        .unwrap_or_else(|| {
-            panic!("LIB-QA-019: Cargo.toml has no string `[workspace.package] version`")
-        });
+        .unwrap_or_else(|| panic!("{row}: Cargo.toml has no string `[workspace.package] version`"));
     let triple = version_triple(version).unwrap_or_else(|| {
-        panic!("LIB-QA-019: `[workspace.package] version` {version:?} is not `major.minor.patch`")
+        panic!("{row}: `[workspace.package] version` {version:?} is not `major.minor.patch`")
     });
+    let (major, minor, patch) = minimum;
     assert!(
-        triple >= (0, 1, 0),
-        "LIB-QA-019: `[workspace.package] version` {version:?} is older than the published 0.1.0"
+        triple >= minimum,
+        "{row}: `[workspace.package] version` {version:?} is older than the published \
+         {major}.{minor}.{patch}"
     );
+}
+
+#[test]
+fn lib_qa_019_the_changelog_keeps_the_dated_0_1_0_section() {
+    assert_dated_section("## [0.1.0] - 2026-11-17", (0, 1, 0), "LIB-QA-019");
 }
 
 #[test]
@@ -526,4 +532,124 @@ fn lib_qa_019_the_version_triple_compares_numerically() {
             "LIB-QA-019: {bad:?} is not a version"
         );
     }
+}
+
+#[test]
+fn lib_qa_025_the_changelog_keeps_the_dated_0_5_3_section() {
+    assert_dated_section("## [0.5.3] - 2026-12-06", (0, 5, 3), "LIB-QA-025");
+}
+
+/// The list item of `text` whose first line holds `marker`: that line and the
+/// lines after it, up to the next line that starts a top-level list item
+/// (`- `) or a heading (`#`), or the end of `text`. Indented lines, such as
+/// numbered sub-steps, belong to the item. `None` if no line holds `marker`.
+fn list_item(text: &str, marker: &str) -> Option<String> {
+    let mut lines = text.lines().skip_while(|line| !line.contains(marker));
+    let first = lines.next()?;
+    let rest = lines.take_while(|line| !line.starts_with("- ") && !line.starts_with('#'));
+    Some(
+        std::iter::once(first)
+            .chain(rest)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
+#[test]
+fn lib_qa_025_the_docs_describe_publishing_after_the_first_release_from_ci() {
+    const THREAT_MODEL: &str = "docs/threat-model.md";
+    const RELEASING: &str = "docs/releasing.md";
+    const FALLBACK: &str = "**Without the workflow:**";
+    let mut problems = Vec::new();
+
+    let threat_model = read(THREAT_MODEL);
+    if threat_model.contains("Until the first release from CI") {
+        problems.push(format!(
+            "{THREAT_MODEL} still holds \"Until the first release from CI\""
+        ));
+    }
+    match threat_model
+        .lines()
+        .find(|line| line.starts_with("| Publishing |"))
+    {
+        None => problems.push(format!(
+            "{THREAT_MODEL} has no table row that starts `| Publishing |`"
+        )),
+        Some(row) if !row.contains("Trusted Publishing only") => problems.push(format!(
+            "{THREAT_MODEL}'s `| Publishing |` row does not name \"Trusted Publishing only\": \
+             {row:?}"
+        )),
+        Some(_) => {}
+    }
+
+    let releasing = read(RELEASING);
+    if releasing.contains("After the first release from CI") {
+        problems.push(format!(
+            "{RELEASING} still holds \"After the first release from CI\""
+        ));
+    }
+    match list_item(&releasing, FALLBACK) {
+        None => problems.push(format!("{RELEASING} has no line holding `{FALLBACK}`")),
+        Some(item) => {
+            for needed in ["Trusted Publishing only", "revoke"] {
+                if !item.contains(needed) {
+                    problems.push(format!(
+                        "{RELEASING}'s `{FALLBACK}` item does not name {needed:?}: {item:?}"
+                    ));
+                }
+            }
+        }
+    }
+
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-025: the docs must describe publishing after the first release from CI; \
+         {} problem(s): {problems:#?}",
+        problems.len()
+    );
+}
+
+#[test]
+fn lib_qa_025_the_fallback_item_ends_at_the_next_item() {
+    const MARKER: &str = "**Without the workflow:**";
+    let text = "## When something fails\n\
+                \n\
+                - **Earlier:** revoke nothing here.\n\
+                - **Without the workflow:** turn Trusted Publishing only off:\n\
+                \x20 1. first sub-step;\n\
+                \x20 2. last sub-step.\n\
+                - **Next:** revoke the token.\n";
+    let item = list_item(text, MARKER);
+    assert_eq!(
+        item.as_deref(),
+        Some(
+            "- **Without the workflow:** turn Trusted Publishing only off:\n  \
+             1. first sub-step;\n  2. last sub-step."
+        ),
+        "LIB-QA-025: the item is its line and its sub-steps, up to the next item"
+    );
+    assert!(
+        !item.as_deref().unwrap_or_default().contains("revoke"),
+        "LIB-QA-025: a \"revoke\" in the item before or after does not count"
+    );
+
+    let before_heading = "- **Without the workflow:** a\n  1. b\n## Then revoke\n";
+    assert_eq!(
+        list_item(before_heading, MARKER).as_deref(),
+        Some("- **Without the workflow:** a\n  1. b"),
+        "LIB-QA-025: a heading ends the item"
+    );
+
+    let at_the_end = "- **Without the workflow:** a\n  1. b, then revoke";
+    assert_eq!(
+        list_item(at_the_end, MARKER).as_deref(),
+        Some(at_the_end),
+        "LIB-QA-025: the end of the text ends the last item"
+    );
+
+    assert_eq!(
+        list_item("- **With the workflow:** revoke\n", MARKER),
+        None,
+        "LIB-QA-025: no line holds the marker, so there is no item"
+    );
 }

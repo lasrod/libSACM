@@ -10262,10 +10262,20 @@ title = "The first release from CI"
 requirement = "The next release is published by `release.yml` (LIB-QA-021 to LIB-QA-023); afterwards \"Trusted Publishing only\" is on for both crates and the API token used by hand is revoked."
 source = "The maintainer, 2026-12-05 (item 2); LIB-QA-019 pattern. GitHub runs `release.yml` only from a tag whose commit contains it, so only a real release proves it."
 kind = "quality"
-status = "planned"
+status = "implemented"
 depends_on = ["LIB-QA-021", "LIB-QA-022", "LIB-QA-023"]
-notes = "Stays planned until the next release; acceptance is written then (run URL, both crates published by the workflow, the five assets, `gh attestation verify`, Trusted Publishing only on)."
-
+code = ["docs/releasing.md", "docs/threat-model.md"]
+tests = [
+  "xtask/tests/release.rs::lib_qa_025_the_changelog_keeps_the_dated_0_5_3_section",
+  "xtask/tests/release.rs::lib_qa_025_the_docs_describe_publishing_after_the_first_release_from_ci",
+  "xtask/tests/release.rs::lib_qa_025_the_fallback_item_ends_at_the_next_item",
+]
+acceptance = [
+  "Recorded once by the verifier: `release.yml` run 47635883405, for the signed tag `v0.5.3` on `main` at 37dde1b, passed `release checks`, `publish to crates.io` (after the maintainer approved `release`) and `GitHub release`. `sacm` and `sacm-cli` 0.5.3 are on crates.io, not yanked, `sacm` first, each published by trusted publishing (crates.io gives `trustpub_data.provider` `github`). The GitHub release `v0.5.3` is titled \"sacm 0.5.3\", is published and immutable, and holds the five assets. `gh attestation verify` passes for each `.crate` asset with signer workflow `release.yml` at `refs/tags/v0.5.3`, and each `.crate` asset equals the one on crates.io byte for byte. GitHub reports the tag as verified. docs.rs has built `sacm` 0.5.3. crates.io gives `trustpub_only: true` for both crates. The maintainer revoked the API token that published by hand and ran `cargo logout` (2026-12-06).",
+  "`lib_qa_025_the_changelog_keeps_the_dated_0_5_3_section` (`xtask/tests/release.rs`): CHANGELOG.md holds the line `## [0.5.3] - 2026-12-06` exactly once, after the first `## [Unreleased]`, and the workspace version is 0.5.3 or later.",
+  "`lib_qa_025_the_docs_describe_publishing_after_the_first_release_from_ci` (`xtask/tests/release.rs`): `docs/threat-model.md` does not hold \"Until the first release from CI\", and its table row that starts `| Publishing |` names \"Trusted Publishing only\"; `docs/releasing.md` does not hold \"After the first release from CI\", and its line holding `**Without the workflow:**` (with the lines of its item up to the next item) names \"Trusted Publishing only\" and \"revoke\".",
+]
+notes = "Closed after release 0.5.3, the first release from CI (slice 0107)."
 [[row]]
 id = "LIB-DOC-016"
 area = "DOC"
