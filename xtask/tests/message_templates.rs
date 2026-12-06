@@ -90,8 +90,10 @@ const HEADING: &str = "## Message templates";
 /// Unread 19, Write 7; and slice 0077 adds `SACM-SEC-003/attributes` (Read;
 /// LIB-SEC-007, ADR 0041 amendment 2): Read 77, Unread 19, Write 7; and
 /// slice 0082 adds `SACM-XML-003/unrepresentable-character-in-value` (Write;
-/// LIB-API-013): Read 77, Unread 19, Write 8.
-const REFUSAL_TEMPLATES: usize = 104;
+/// LIB-API-013): Read 77, Unread 19, Write 8; and slice 0108 adds
+/// `SACM-XMI-001/emf-xmi-namespace-root` (Read; SACM23-XMI-033): Read 78,
+/// Unread 19, Write 8.
+const REFUSAL_TEMPLATES: usize = 105;
 
 /// The row of the diagnostic templates (slice 0064).
 const ROW_018: &str = "LIB-API-018";

@@ -9,6 +9,11 @@
 //! Without `--bench`, as `cargo test --benches` runs it, it measures only 444
 //! elements once, with a wide package of 100 Claims, so it stays fast. See
 //! `docs/performance.md` for what each figure is.
+//!
+//! A size must be a positive whole number of elements, and sizes need
+//! `--bench`. Any other argument not starting with `--`, and sizes without
+//! `--bench`, are refused on stderr with exit code 1; other `--` flags are
+//! ignored.
 
 // A benchmark reports on stdout, and a bad argument on stderr.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
@@ -18,6 +23,7 @@ use std::process::ExitCode;
 
 use cap::Cap;
 
+mod arguments;
 mod cases;
 
 use cases::{Figure, Meter, PER_PACKAGE};
@@ -33,21 +39,19 @@ const WIDE: usize = 10_000;
 const RUNS: usize = 15;
 
 fn main() -> ExitCode {
-    let mut bench = false;
-    let mut sizes = Vec::new();
-    for argument in std::env::args().skip(1) {
-        if argument == "--bench" {
-            bench = true;
-        } else if argument.starts_with('-') {
-            // Other flags cargo or a harness passes are not ours.
-        } else if let Ok(size) = argument.parse::<usize>() {
-            sizes.push(size.max(PER_PACKAGE) / PER_PACKAGE * PER_PACKAGE);
-        } else {
-            eprintln!("large_cases: {argument:?} is not a number of elements");
+    let run = match arguments::parse(std::env::args().skip(1)) {
+        Ok(run) => run,
+        Err(message) => {
+            eprintln!("{message}");
             return ExitCode::FAILURE;
         }
-    }
-    let (wide, runs) = if bench {
+    };
+    let mut sizes: Vec<usize> = run
+        .sizes
+        .iter()
+        .map(|&size| size.max(PER_PACKAGE) / PER_PACKAGE * PER_PACKAGE)
+        .collect();
+    let (wide, runs) = if run.bench {
         if sizes.is_empty() {
             sizes.extend_from_slice(SIZES);
         }
@@ -70,10 +74,7 @@ fn main() -> ExitCode {
         .map(|&elements| cases::measure(elements, wide, runs, &meter))
         .collect();
 
-    println!(
-        "large_cases: best of {runs} runs; the wide package of {wide} Claims is a separate \
-         document"
-    );
+    println!("{}", arguments::header(runs, wide));
     print!("{:<22}{:>5}", "elements", "unit");
     for elements in &sizes {
         print!("{elements:>11}");

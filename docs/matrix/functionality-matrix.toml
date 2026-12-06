@@ -6001,6 +6001,7 @@ acceptance = [
   "Fix round (slice 0075a verification, 2026-11-24): names in `http://www.omg.org/XMI` in the content of an `xmi:Extension` (XMI 2.5.1's, or EMF's under the tolerant alias) or in the attributes and content of a Difference's `target` are kept as written in both modes, are no ids and give no SACM-XMI-015; the fixtures `tests/data/compat/emf-names-in-extension.sacm.xmi` and `emf-ids-in-extensions.sacm.xmi` are valid against the generated schema. Controls C4 to C15 pin where SACM-XMI-017 is located, paths to element-kept and preserved targets, the order of href paths among a reference end's targets, later content values, expression hrefs, root paths after XMI metadata, an EMF `xmi:idref` on a root, a second type attribute, EMF metadata written as XMI 2.5.1, TaggedValue `key` and Resource `location` expressions, and an EMF-namespace document element other than `XMI` (`InvalidRoot`). Round 3 (F1 to F7) pins that the first SACM-XMI-017 candidate is first by place, not by element; a path to an untyped child kept whole (SACM-XMI-005); that lowercase `xmi:extension` and every Difference spelling (`Difference`, `difference`, `Add`, `Replace`, `Delete`) open their content; that a Difference opens only an unqualified `target`; and that an EMF `idref` in open content reserves no generated id.",
 ]
 code = ["crates/sacm/src/xmi/roots.rs", "crates/sacm/src/xmi/refusal.rs", "crates/sacm/src/xmi/namespaces.rs", "crates/sacm/src/xmi.rs", "crates/sacm/src/diagnostic.rs", "crates/sacm/src/diagnostic/template.rs", "docs/adr/0044-the-emf-dialect-and-foreign-subclasses.md"]
+notes = "Slice 0108 (SACM23-XMI-033): C15 now expects the template `SACM-XMI-001/emf-xmi-namespace-root`."
 
 [[row]]
 id = "LIB-EDIT-016"
@@ -9290,11 +9291,23 @@ id = "SACM23-XMI-033"
 area = "XMI"
 milestone = "M7"
 title = "The EMF-namespace root refusal names EMF's namespace"
-requirement = "The refusal of a root in EMF's XMI namespace (`http://www.omg.org/XMI`) has its own template naming that namespace, so its English text does not say \"XMI namespace\" for EMF's, as SACM23-XMI-032 did for another template."
+requirement = "A read of a document element in EMF's XMI namespace (`http://www.omg.org/XMI`) whose local name is not `XMI` is still refused in both modes as `ReadError::InvalidRoot` (SACM-XMI-001) at its `<`, with its own template `SACM-XMI-001/emf-xmi-namespace-root` (argument `element`, the name as written), whose English names that namespace: `the document element {element:?} is in the namespace \"http://www.omg.org/XMI\" but is not named XMI, so the document holds no SACM package`. A document element in XMI 2.5.1's namespace keeps `SACM-XMI-001/xmi-namespace-root` and its English byte for byte."
 source = "docs/follow-ups.md (slice 0075a); M7 close audit 2026-11-29; before 1.0, since its own template changes the template id this refusal gives (docs/sacm/diagnostics.md, Stability)"
 kind = "xmi"
-status = "candidate"
+status = "verified"
+verification = "docs/verification/0108-pre-1-0-gaps.md"
 depends_on = ["SACM23-XMI-032", "LIB-COMPAT-002"]
+code = ["crates/sacm/src/xmi/roots.rs", "crates/sacm/src/diagnostic/template.rs"]
+tests = [
+  "crates/sacm/tests/emf_dialect.rs::sacm23_xmi_033_an_emf_namespace_document_element_has_its_own_template",
+  "crates/sacm/tests/emf_dialect.rs::sacm23_xmi_033_an_xmi_2_5_1_namespace_document_element_keeps_its_template_and_english",
+  "crates/sacm/tests/emf_dialect.rs::sacm23_xmi_033_the_catalog_lists_the_template",
+]
+acceptance = [
+  "`sacm23_xmi_033_an_emf_namespace_document_element_has_its_own_template` (`tests/emf_dialect.rs`): `xmi:Documentation`, `emf:Extension` and a default-namespace `ArgumentPackage` in `http://www.omg.org/XMI` are, in both modes, `InvalidRoot` at (1, 1) with template `SACM-XMI-001/emf-xmi-namespace-root`, argument `element` the name as written, and the new English.",
+  "`sacm23_xmi_033_an_xmi_2_5_1_namespace_document_element_keeps_its_template_and_english` (`tests/emf_dialect.rs`): `xmi:Extension` and `x:Documentation` in XMI 2.5.1's namespace keep `SACM-XMI-001/xmi-namespace-root` and its English, in both modes.",
+  "`sacm23_xmi_033_the_catalog_lists_the_template` (`tests/emf_dialect.rs`): `CATALOG_JSON` holds the template's entry as `cargo xtask catalog` writes it.",
+]
 notes = "Not in 0.5.0: found at the M7 close; a template change, so before 1.0."
 
 [[row]]
@@ -9314,11 +9327,21 @@ id = "LIB-API-027"
 area = "API"
 milestone = "M7"
 title = "The auto traits of every returned iterator are pinned"
-requirement = "A test pins `Send + Sync` of every public function's returned `impl Iterator`, so a change that drops them is caught as a break."
+requirement = "A test pins `Send + Sync` of the iterator each public function of `sacm` returns as `impl Trait`: the 11 of 0.5.3 (`Document::roots` and `elements`; `SacmElement::descriptions`, `implementation_constraints`, `notes`, `tagged_values`, `properties`, `children`, `ancestors` and `descendants`; `ElementKind::child_kinds`), so a change that drops either auto trait fails to compile. A scan of `crates/sacm/src` lists every `pub fn` whose return type holds `impl`, and the test fails when that list and the pinned one differ, so a new such function must be pinned too."
 source = "docs/follow-ups.md (slice 0084); M7 close audit 2026-11-29; Rust API Guidelines C-SEND-SYNC"
 kind = "api"
-status = "candidate"
+status = "verified"
+verification = "docs/verification/0108-pre-1-0-gaps.md"
 depends_on = ["LIB-API-021"]
+code = ["crates/sacm/src/model/document.rs", "crates/sacm/src/model/kind.rs"]
+tests = [
+  "crates/sacm/tests/returned_iterators.rs::lib_api_027_every_returned_iterator_is_send_and_sync",
+  "crates/sacm/tests/returned_iterators.rs::lib_api_027_every_public_function_returning_impl_trait_is_pinned",
+]
+acceptance = [
+  "`lib_api_027_every_returned_iterator_is_send_and_sync` (`tests/returned_iterators.rs`): each of the 11 returned iterators is passed to a function bounded `T: Send + Sync`, so dropping either trait fails to compile, and the names passed equal the pinned list.",
+  "`lib_api_027_every_public_function_returning_impl_trait_is_pinned` (`tests/returned_iterators.rs`): a scan of every `pub fn` and `pub const fn` signature under `crates/sacm/src` finds exactly the pinned 11 whose return type holds `impl`; a new one fails the test with a message to pin it.",
+]
 notes = "Not in 0.5.0: found at the M7 close; dropping an auto trait is breaking, so before 1.0."
 
 [[row]]
@@ -10353,11 +10376,25 @@ id = "LIB-PERF-007"
 area = "PERF"
 milestone = "M8"
 title = "The benchmark refuses arguments it does not use"
-requirement = "`cargo bench -p sacm --bench large_cases` refuses, with a message, a size that is not a positive whole number (such as `-5`) and sizes given without `--bench`, instead of ignoring them; its smoke header says `best of 1 run`."
+requirement = "`cargo bench -p sacm --bench large_cases` refuses, with a message on stderr and exit code 1 before measuring anything, an argument that is neither `--bench`, nor another flag starting with `--` (ignored, as cargo or a harness may pass them), nor a positive whole number of elements (such as `-5`, `0` or `abc`), and sizes given without `--bench` (as `cargo test --benches -- 4440` gives them), instead of ignoring them. Its header says `best of 1 run` for the smoke run and `best of 15 runs` under `--bench`."
 source = "docs/follow-ups.md (slice 0099, LIB-PERF-002)"
 kind = "tooling"
-status = "candidate"
+status = "verified"
+verification = "docs/verification/0108-pre-1-0-gaps.md"
 depends_on = ["LIB-PERF-002"]
+code = ["crates/sacm/benches/large_cases/arguments.rs", "crates/sacm/benches/large_cases/main.rs"]
+tests = [
+  "crates/sacm/tests/large_cases_arguments.rs::lib_perf_007_a_size_that_is_not_a_positive_whole_number_is_refused",
+  "crates/sacm/tests/large_cases_arguments.rs::lib_perf_007_sizes_without_bench_are_refused",
+  "crates/sacm/tests/large_cases_arguments.rs::lib_perf_007_flags_and_sizes_read_as_before",
+  "crates/sacm/tests/large_cases_arguments.rs::lib_perf_007_the_header_says_run_or_runs",
+]
+acceptance = [
+  "`lib_perf_007_a_size_that_is_not_a_positive_whole_number_is_refused` (`tests/large_cases_arguments.rs`): `-5`, `-0`, `0`, `abc`, `1.5` and the empty string, with `--bench`, are each refused with `large_cases: {arg:?} is not a positive whole number of elements`; the first bad size is named.",
+  "`lib_perf_007_sizes_without_bench_are_refused` (`tests/large_cases_arguments.rs`): sizes without `--bench` are refused with the message that sizes are measured only with `--bench`; a bad size is named first.",
+  "`lib_perf_007_flags_and_sizes_read_as_before` (`tests/large_cases_arguments.rs`): no arguments, `--bench` alone, and sizes with `--bench` and other `--` flags in any order read as before.",
+  "`lib_perf_007_the_header_says_run_or_runs` (`tests/large_cases_arguments.rs`): the header says `best of 1 run` and `best of 15 runs`.",
+]
 notes = "Benchmark harness only; the library is unchanged."
 
 [[row]]
@@ -10365,11 +10402,21 @@ id = "LIB-SEC-011"
 area = "SEC"
 milestone = "M8"
 title = "A same-file proxy chain is read in linear time"
-requirement = "A test in the style of LIB-SEC-007's linearity test reads, in both modes and within a deadline, a same-file proxy chain as long as the default limits admit, so a size-scaled slowdown that fuzzing's small inputs cannot find is caught."
+requirement = "A test in the style of LIB-SEC-007's linearity test reads, in both modes and each on a worker thread within a deadline, same-file proxy chains of root AssuranceCasePackages `p1`… under `xmi:XMI`, each named and each but the last holding `<assuranceCasePackage xmi:idref=\"p<n+1>\"/>`. Depth is counted as resolved (SACM23-XMI-030), so the longest chain the defaults accept is 254 roots: it reads with no diagnostic and writes and reads back `==`, and 255 are refused at the depth. A chain of 100,000 roots, within the default size limit, is resolved whole before the depth refuses it: both reads, run at once, are `LimitExceeded` for the depth at the name of `p255` within 60 s of their start, so a resolution quadratic in the chain's length, which fuzzing's small inputs cannot find, fails the deadline. The longest chain the size limit admits (242,054 roots) is not read in the gate: it costs about 1.4 GB and 20 s on every run, and the 100,000-root chain already catches a quadratic resolution."
 source = "docs/follow-ups.md (slice 0093 verification, LIB-SEC-004); LIB-SEC-007"
 kind = "security"
-status = "candidate"
+status = "verified"
+verification = "docs/verification/0108-pre-1-0-gaps.md"
 depends_on = ["LIB-SEC-004", "LIB-SEC-007", "SACM23-XMI-030"]
+code = ["crates/sacm/src/xmi/roots.rs"]
+tests = [
+  "crates/sacm/tests/proxy_chain_time.rs::lib_sec_011_the_longest_chain_the_default_limits_accept_reads_and_reads_back_equal",
+  "crates/sacm/tests/proxy_chain_time.rs::lib_sec_011_a_chain_of_100_000_roots_is_resolved_in_time",
+]
+acceptance = [
+  "`lib_sec_011_the_longest_chain_the_default_limits_accept_reads_and_reads_back_equal` (`tests/proxy_chain_time.rs`): in each mode, a chain of 254 roots reads within the deadline with no diagnostic, one root `p1`, 254 elements, each `p<n>`'s parent `p<n-1>`; it writes, reads back `==` and writes the same bytes again; 255 roots are `LimitExceeded` (`Depth`, max 256, `SACM-SEC-003/depth`) at line 1, column 33103, the name of `p255`.",
+  "`lib_sec_011_a_chain_of_100_000_roots_is_resolved_in_time` (`tests/proxy_chain_time.rs`): a chain of 100,000 roots, shorter than `Limits::default().max_input_bytes()`, read in both modes at once on 2 MiB-stack workers, is `LimitExceeded` for the depth at line 1, column 33103 in each, with its English, within 60 s of the start. The seeded quadratic walks (a `check_depth` without its memo, a `mark_cycles` that walks walked roots again) fail the deadline.",
+]
 notes = "A test gap, not a known defect."
 
 [[row]]
@@ -10377,11 +10424,19 @@ id = "LIB-RT-006"
 area = "RT"
 milestone = "M8"
 title = "Property 7 also copies from another document"
-requirement = "LIB-COMPAT-023's property 7 also copies elements, with kept content and XMI metadata, from a second generated document into the first, as a root and into a holder, and asserts that the result writes and reads back equal."
+requirement = "A property beside LIB-COMPAT-023's property 7 copies elements from a second generated document into the first: a read of a second fixture after drawn edits of its own, with kept content (tolerant mode) and XMI metadata (both modes) under namespace bindings the first document lacks or binds otherwise, copied as roots and into holders of the first after its own drawn edits. The result writes in the read's mode, reads back `==` and writes the same bytes again. Fixed seeds and 256 cases per mode; over the run it accepts copies as roots and into holders, copies kept content both ways (tolerant mode) and writes copied XMI metadata."
 source = "docs/follow-ups.md (slice 0093 verification, LIB-COMPAT-023); `lib_compat_023_a_copy_into_a_holder_or_as_a_root_reads_back_equal`"
 kind = "quality"
-status = "candidate"
+status = "verified"
+verification = "docs/verification/0108-pre-1-0-gaps.md"
 depends_on = ["LIB-COMPAT-023", "LIB-RT-004"]
+code = ["crates/sacm/src/edit/copy.rs", "crates/sacm/src/edit/plan.rs", "crates/sacm/src/model/preserved.rs"]
+tests = [
+  "crates/sacm/tests/properties.rs::lib_rt_006_a_document_after_copies_from_a_second_generated_document_writes_and_reads_back_equal",
+]
+acceptance = [
+  "`lib_rt_006_a_document_after_copies_from_a_second_generated_document_writes_and_reads_back_equal` (`tests/properties.rs`): per mode (tolerant seed 40_409, strict seed 40_410), 256 cases of drawn edits to the first fixture and to `TOLERANT_SOURCE`/`STRICT_SOURCE`, then 1 to 4 drawn copies from the second as roots or into holders; every case writes, reads back `==` and writes the same bytes; the tallies show root and holder copies accepted, copied metadata written, and (tolerant) kept content copied both ways. Completing a copied root's or fragment's bindings wrongly fails it.",
+]
 notes = "A test gap; one fixed case covers it today."
 
 [[row]]

@@ -2244,7 +2244,7 @@ fn lib_compat_002_a_path_in_a_resource_location_is_resolved() {
 #[test]
 fn lib_compat_002_an_emf_xmi_namespace_document_element_other_than_xmi_is_invalid_root() {
     // C15: as for XMI 2.5.1's namespace, an element of EMF's other than
-    // `XMI` holds no SACM package.
+    // `XMI` holds no SACM package; its template is its own (SACM23-XMI-033).
     let what = "an EMF xmi:Documentation as the document element";
     let input = format!("<xmi:Documentation xmlns:xmi=\"{EMF_NS}\"/>");
     for mode in MODES {
@@ -2257,7 +2257,7 @@ fn lib_compat_002_an_emf_xmi_namespace_document_element_other_than_xmi_is_invali
             (error.code().as_str(), error.template(), error.location()),
             (
                 "SACM-XMI-001",
-                "SACM-XMI-001/xmi-namespace-root",
+                "SACM-XMI-001/emf-xmi-namespace-root",
                 Some(loc(1, 1))
             ),
             "{ROW}: {what}: a {mode:?} read: the code, template and location"
@@ -2420,4 +2420,131 @@ fn lib_compat_002_an_emf_idref_in_open_content_reserves_no_generated_id() {
         .map(|element| element.id().as_str())
         .collect();
     assert_eq!(ids, ["p", "claim_1"], "{ROW}: {what}: the ids");
+}
+
+// --- SACM23-XMI-033: the EMF-namespace root refusal names EMF's namespace ----------
+
+const XMI_033: &str = "SACM23-XMI-033";
+
+#[test]
+fn sacm23_xmi_033_an_emf_namespace_document_element_has_its_own_template() {
+    let inputs = [
+        (
+            format!("<xmi:Documentation xmlns:xmi=\"{EMF_NS}\"/>"),
+            "xmi:Documentation",
+        ),
+        (
+            format!("<emf:Extension xmlns:emf=\"{EMF_NS}\"/>"),
+            "emf:Extension",
+        ),
+        (
+            format!("<ArgumentPackage xmlns=\"{EMF_NS}\" id=\"a\"/>"),
+            "ArgumentPackage",
+        ),
+    ];
+    for (input, name) in &inputs {
+        let what = format!("{name} in EMF's namespace as the document element");
+        for mode in MODES {
+            let error = refusal(&what, input, mode);
+            assert!(
+                matches!(&error, ReadError::InvalidRoot { element_name, .. } if element_name == name),
+                "{XMI_033}: {what}: a {mode:?} read is not InvalidRoot of {name:?}: {error:?}"
+            );
+            assert_eq!(
+                (error.code().as_str(), error.template(), error.location()),
+                (
+                    "SACM-XMI-001",
+                    "SACM-XMI-001/emf-xmi-namespace-root",
+                    Some(loc(1, 1))
+                ),
+                "{XMI_033}: {what}: a {mode:?} read: the code, template and location"
+            );
+            assert_eq!(
+                arguments_of(error.arguments()),
+                owned(&[("element", name)]),
+                "{XMI_033}: {what}: a {mode:?} read: the arguments"
+            );
+            let display = error.to_string();
+            assert_eq!(
+                display,
+                format!(
+                    "the document element \"{name}\" is in the namespace \"http://www.omg.org/XMI\" \
+                     but is not named XMI, so the document holds no SACM package at line 1, column 1"
+                ),
+                "{XMI_033}: {what}: a {mode:?} read: the English"
+            );
+            assert!(
+                !display.contains("the XMI namespace"),
+                "{XMI_033}: {what}: a {mode:?} read: the English calls EMF's namespace the XMI \
+                 namespace: {display}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sacm23_xmi_033_an_xmi_2_5_1_namespace_document_element_keeps_its_template_and_english() {
+    let inputs = [
+        (
+            format!("<xmi:Extension xmlns:xmi=\"{XMI_NS}\"/>"),
+            "xmi:Extension",
+        ),
+        (
+            format!("<x:Documentation xmlns:x=\"{XMI_NS}\"/>"),
+            "x:Documentation",
+        ),
+    ];
+    for (input, name) in &inputs {
+        let what = format!("{name} in XMI 2.5.1's namespace as the document element");
+        for mode in MODES {
+            let error = refusal(&what, input, mode);
+            assert!(
+                matches!(&error, ReadError::InvalidRoot { element_name, .. } if element_name == name),
+                "{XMI_033}: {what}: a {mode:?} read is not InvalidRoot of {name:?}: {error:?}"
+            );
+            assert_eq!(
+                (error.code().as_str(), error.template(), error.location()),
+                (
+                    "SACM-XMI-001",
+                    "SACM-XMI-001/xmi-namespace-root",
+                    Some(loc(1, 1))
+                ),
+                "{XMI_033}: {what}: a {mode:?} read: the code, template and location"
+            );
+            assert_eq!(
+                arguments_of(error.arguments()),
+                owned(&[("element", name)]),
+                "{XMI_033}: {what}: a {mode:?} read: the arguments"
+            );
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "the document element \"{name}\" is in the XMI namespace but is not xmi:XMI, \
+                     so the document holds no SACM package at line 1, column 1"
+                ),
+                "{XMI_033}: {what}: a {mode:?} read: the English"
+            );
+        }
+    }
+}
+
+#[test]
+fn sacm23_xmi_033_the_catalog_lists_the_template() {
+    // The entry as `cargo xtask catalog` writes it.
+    let entry = r#"    {
+      "id": "SACM-XMI-001/emf-xmi-namespace-root",
+      "code": "SACM-XMI-001",
+      "carrier": "ReadError::InvalidRoot",
+      "arguments": [
+        {
+          "name": "element",
+          "kind": "text"
+        }
+      ],
+      "english": "the document element {element:?} is in the namespace \"http://www.omg.org/XMI\" but is not named XMI, so the document holds no SACM package"
+    }"#;
+    assert!(
+        sacm::diagnostic::CATALOG_JSON.contains(entry),
+        "{XMI_033}: CATALOG_JSON does not hold the entry, as `cargo xtask catalog` writes it:\n{entry}"
+    );
 }

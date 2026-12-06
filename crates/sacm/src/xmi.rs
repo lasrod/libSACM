@@ -916,7 +916,11 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///
 /// What is refused:
 ///
-/// - **Strict** refuses any name in `http://www.omg.org/XMI` as
+/// - **Both modes** refuse a document element in `http://www.omg.org/XMI` other
+///   than `XMI`, such as `xmi:Documentation`, as [`ReadError::InvalidRoot`]
+///   (SACM-XMI-001, `SACM-XMI-001/emf-xmi-namespace-root`): it holds no SACM
+///   package.
+/// - **Strict** refuses any other name in `http://www.omg.org/XMI` as
 ///   [`ReadError::Unsupported`] (SACM-XMI-015), and resolves no path.
 /// - **Except** inside the content of an `xmi:Extension` or of a Difference's
 ///   `target`, which XMI.xsd leaves open: both modes keep it as written.

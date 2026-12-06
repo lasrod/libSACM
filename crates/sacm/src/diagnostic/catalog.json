@@ -1847,6 +1847,18 @@
       "english": "the input has more XML nodes than the node limit of {max}"
     },
     {
+      "id": "SACM-XMI-001/emf-xmi-namespace-root",
+      "code": "SACM-XMI-001",
+      "carrier": "ReadError::InvalidRoot",
+      "arguments": [
+        {
+          "name": "element",
+          "kind": "text"
+        }
+      ],
+      "english": "the document element {element:?} is in the namespace \"http://www.omg.org/XMI\" but is not named XMI, so the document holds no SACM package"
+    },
+    {
       "id": "SACM-XMI-001/no-namespace",
       "code": "SACM-XMI-001",
       "carrier": "ReadError::InvalidRoot",
