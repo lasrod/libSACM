@@ -45,9 +45,10 @@ echo "$(git config user.email) namespaces=\"git\" $(cat "$HOME/.ssh/id_ed25519.p
 On GitHub: Settings → SSH and GPG keys → New SSH key, Key type **Signing Key**, the
 contents of `id_ed25519.pub`. `git config user.email` must be a verified email of the account.
 
-**crates.io: no API tokens.** *Trusted Publishing only* is on in both crates' settings on
-crates.io, which refuses any API token for them. It was turned on, and the token that
-published by hand revoked, after 0.5.3, the first release from CI.
+**crates.io: Trusted Publishing only.** In both crates' settings on crates.io, turn on
+*Trusted Publishing only*, so crates.io refuses any API token for them. It has been on since
+0.5.3, the first release from CI, was published, and the token that had published by hand is
+revoked.
 
 ## Steps
 
@@ -181,4 +182,5 @@ crate downloaded from <https://static.crates.io/crates/sacm/sacm-X.Y.Z.crate>.
   4. `gh release create vX.Y.Z --verify-tag --title "sacm X.Y.Z" --notes-file notes.md`.
 
   Afterwards, revoke the token, run `cargo logout`, and turn *Trusted Publishing only* back
-  on.
+  on. A release made this way has no SBOMs and no provenance, so `gh attestation verify`
+  fails for its crates: say so at the top of its notes.

@@ -1,8 +1,8 @@
 ---
 slice: 0107
 name: first-ci-release
-state: in-progress
-step: implementation
+state: done
+step: closed
 rows: [LIB-QA-025]
 mode: pr
 ---
@@ -36,3 +36,6 @@ token revoked, `cargo logout`). Base: `main` at 37dde1b (release 0.5.3).
   workflow" fallback is a break-glass procedure: turn *Trusted Publishing only* off, use a
   short-lived token, then revoke it, `cargo logout`, and turn the setting back on. No CHANGELOG
   entry: nothing changes for library users. Row `implemented`.
+- 2026-12-06 verification: PASS (`docs/verification/0107-first-ci-release.md`). Four wording
+  findings were fixed with the verifier's text: the break-glass item, the Publishing row, the
+  Scorecard rows Packaging and Signed-Releases, and the one-time setup. Row `verified`.
