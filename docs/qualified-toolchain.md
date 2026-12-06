@@ -11,8 +11,8 @@ what libSACM gives a tool qualification or tool confidence argument, and what it
 - **A tool is rated in its use.** Each scheme below rates a tool by how a project uses it.
   What you rate is the tool that embeds libSACM, in your project.
 - **Built largely by AI agents.** Claude Code agents write and verify most of the code; the
-  maintainer sets direction and merges. A merge needs CI and an independent verifier agent,
-  not a second human review ([loop.md](loop.md)).
+  maintainer sets direction and merges. `main` requires the CI checks; the process in
+  [loop.md](loop.md) adds a PASS from an independent verifier agent, not a second human review.
 
 ## What tool qualification means
 
@@ -24,7 +24,8 @@ what libSACM gives a tool qualification or tool confidence argument, and what it
 | EN 50716:2023 | Railway software; it supersedes EN 50128:2011 | Software tools | T1, T2, T3 |
 
 RTCA, ISO and IEC sell their texts, so DO-178C, DO-330, ISO 26262 and IEC 61508 are cited
-here, not quoted. Read the clauses themselves before you rely on them.
+here, not quoted. Their clause numbers come from public summaries, not from the texts: read
+the clauses themselves before you rely on them.
 
 ### DO-178C and DO-330
 
@@ -38,8 +39,8 @@ here, not quoted. Read the clauses themselves before you rely on them.
 
 ### ISO 26262-8:2018, clause 11
 
-- **Cited, not quoted.** Clause 11, "Confidence in the use of software tools", rates each use
-  case of a tool by its TI and TD, giving a TCL.
+- **Cited, not quoted.** Clause 11, on confidence in the use of software tools, rates each
+  use case of a tool by its TI and TD, giving a TCL.
 
 ### IEC 61508-3:2010, 7.4.4
 
@@ -95,7 +96,7 @@ and this page does not. These questions bear on it:
 | Property tests | Random documents and edit sequences: save and load lose nothing, output is deterministic, a failed edit changes nothing (LIB-RT-004) | [properties.rs](../crates/sacm/tests/properties.rs) |
 | Coverage | Line coverage of the library in CI; it fails below 98% (LIB-QA-004) | [ci.yml](../.github/workflows/ci.yml) |
 | No silent loss | Conforming content is kept or refused, never dropped (D-PRESERVE) | [decisions.md](sacm/decisions.md) |
-| Strict and tolerant | Strict reads and writes SACM 2.3 only, and its output is valid against the SACM XML Schema; tolerant opens other tools' files and reports what it kept (D-STRICT) | [decisions.md](sacm/decisions.md), [conformance statement](sacm/compliance-points.md) |
+| Strict and tolerant | Strict reads and writes SACM 2.3 only, and its output is valid against the SACM XML Schema within the limits of the conformance statement; tolerant opens other tools' files and reports what it kept (D-STRICT) | [decisions.md](sacm/decisions.md), [conformance statement](sacm/compliance-points.md) |
 | Deterministic output | The same document always writes the same bytes (SACM23-XMI-007) | [matrix](matrix/functionality-matrix.md) |
 | Stable diagnostics | Each finding has a stable code and template | [diagnostics.md](sacm/diagnostics.md) |
 | No `unsafe`, no I/O | `unsafe_code = "forbid"` for the workspace; the library touches no file, network or clock (LIB-QA-017) | [Cargo.toml](../Cargo.toml), [threat model](threat-model.md) |

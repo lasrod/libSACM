@@ -14,3 +14,6 @@ release steps. Each disposition is in `docs/slices/0105-docs.md`.
 
 | Source | Where | Finding |
 |---|---|---|
+| Slice 0105 verification (LIB-DOC-016) | `xtask/tests/docs_style.rs` | The white-space normalisation in `lib_doc_016_the_qualified_toolchain_page_says_libsacm_is_not_qualified` has no control for a phrase wrapped across lines (a mutant reading line by line survives). |
+| Slice 0105 verification (LIB-DOC-016, LIB-SEC-009) | `docs/style.md` | Its "By test" list does not name the four-line checks of `docs/threat-model.md` and `docs/qualified-toolchain.md`. |
+| Slice 0105 verification (LIB-SEC-010) | `xtask/tests/supply_chain.rs` | The test does not check that the Scorecard section dates the result it explains, as the requirement says; the date is there today. |
