@@ -43,6 +43,7 @@ Good: each fact is one bullet that opens with its key word.
 | `README.md` and the two crate READMEs | Short: what it is, how to start, and a link to the crate root. The crate README shows the crate root's example (LIB-DOC-001). |
 | [architecture.md](architecture.md) and [sacm/](sacm/) | Generated tables stay as generated. |
 | The [user guide](../crates/sacm/GUIDE.md) and the [SACM primer](../crates/sacm/PRIMER.md) | Every Rust code block runs as a doctest. The primer gives the clause for each concept. |
+| [qualified-toolchain.md](qualified-toolchain.md) | Each quotation names its source, clause and page; a clause that is sold is cited, not quoted. |
 
 Exempt, because they are history and stay as written:
 

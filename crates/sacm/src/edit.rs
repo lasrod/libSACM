@@ -6,9 +6,9 @@
 //! |---|---|
 //! | [`apply`] | Applies one operation and returns its [`Mutation`], or refuses with an [`EditError`]. |
 //! | [`check`] | Says whether `apply` would accept an operation, without changing the document. |
-//! | [`preview`] | Also gives the `Mutation` that `apply` would return, as a [`Preview`]. |
+//! | [`preview`](fn@preview) | Also gives the `Mutation` that `apply` would return, as a [`Preview`]. |
 //! | [`apply_preview`] | Applies a `Preview`, unless the document has changed since (SACM-CMD-003). |
-//! | [`batch`], [`apply_all`] | Apply several operations as one change: a closure's, or a list. |
+//! | [`batch`](fn@batch), [`apply_all`] | Apply several operations as one change: a closure's, or a list. |
 //! | [`preview_batch`], [`preview_all`] | Give the [`BatchMutation`] a batch would return. |
 //!
 //! The operations are listed below: those that [create](#operations-that-create-an-element)
@@ -197,7 +197,7 @@
 //! | [`PackageDeletePolicy`]: an element that contains elements other than `UtilityElement`s | [`RejectIfNonEmpty`](PackageDeletePolicy::RejectIfNonEmpty) | [`DeleteRecursively`](PackageDeletePolicy::DeleteRecursively) | deletes the element and everything it contains |
 //! | [`CrossPackageReferencePolicy`]: a reference like that, whose holder's nearest package is not that of the element it names | [`RejectIfExternalReferencesExist`](CrossPackageReferencePolicy::RejectIfExternalReferencesExist) | [`ApplyReferencePolicy`](CrossPackageReferencePolicy::ApplyReferencePolicy) | leaves the reference to the reference policy |
 //!
-//! - **Ask first.** [`preview`] lists the references to deleted elements, which the
+//! - **Ask first.** [`preview`](fn@preview) lists the references to deleted elements, which the
 //!   delete removes, as [`DanglingReference`]s.
 //! - **The counter is not rewound.** The next generated id is still the smallest unused
 //!   number above the per-kind counter, so generation stays deterministic.
@@ -256,8 +256,8 @@
 //! LIB-EDIT-011). The crate has no history type and no inverse operations.
 //!
 //! - **The rule.** Clone the document, make exactly one atomic call ([`apply`],
-//!   [`apply_preview`], [`batch`] or [`apply_all`]), and push the clone only on `Ok`.
-//! - **One step is one call.** Several `apply` calls are not atomic; use [`batch`]. One
+//!   [`apply_preview`], [`batch`](fn@batch) or [`apply_all`]), and push the clone only on `Ok`.
+//! - **One step is one call.** Several `apply` calls are not atomic; use [`batch`](fn@batch). One
 //!   batch, or an accepted draft ([`CopyElements`] in a batch), is one step.
 //! - **A restored copy is the document before the change.** It is `==` to it and writes
 //!   the same XMI, preserved content included.
@@ -271,6 +271,8 @@
 //!   the ids involved), not a copy of the document.
 //! - **Clone and depth.** Taking a clone costs a few kilobytes plus a pointer per 64
 //!   elements. The application chooses how many steps to keep.
+//! - **Deletes.** A deleted element keeps 16 bytes of the document until the document
+//!   is dropped (ADR 0037 amendment 1).
 //!
 //! ```
 //! use std::collections::VecDeque;
@@ -484,7 +486,7 @@ use plan::{Features, Outcome, Plan};
 /// - **Content is not checked.** No content finding refuses an operation; call
 ///   [`validate`](crate::validation::validate) again after editing.
 /// - **Ask first.** [`check`] gives the same answer without changing the document.
-/// - **The only ways to change a [`Document`]** are `apply`, [`apply_preview`], [`batch`]
+/// - **The only ways to change a [`Document`]** are `apply`, [`apply_preview`], [`batch`](fn@batch)
 ///   and [`apply_all`], outside the unstable `test-support` feature. Each is all or
 ///   nothing.
 ///
@@ -697,7 +699,7 @@ fn apply_planned(
 ///   as they are. A create without `with_id` gets the same id after any number of checks.
 /// - **The caller keeps the operation,** to apply later or to show in a menu.
 /// - **No ids reported.** What the operation would create or change is in the
-///   [`Mutation`] that `apply` returns, or in a [`preview`].
+///   [`Mutation`] that `apply` returns, or in a [`preview`](fn@preview).
 /// - **No validation.** `Ok` does not mean the edited document will have no findings;
 ///   see [`validation::validate`](crate::validation::validate).
 ///
@@ -795,11 +797,11 @@ pub fn preview(document: &Document, operation: &Operation) -> Result<Preview, Ed
     Ok(Preview::new(document.revision(), mutation, dangling))
 }
 
-/// What [`preview`] gave for `delete` in 0.5.2, which walked the whole document: the
-/// reference a test compares [`preview`] of a delete with (LIB-PERF-005).
+/// What [`preview`](fn@preview) gave for `delete` in 0.5.2, which walked the whole document: the
+/// reference a test compares [`preview`](fn@preview) of a delete with (LIB-PERF-005).
 ///
-/// - **For.** A test compares [`preview`] of a delete with it: the same [`Preview`] or the
-///   same [`EditError`].
+/// - **For.** A test compares [`preview`](fn@preview) of a delete with it: the same
+///   [`Preview`] or the same [`EditError`].
 /// - **Not part of the stable API.** Public only under the `test-support` feature; it may
 ///   change or disappear in any release.
 ///
@@ -822,7 +824,7 @@ pub fn preview_delete_by_walk(
     Ok(Preview::new(document.revision(), mutation, dangling))
 }
 
-/// Applies a [`Preview`] taken by [`preview`], if `document` has not changed since
+/// Applies a [`Preview`] taken by [`preview`](fn@preview), if `document` has not changed since
 /// (LIB-EDIT-007, ADR 0031).
 ///
 /// - **Unchanged** means its [`revision`](Document::revision) is still the preview's.
@@ -930,7 +932,7 @@ pub fn batch<E>(
     batch::run(document, operations)
 }
 
-/// Applies `operations`, in order, as one change: [`batch`] over the list,
+/// Applies `operations`, in order, as one change: [`batch`](fn@batch) over the list,
 /// stopping at the first refusal (ADR 0032).
 ///
 /// - **For** operations sent as data, such as a JSON array of [`Operation`]s.
@@ -969,7 +971,7 @@ pub fn apply_all(
     batch(document, |tx| apply_each(tx, operations))
 }
 
-/// Shows what [`batch`] would return for `operations`, without changing
+/// Shows what [`batch`](fn@batch) would return for `operations`, without changing
 /// `document`: the closure runs on a copy (LIB-EDIT-024, ADR 0032).
 ///
 /// - **Gives** the [`BatchMutation`] `batch` would return: each accepted [`Mutation`] with
@@ -1074,7 +1076,7 @@ fn plan<'o>(document: &Document, operation: &'o Operation) -> Result<Plan<'o>, E
     Ok(plan)
 }
 
-/// [`plan`] without its last check, [`check_text`]: the plan of
+/// [`plan`](fn@plan) without its last check, [`check_text`]: the plan of
 /// `apply_unchecked_text`.
 fn plan_unchecked_text<'o>(
     document: &Document,
@@ -1200,7 +1202,7 @@ fn check_new_expressions(document: &Document, features: &Features<'_>) -> Result
     }
 }
 
-/// The plan of `operation` itself, as [`plan`] runs it.
+/// The plan of `operation` itself, as [`plan`](fn@plan) runs it.
 fn plan_operation<'o>(
     document: &Document,
     operation: &'o Operation,

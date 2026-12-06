@@ -158,6 +158,9 @@ named arguments, so that an application can word the message in any language
   - `(a limit of this version)` for SACM-XML-002, SACM-SEC-002, and SACM-XMI-008 and
     SACM-XMI-015 without a row.
   - `(a defect in the input)` for SACM-XMI-003.
+- **For translators.** The `row` argument of `SACM-XMI-002/other-namespace`,
+  `SACM-XMI-008/other-revision-root` and SACM-XMI-015's two namespace templates is not in
+  their English sentence: it fills ROW in the label above. Keep it out of the sentence.
 - **No template.** A diagnostic built with `test-support`'s `Diagnostic::new`, or read from
   JSON that gives no template, as 0.1.0 wrote, has its code's text, such as
   `SACM-MULT-001`, as its template, and no arguments.

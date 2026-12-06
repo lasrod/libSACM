@@ -1,6 +1,6 @@
 //! The delete planner and the LIB-EDIT-026 delete checks of 0.5.2, which walk
 //! the whole document: the reference that `edit::preview_delete_by_walk` gives
-//! a test to compare [`edit::preview`](super::preview) of a delete with
+//! a test to compare [`edit::preview`](fn@super::preview) of a delete with
 //! (LIB-PERF-005).
 //!
 //! Kept verbatim but for the policies, read through `DeleteElement`'s getters.

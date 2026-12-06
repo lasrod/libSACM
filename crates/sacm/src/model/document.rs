@@ -2969,7 +2969,7 @@ impl<'a> Iterator for Descendants<'a> {
 /// A read-only view of one element of a [`Document`].
 ///
 /// Named after SACM's abstract class `SACMElement`
-/// ([`AbstractClass::SACMElement`](super::AbstractClass::SACMElement)), which
+/// ([`AbstractClass::SACMElement`]), which
 /// every [`ElementKind`] specializes.
 ///
 /// A view is a cheap, copyable handle that borrows the document. Everything

@@ -16,7 +16,7 @@ use crate::model::{
 /// - **Three policies, each refusing by default,** so a delete never cascades unless
 ///   asked to (D-POLICY). SACM 2.3 says nothing about editing, so they follow the
 ///   assurance-forge C++ library (ADR 0031).
-/// - **Ask first.** [`edit::preview`](super::preview) shows what it would do;
+/// - **Ask first.** [`edit::preview`](fn@super::preview) shows what it would do;
 ///   [`edit::apply_preview`](super::apply_preview) applies that preview.
 /// - **Refusals.** [`apply`](super::apply#deletes) lists the checks, in order.
 /// - **Names that stay.** Then, under every policy, it refuses a reference end of a

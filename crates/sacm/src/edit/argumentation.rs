@@ -94,8 +94,8 @@ impl CreateArgumentReasoning {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -108,8 +108,8 @@ impl CreateArgumentReasoning {
     /// `ArgumentPackage` that details the reasoning.
     ///
     /// It must name an `ArgumentPackage` of the document; otherwise [`apply`](super::apply)
-    /// refuses with [`EditError::ReferenceNotFound`](super::EditError::ReferenceNotFound)
-    /// or [`EditError::WrongReferenceType`](super::EditError::WrongReferenceType).
+    /// refuses with [`EditError::ReferenceNotFound`]
+    /// or [`EditError::WrongReferenceType`].
     #[must_use]
     pub fn with_structure(self, structure: impl Into<ElementId>) -> Self {
         Self {
@@ -248,8 +248,8 @@ impl CreateArtifactReference {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -263,8 +263,8 @@ impl CreateArtifactReference {
     ///
     /// Each must name an `ArtifactElement` of the document (any element but a
     /// `UtilityElement`); otherwise [`apply`](super::apply) refuses with
-    /// [`EditError::ReferenceNotFound`](super::EditError::ReferenceNotFound) or
-    /// [`EditError::WrongReferenceType`](super::EditError::WrongReferenceType).
+    /// [`EditError::ReferenceNotFound`] or
+    /// [`EditError::WrongReferenceType`].
     #[must_use]
     pub fn with_referenced_artifact_elements(
         self,
@@ -395,8 +395,8 @@ impl CreateArgumentGroup {
     /// Gives the new element the id `id` instead of a generated one.
     ///
     /// It must be an XML `NCName` and not already in the document. Otherwise
-    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`](super::EditError::InvalidId)
-    /// or [`EditError::DuplicateId`](super::EditError::DuplicateId).
+    /// [`apply`](super::apply) refuses with [`EditError::InvalidId`]
+    /// or [`EditError::DuplicateId`].
     #[must_use]
     pub fn with_id(self, id: impl Into<ElementId>) -> Self {
         Self {
@@ -410,8 +410,8 @@ impl CreateArgumentGroup {
     ///
     /// Each must name an `ArgumentationElement` of the document; otherwise
     /// [`apply`](super::apply) refuses with
-    /// [`EditError::ReferenceNotFound`](super::EditError::ReferenceNotFound) or
-    /// [`EditError::WrongReferenceType`](super::EditError::WrongReferenceType).
+    /// [`EditError::ReferenceNotFound`] or
+    /// [`EditError::WrongReferenceType`].
     #[doc(alias = "argumentElement")]
     #[must_use]
     pub fn with_group_members(self, ids: impl IntoIterator<Item = impl Into<ElementId>>) -> Self {

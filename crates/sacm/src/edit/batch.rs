@@ -8,7 +8,7 @@ use crate::compare::element_differs;
 use crate::diagnostic::Code;
 use crate::model::{Document, ElementId, SacmElement};
 
-/// The operations of one [`batch`](super::batch), applied so far to a
+/// The operations of one [`batch`](fn@super::batch), applied so far to a
 /// private copy of the document.
 ///
 /// - **[`apply`](Self::apply)** applies one operation and answers as
@@ -115,7 +115,7 @@ impl Batch<'_> {
 }
 
 /// Runs `operations` on `document` as one change, committed exactly when
-/// the closure returns `Ok`: the body of [`edit::batch`](super::batch).
+/// the closure returns `Ok`: the body of [`edit::batch`](fn@super::batch).
 pub(super) fn run<E>(
     document: &mut Document,
     operations: impl FnOnce(&mut Batch<'_>) -> Result<(), E>,

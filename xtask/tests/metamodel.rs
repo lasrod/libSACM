@@ -1330,13 +1330,35 @@ fn inventory_text() -> String {
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("{ROW}: read {}: {e}", path.display()))
 }
 
+/// The inventory's sentence that this test compares it with the model.
+const INVENTORY_TESTED: &str = "A test (row LIB-TOOL-004) compares this page with the pinned \
+                                model; edit it only together with that test.";
+
+/// `text` as one line: each line without its indentation and `>` markers,
+/// joined by single spaces, so rewrapping the same words does not matter.
+fn as_one_line(text: &str) -> String {
+    text.lines()
+        .map(|l| l.trim_start().trim_start_matches('>'))
+        .flat_map(str::split_whitespace)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// The inventory's provenance and the stale bullets of the design brief.
 fn assert_inventory_wording(text: &str) {
+    // Control: the sentence is found when it is wrapped inside a quoted list item.
     assert!(
-        text.contains(
-            "A test (row LIB-TOOL-004) compares this page with the pinned model; edit it only \
-             together with that test."
-        ) && !text.contains("Until this repository has its own"),
+        as_one_line(
+            "> - **Tested.** A test (row LIB-TOOL-004) compares this page\n>   with the pinned \
+             model; edit it only together with that test.\n"
+        )
+        .contains(INVENTORY_TESTED),
+        "{ROW}: the sentence wrapped over two quoted lines must be found as one line"
+    );
+    let one_line = as_one_line(text);
+    assert!(
+        one_line.contains(INVENTORY_TESTED)
+            && !one_line.contains("Until this repository has its own"),
         "{ROW}: {INVENTORY} says that this test compares it with the model"
     );
     assert!(
