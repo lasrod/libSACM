@@ -3,8 +3,46 @@
 How to cut a release of `sacm` and `sacm-cli`, the first (0.1.0) included (LIB-QA-005).
 Both crates share one version, `X.Y.Z` below.
 
-**The publish, the tag and the GitHub release wait for the maintainer's explicit go for
-that version.** Steps 1 to 4 can be prepared without it.
+**The tag, and the approval that publishes, wait for the maintainer's explicit go for that
+version.** Steps 1 to 4 can be prepared without it.
+
+## One-time setup
+
+**crates.io: a trusted publisher for each crate.** For `sacm`, and again for `sacm-cli`:
+the crate's Settings → Trusted Publishing → Add → GitHub.
+
+| Field | Value |
+|---|---|
+| Repository owner | `lasrod` |
+| Repository name | `libSACM` |
+| Workflow filename | `release.yml` |
+| Environment | `release` |
+
+**GitHub: the `release` environment.** Settings → Environments → New environment `release`:
+
+- **Required reviewers:** the maintainer. Leave *Prevent self-review* off.
+- **Deployment branches and tags:** *Selected branches and tags*, one Tag rule, `v*`.
+- **Administrators bypass:** off. **Secrets:** none.
+
+**GitHub: release tags and releases.** A tag ruleset for `v*` restricts creations, updates
+and deletions, with Repository admin as the bypass; Settings → General → Releases → *Enable
+release immutability*.
+
+**A signing key.** Release tags are SSH-signed (Git 2.34 or later):
+
+```sh
+git config --global gpg.format ssh
+git config --global user.signingkey "$HOME/.ssh/id_ed25519"
+git config --global tag.gpgSign true
+git config --global gpg.ssh.allowedSignersFile "$HOME/.ssh/allowed_signers"
+echo "$(git config user.email) namespaces=\"git\" $(cat "$HOME/.ssh/id_ed25519.pub")" >> "$HOME/.ssh/allowed_signers"
+```
+
+On GitHub: Settings → SSH and GPG keys → New SSH key, Key type **Signing Key**, the
+contents of `id_ed25519.pub`. `git config user.email` must be a verified email of the account.
+
+**After the first release from CI:** turn on *Trusted Publishing only* in both crates'
+settings on crates.io, and revoke the API token that published by hand.
 
 ## Steps
 
@@ -80,53 +118,56 @@ pull request, as usual.
 ### 5. Tag the release
 
 On `main`, once `git log -1` shows the merge of the release pull request (if anything was
-merged after it, stop and start again from step 1):
+merged after it, stop and start again from step 1). If the go comes on a later day than the
+step 4 merge, re-date the CHANGELOG section in a new release PR first.
 
 ```sh
 git switch main && git pull
-git tag -a vX.Y.Z -m "sacm X.Y.Z"
+git tag -s vX.Y.Z -m "sacm X.Y.Z"
+git tag -v vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-**Check:** `git show vX.Y.Z` shows an annotated tag on the release commit.
+**Check:** `git tag -v` reports a good signature, and GitHub shows the tag as Verified.
 
-### 6. Publish
+### 6. Approve the publish
 
-If the go comes on a later day than the step 4 merge, re-date the CHANGELOG section in a
-new release PR first. Publish `sacm` first, because `sacm-cli` depends on it:
+The tag starts `release.yml`. Its `release checks` job refuses a tag that is not
+`v<workspace version>`, not annotated and signed with a key GitHub verifies, or not on
+`main`; it runs the dry run and writes the SBOMs and the release notes. Then
+`publish to crates.io` waits: open the run, *Review deployments*, approve `release`.
 
-```sh
-cargo publish -p sacm
-```
-
-Wait until `sacm X.Y.Z` is on <https://crates.io/crates/sacm>, then:
-
-```sh
-cargo publish -p sacm-cli
-```
+It publishes `sacm`, then `sacm-cli`, with a 30-minute token from crates.io's trusted
+publishing; no token is stored anywhere.
 
 **Check:** both versions are on crates.io, and the `sacm` docs build on docs.rs.
 
-### 7. Create the GitHub release
+### 7. Check the GitHub release
 
-Save the `## [X.Y.Z]` section of `CHANGELOG.md`, without its heading, to a file such as
-`notes.md`, then:
+The `GitHub release` job creates the release `vX.Y.Z`, titled "sacm X.Y.Z", with the
+CHANGELOG section as its notes and five assets: `sacm-X.Y.Z.crate`, `sacm-cli-X.Y.Z.crate`,
+their CycloneDX SBOMs `sacm-X.Y.Z.cdx.json` and `sacm-cli-X.Y.Z.cdx.json`, and the
+provenance bundle `sacm-X.Y.Z.sigstore.json`.
 
-```sh
-gh release create vX.Y.Z --verify-tag --title "sacm X.Y.Z" --notes-file notes.md
-```
-
-**Check:** the release appears at <https://github.com/lasrod/libSACM/releases>, on tag
-`vX.Y.Z`.
+**Check:** `gh attestation verify sacm-X.Y.Z.crate --repo lasrod/libSACM` passes for the
+crate downloaded from <https://static.crates.io/crates/sacm/sacm-X.Y.Z.crate>.
 
 ## When something fails
 
-- **Before the publish (steps 1 to 5):** fix the problem and start again from the failed
-  step. To move a pushed tag that no one has published from, delete it with
-  `git push --delete origin vX.Y.Z` and `git tag -d vX.Y.Z`.
+- **`release checks` fails:** nothing was published. Fix the problem and start again from
+  the failed step. To move a pushed tag, delete it with `git push --delete origin vX.Y.Z`
+  and `git tag -d vX.Y.Z`.
+- **`publish to crates.io` fails half-way:** use *Re-run failed jobs*. A version already
+  on crates.io is skipped. If `sacm-cli`'s sources had to change, release the next patch
+  version of both crates.
+- **`GitHub release` fails:** delete any draft (`gh release delete vX.Y.Z --yes`, which
+  keeps the tag), then use *Re-run failed jobs*.
 - **A mistake in a published version:** never re-publish it. Fix it on `main` and
   release the next patch version. Yanking does not fix a version; yank one only if new
   builds must not pick it (for example, it loses data), and only after the fix is out.
-- **`sacm` is published but `sacm-cli` fails:** fix the problem and publish `sacm-cli`
-  alone at the same version, if its sources are unchanged. If they had to change,
-  release the next patch version of both crates.
+- **Without the workflow:** only while *Trusted Publishing only* is off. Publish `sacm`
+  first, because `sacm-cli` depends on it, then create the release by hand:
+  1. `cargo publish -p sacm`;
+  2. once `sacm X.Y.Z` is on <https://crates.io/crates/sacm>, `cargo publish -p sacm-cli`;
+  3. save the `## [X.Y.Z]` section of `CHANGELOG.md`, without its heading, as `notes.md`;
+  4. `gh release create vX.Y.Z --verify-tag --title "sacm X.Y.Z" --notes-file notes.md`.

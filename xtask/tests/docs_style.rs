@@ -24,6 +24,8 @@
 //!   `PRIMER.md` (LIB-DOC-005) keep the four-line rule, run as doctests,
 //!   ship with the crate and are linked from the crate root; the guide or
 //!   the crate README names each example (LIB-DOC-004).
+//! - **The threat model.** `docs/threat-model.md` keeps the four-line rule
+//!   (LIB-SEC-009).
 //!
 //! The paragraph classifier is a function over a document's lines; its rules
 //! are pinned by synthetic snippets. Nothing on disk is changed.
@@ -2978,5 +2980,23 @@ fn lib_doc_004_the_guide_or_readme_lists_every_example() {
         missing.is_empty(),
         "LIB-DOC-004: {GUIDE} or {SACM_README} must name each example of \
          crates/sacm/examples/; not named: {missing:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-SEC-009: the threat model
+// ---------------------------------------------------------------------------
+
+/// The threat model (LIB-SEC-009).
+const THREAT_MODEL: &str = "docs/threat-model.md";
+
+#[test]
+fn lib_sec_009_the_threat_model_keeps_the_four_line_rule() {
+    let problems = short_prose_problems(THREAT_MODEL);
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-009: {THREAT_MODEL} must exist, and no prose paragraph or list item in it may \
+         run over {MAX_LINES} display lines of {DISPLAY_WIDTH} characters (docs/style.md). \
+         Found: {problems:#?}"
     );
 }

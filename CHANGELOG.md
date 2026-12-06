@@ -12,6 +12,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Releases come signed, from CI, with a CycloneDX SBOM of each crate and signed build
+  provenance; how to verify one is in `docs/releasing.md` [LIB-QA-021, LIB-QA-022, LIB-QA-023].
+
 ### Changed
 
 - `xmi::write` and `validation::validate` do less work per element: a strict write of 35,520

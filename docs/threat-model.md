@@ -1,0 +1,89 @@
+# Threat model
+
+libSACM reads assurance cases that other people wrote. It treats every input as hostile, has
+no `unsafe` code, does no I/O of its own, and is released from signed tags by a reviewed CI
+workflow. This page lists what it trusts, how it defends itself, and what it leaves to you.
+
+## What libSACM trusts
+
+| Trusted | Because |
+|---|---|
+| The Rust toolchain and standard library | Everything is built with them |
+| Its dependencies, at the versions in `Cargo.lock` | Few, and policed by cargo-deny (LIB-QA-003) |
+| The application that calls it | It chooses the input, the options and what to do with the result |
+| GitHub, crates.io and Sigstore | They host the code, the releases and their provenance |
+
+## What it does not trust
+
+- **Input.** Every byte given to `xmi::read`, in both modes, and every JSON value given to
+  the `serde` implementations.
+- **Content.** Names, ids, references, preserved content and XMI metadata in a document.
+- **Files the CLI is given.** `sacm` reads and writes only the paths on its command line.
+
+## Defences against hostile input
+
+| Threat | Defence | Row |
+|---|---|---|
+| External entities, entity expansion | Any DOCTYPE is refused before anything in it is resolved or expanded | LIB-SEC-001 |
+| Malformed, truncated or non-UTF-8 input | Refused with SACM-XML-001; no panic, no recursion | LIB-SEC-002 |
+| Memory and time exhaustion | Limits: 32 MiB of input, depth 256, 1,000,000 nodes, 256 namespace bindings, 256 attributes per element | LIB-SEC-003, LIB-SEC-007 |
+| Inputs no test foresaw | Fuzzing on each pull request and weekly; crashes become regression tests | LIB-SEC-004 |
+| Well-formedness the parser misses | Checked after the parse | LIB-SEC-005, LIB-SEC-008 |
+| Drift from XML 1.0 | The W3C XML Conformance Test Suite runs in CI | LIB-SEC-006 |
+| A document changed silently on load or save | Conforming content is kept or refused, never dropped | D-PRESERVE |
+
+- **No I/O.** The library touches no file, network, process, thread, clock or environment;
+  clippy denies those APIs in its code (LIB-QA-017). Links to other documents are kept as
+  written and never followed (ADR 0040).
+- **No `unsafe`.** `unsafe_code = "forbid"` holds for the whole workspace. Dependencies may
+  use it.
+
+## Supply chain
+
+| Link | Control | Row |
+|---|---|---|
+| Dependencies | `roxmltree`; `serde` behind a feature; `clap` in the CLI. cargo-deny allows permissive licences and crates.io only, and denies advisories and yanked crates; Dependabot proposes updates weekly | LIB-QA-003 |
+| CI | Every action pinned to a commit SHA; a read-only token by default; Dependabot keeps the pins fresh | LIB-QA-020 |
+| Release tags | Signed; the release workflow refuses an unsigned tag, or one not on `main` | LIB-QA-022 |
+| Publishing | crates.io trusted publishing from `release.yml`, after the maintainer approves; no stored token | LIB-QA-021 |
+| Release contents | A CycloneDX SBOM of each crate, and signed build provenance of each `.crate` | LIB-QA-023 |
+| Posture | OpenSSF Scorecard, weekly and on each push to `main` | LIB-QA-024 |
+
+## Verifying a release
+
+From the first release after 0.5.2, each GitHub release carries the `.crate` files, their
+SBOMs and a provenance bundle. To check that a crate on crates.io came from this
+repository's release workflow:
+
+```sh
+curl -sSfLO https://static.crates.io/crates/sacm/sacm-X.Y.Z.crate
+gh attestation verify sacm-X.Y.Z.crate --repo lasrod/libSACM
+```
+
+The steps are in [releasing.md](releasing.md), step 7.
+
+## Out of scope
+
+- **Truth.** Validation checks SACM's structure and rules, not whether claims hold.
+- **Document integrity.** libSACM neither signs nor verifies SACM files; sign or hash them
+  outside it.
+- **Writing.** `xmi::write` has no limit: its output grows with the document you built.
+- **Your application.** Storage, access control, and how untrusted text is shown.
+- **Repository tooling.** xtask, the fuzz crate and the agent hooks are not shipped; the
+  references xtask fetches are hash-pinned (LIB-TOOL-002).
+- **Timing and other side channels.**
+
+## OpenSSF Scorecard
+
+[Latest results](https://scorecard.dev/viewer/?uri=github.com/lasrod/libSACM). The checks
+the repository does not pass, and why:
+
+| Check | Why |
+|---|---|
+| Code-Review | One maintainer merges pull requests after CI and an independent verification step, without a second human review |
+| Contributors | One maintainer |
+| Fuzzing | Scorecard does not recognise cargo-fuzz; fuzzing runs on each pull request and weekly (LIB-SEC-004) |
+| CII-Best-Practices | No OpenSSF Best Practices badge |
+| SAST | No CodeQL; clippy (pedantic, warnings denied) runs on every pull request |
+| Branch-Protection | `main` uses classic branch protection, which Scorecard reads only with an admin token |
+| Signed-Releases | 8 of 10: releases carry Sigstore bundles, not `.intoto.jsonl` files |
