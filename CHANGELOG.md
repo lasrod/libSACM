@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-06
+
 ### Added
 
 - Releases are published from CI by crates.io trusted publishing, from signed tags, and each
