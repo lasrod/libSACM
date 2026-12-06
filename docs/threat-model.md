@@ -46,7 +46,7 @@ itself, and what it leaves to you.
 | Dependencies | `roxmltree`; `serde` behind a feature; `clap` in the CLI. cargo-deny allows permissive licences and crates.io only, and denies advisories and yanked crates; Dependabot proposes updates weekly | LIB-QA-003 |
 | CI | Every action pinned to a commit SHA; a read-only token by default; Dependabot keeps the pins fresh | LIB-QA-020 |
 | Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main` | LIB-QA-022 |
-| Publishing | crates.io trusted publishing from `release.yml`, after the maintainer approves; no token stored in the repository. Until the first release from CI, the maintainer's API token can also publish (LIB-QA-025) | LIB-QA-021 |
+| Publishing | crates.io trusted publishing from `release.yml`, after the maintainer approves; no token stored in the repository. *Trusted Publishing only* has been on for both crates since 0.5.3 was published, so crates.io refuses an API token for them unless the maintainer turns it off to publish by hand (`docs/releasing.md`, "Without the workflow") | LIB-QA-021, LIB-QA-025 |
 | Release contents | A CycloneDX SBOM of each crate, and signed build provenance of each `.crate` | LIB-QA-023 |
 | Posture | OpenSSF Scorecard, weekly and on each push to `main` | LIB-QA-024 |
 
@@ -88,5 +88,5 @@ published run, on 2026-12-06, scored 6.7 of 10. The checks below 10, and why:
 | CII-Best-Practices | 0 | No OpenSSF Best Practices badge |
 | SAST | 0 | CodeQL default setup (Rust, Python, Actions) was enabled on 2026-12-06; Scorecard looks for it on recently merged pull requests |
 | CI-Tests | 8 | Scorecard found CI tests on 7 of 8 recently merged pull requests |
-| Packaging | -1 | No result: `release.yml` publishes with `cargo publish`, and Scorecard counts a publishing workflow once it has run successfully, which the first release from CI does (LIB-QA-025) |
-| Signed-Releases | -1 | No result: no release has assets yet. From the release after 0.5.2, each carries `sacm-X.Y.Z.sigstore.json`, which Scorecard counts as a signature |
+| Packaging | -1 | No result in that run, made before 0.5.3: Scorecard counts a publishing workflow once it has run successfully, and `release.yml` first did so for 0.5.3 (LIB-QA-025) |
+| Signed-Releases | -1 | No result in that run, made before 0.5.3, when no release had assets. From 0.5.3, each release carries `sacm-X.Y.Z.sigstore.json`, which Scorecard counts as a signature |

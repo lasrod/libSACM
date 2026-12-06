@@ -45,8 +45,10 @@ echo "$(git config user.email) namespaces=\"git\" $(cat "$HOME/.ssh/id_ed25519.p
 On GitHub: Settings → SSH and GPG keys → New SSH key, Key type **Signing Key**, the
 contents of `id_ed25519.pub`. `git config user.email` must be a verified email of the account.
 
-**After the first release from CI:** turn on *Trusted Publishing only* in both crates'
-settings on crates.io, and revoke the API token that published by hand.
+**crates.io: Trusted Publishing only.** In both crates' settings on crates.io, turn on
+*Trusted Publishing only*, so crates.io refuses any API token for them. It has been on since
+0.5.3, the first release from CI, was published, and the token that had published by hand is
+revoked.
 
 ## Steps
 
@@ -169,9 +171,16 @@ crate downloaded from <https://static.crates.io/crates/sacm/sacm-X.Y.Z.crate>.
 - **A mistake in a published version:** never re-publish it. Fix it on `main` and
   release the next patch version. Yanking does not fix a version; yank one only if new
   builds must not pick it (for example, it loses data), and only after the fix is out.
-- **Without the workflow:** only while *Trusted Publishing only* is off. Publish `sacm`
-  first, because `sacm-cli` depends on it, then create the release by hand:
+- **Without the workflow:** break glass, only when the workflow cannot publish. First, in
+  both crates' settings on crates.io, turn *Trusted Publishing only* off. Create an API
+  token scoped to `publish-update` for `sacm` and `sacm-cli`, with a short expiry, and
+  `cargo login` with it. Publish `sacm` first, because `sacm-cli` depends on it, then create
+  the release by hand:
   1. `cargo publish -p sacm`;
   2. once `sacm X.Y.Z` is on <https://crates.io/crates/sacm>, `cargo publish -p sacm-cli`;
   3. save the `## [X.Y.Z]` section of `CHANGELOG.md`, without its heading, as `notes.md`;
   4. `gh release create vX.Y.Z --verify-tag --title "sacm X.Y.Z" --notes-file notes.md`.
+
+  Afterwards, revoke the token, run `cargo logout`, and turn *Trusted Publishing only* back
+  on. A release made this way has no SBOMs and no provenance, so `gh attestation verify`
+  fails for its crates: say so at the top of its notes.
