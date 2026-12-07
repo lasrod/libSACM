@@ -44,8 +44,10 @@ it, or ignore it inline with `# zizmor: ignore[<audit>] <reason>`. To run it loc
 
 ```sh
 cargo install zizmor --locked --version 1.33.1
-zizmor .
+zizmor --gh-token "$(gh auth token)" .
 ```
+
+Without a token zizmor skips its online audits, which CI runs.
 
 ## Semver checks
 

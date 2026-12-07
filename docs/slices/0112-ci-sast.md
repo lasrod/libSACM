@@ -76,3 +76,13 @@ v0.9.2 (zizmor 1.33.1, locked by hash inside the action).
 - 2026-12-08 LIB-QA-030 stays `tests-failing`: its test also requires the gate line in
   `CLAUDE.md`, the maintainer's file, and the lead has asked before editing it. The CI
   step and the `CONTRIBUTING.md` line are in.
+- 2026-12-08 verification, round 1 (with slice 0113): LIB-QA-028, -031 and -032 PASS;
+  LIB-QA-029 FAIL; LIB-QA-030 partial, as expected.
+  - zizmor's online audits, which the offline local run skips, report 17
+    `ref-version-mismatch` findings: the `dtolnay/rust-toolchain` pin is the tag `v1`, not
+    the head of `master`. Fix by the lead (workflow text): the comment is `# v1`.
+  - `CONTRIBUTING.md` gives the local command with a token, so the online audits run.
+  - CI's test job runs with `--no-fail-fast`, so one red test no longer hides the other
+    test binaries.
+  - LIB-QA-028 and LIB-QA-032 become `verified` once the lead records the settings and
+    the runs; LIB-QA-029 once `zizmor` is green on the pull request.
