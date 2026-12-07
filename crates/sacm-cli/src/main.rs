@@ -589,13 +589,17 @@ fn write_output(path: &Path, text: &str, err: &mut impl Write) -> Result<(), (u8
 ///   creates that file; a rename would replace the link.
 /// - **A path that cannot be examined** for another reason than that nothing
 ///   is there, such as `NUL` on Windows, is written in place as well.
-/// - **A read-only file** is refused, since a rename would replace it.
-/// - **An existing file keeps its permissions;** a new one gets the default
-///   ones.
+/// - **A file this user cannot write is refused,** with the error of opening
+///   it for writing: a rename would replace it, since a rename needs only the
+///   directory's permission.
+/// - **An existing file keeps its permission bits** (the mode on Unix, the
+///   read-only flag on Windows); its owner, group and access-control list
+///   become those of a new file. A new file gets the default permissions.
 ///
-/// Not handled: a killed process can leave the new file, named
-/// `.sacm-<process id>-<n>.tmp`, and the other names of a hard link keep the
-/// old content.
+/// Not handled: the target's directory must allow creating a file, so a
+/// writable file in a directory that does not is refused; a killed process
+/// can leave the new file, named `.sacm-<process id>-<n>.tmp`; and the other
+/// names of a hard link keep the old content.
 fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     let (target, permissions) = match fs::metadata(path) {
         // Nothing is there, unless the path itself is a link to nothing.
@@ -608,18 +612,19 @@ fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) ->
         // `NUL` on Windows.
         Err(_) => return write(&mut File::create(path)?),
         Ok(metadata) if !metadata.is_file() => return write(&mut File::create(path)?),
-        Ok(metadata) if metadata.permissions().readonly() => {
-            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        Ok(metadata) => {
+            // The rename below needs only the directory's permission, so
+            // ask for the file's here. Nothing is written or truncated.
+            OpenOptions::new().write(true).open(path)?;
+            (
+                fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
+                Some(metadata.permissions()),
+            )
         }
-        Ok(metadata) => (
-            fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
-            Some(metadata.permissions()),
-        ),
     };
-    let directory = match target.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    };
+    // A bare file name has the empty parent, which joins to a name in the
+    // current directory.
+    let directory = target.parent().unwrap_or(Path::new(""));
     let (temporary, file) = create_temporary(directory)?;
     let replaced = fill(file, write, permissions).and_then(|()| fs::rename(&temporary, &target));
     if replaced.is_err() {
@@ -647,18 +652,19 @@ fn create_temporary(directory: &Path) -> io::Result<(PathBuf, File)> {
     Err(io::Error::from(io::ErrorKind::AlreadyExists))
 }
 
-/// Writes the content of `file` with `write`, gives it `permissions` if
-/// any, and flushes it to the disk. The file is closed when this returns,
-/// so that it can be renamed or removed on every platform.
+/// Gives `file` `permissions` if any, then writes its content with `write`
+/// and flushes it to the disk. The permissions come first, so that the
+/// content is never in a file with the default ones. The file is closed when
+/// this returns, so that it can be renamed or removed on every platform.
 fn fill(
     mut file: File,
     write: impl FnOnce(&mut File) -> io::Result<()>,
     permissions: Option<Permissions>,
 ) -> io::Result<()> {
-    write(&mut file)?;
     if let Some(permissions) = permissions {
         file.set_permissions(permissions)?;
     }
+    write(&mut file)?;
     file.sync_all()
 }
 
@@ -1035,6 +1041,202 @@ mod tests {
         let created = directory.join("new.xmi");
         let failed = replace_file(&created, |_| Err(io::Error::other("the writer failed")));
         assert!(failed.is_err());
+        assert_eq!(names_in(&directory), ["out.xmi"]);
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    /// A new, empty directory under `target/tmp`, named for this process.
+    fn fresh_directory(name: &str) -> PathBuf {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp")
+            .join(format!("sacm-cli-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        assert!(fs::create_dir_all(&directory).is_ok());
+        directory
+    }
+
+    /// The names of the entries of `directory`, sorted.
+    fn sorted_names_in(directory: &Path) -> Vec<String> {
+        let mut names = names_in(directory);
+        names.sort();
+        names
+    }
+
+    /// The name `replace_file` gives the new file on its attempt `n`, from 0.
+    fn temporary_name(n: u32) -> String {
+        format!(".sacm-{}-{n}.tmp", std::process::id())
+    }
+
+    // Where the new file of LIB-CLI-008 is and what it is called, which only
+    // the writer can see: beside the target, not in the working directory.
+    #[test]
+    fn the_new_file_is_beside_the_target_and_named_for_the_process() {
+        let directory = fresh_directory("beside");
+        let target = directory.join("out.xmi");
+        assert!(fs::write(&target, "old").is_ok());
+        let current = std::env::current_dir().and_then(fs::canonicalize).ok();
+        assert!(current.is_some());
+        assert_ne!(current, fs::canonicalize(&directory).ok());
+
+        let mut during = Vec::new();
+        let replaced = replace_file(&target, |file| {
+            during = sorted_names_in(&directory);
+            file.write_all(b"new!")
+        });
+        assert!(replaced.is_ok());
+        assert_eq!(during, [temporary_name(0), "out.xmi".to_owned()]);
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("new!"));
+        assert_eq!(names_in(&directory), ["out.xmi"]);
+
+        // The same for a target that does not exist yet.
+        let created = directory.join("new.xmi");
+        let mut during = Vec::new();
+        let replaced = replace_file(&created, |file| {
+            during = sorted_names_in(&directory);
+            file.write_all(b"made")
+        });
+        assert!(replaced.is_ok());
+        assert_eq!(during, [temporary_name(0), "out.xmi".to_owned()]);
+        assert_eq!(fs::read_to_string(&created).ok().as_deref(), Some("made"));
+        assert_eq!(sorted_names_in(&directory), ["new.xmi", "out.xmi"]);
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    // A file that already has the new file's name is not this run's
+    // (LIB-CLI-008): it keeps its bytes, and the next name is used.
+    #[test]
+    fn a_file_with_the_new_files_name_is_kept_and_the_next_name_is_used() {
+        let directory = fresh_directory("retry");
+        let target = directory.join("out.xmi");
+        assert!(fs::write(&target, "old").is_ok());
+        let theirs = directory.join(temporary_name(0));
+        assert!(fs::write(&theirs, "mine").is_ok());
+
+        let mut during = Vec::new();
+        let mut kept = None;
+        let replaced = replace_file(&target, |file| {
+            during = sorted_names_in(&directory);
+            kept = fs::read_to_string(&theirs).ok();
+            file.write_all(b"new!")
+        });
+        assert!(replaced.is_ok());
+        assert_eq!(
+            during,
+            [temporary_name(0), temporary_name(1), "out.xmi".to_owned()]
+        );
+        assert_eq!(kept.as_deref(), Some("mine"));
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("new!"));
+        assert_eq!(fs::read_to_string(&theirs).ok().as_deref(), Some("mine"));
+        assert_eq!(
+            sorted_names_in(&directory),
+            [temporary_name(0), "out.xmi".to_owned()]
+        );
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    // The names tried are 0 to 99 (LIB-CLI-008): 99 is used when the others
+    // are taken, and with all 100 taken nothing is written or changed.
+    #[test]
+    fn the_names_tried_end_at_99_and_then_nothing_is_changed() {
+        let directory = fresh_directory("bound");
+        let target = directory.join("out.xmi");
+        assert!(fs::write(&target, "old").is_ok());
+        for n in 0..99 {
+            let taken = directory.join(temporary_name(n));
+            assert!(fs::write(taken, format!("mine {n}")).is_ok());
+        }
+        let last = directory.join(temporary_name(99));
+
+        let mut made = false;
+        let mut count = 0;
+        let replaced = replace_file(&target, |file| {
+            made = last.is_file();
+            count = names_in(&directory).len();
+            file.write_all(b"new!")
+        });
+        assert!(replaced.is_ok());
+        assert!(made);
+        assert_eq!(count, 101);
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("new!"));
+        assert!(!last.exists());
+
+        assert!(fs::write(&last, "mine 99").is_ok());
+        let mut called = false;
+        let failed = replace_file(&target, |file| {
+            called = true;
+            file.write_all(b"newer")
+        });
+        assert_eq!(
+            failed.map_err(|error| error.kind()),
+            Err(io::ErrorKind::AlreadyExists)
+        );
+        assert!(!called);
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("new!"));
+        for n in 0..100 {
+            let taken = directory.join(temporary_name(n));
+            assert_eq!(fs::read_to_string(taken).ok(), Some(format!("mine {n}")));
+        }
+        assert_eq!(names_in(&directory).len(), 101);
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    // An error creating the new file, other than that its name is taken, is
+    // returned as it is (LIB-CLI-008), and the writer is not called.
+    #[test]
+    fn an_error_creating_the_new_file_is_returned() {
+        let directory = fresh_directory("missing");
+        let target = directory.join("absent").join("out.xmi");
+
+        let mut called = false;
+        let failed = replace_file(&target, |_| {
+            called = true;
+            Ok(())
+        });
+        assert_eq!(
+            failed.map_err(|error| error.kind()),
+            Err(io::ErrorKind::NotFound)
+        );
+        assert!(!called);
+        assert_eq!(names_in(&directory), Vec::<String>::new());
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    // A file this user cannot write is refused by the write probe
+    // (LIB-CLI-008): with the error of opening it, before a new file is made
+    // or the writer is called.
+    #[test]
+    fn a_read_only_target_is_refused_before_anything_is_written() {
+        let directory = fresh_directory("read-only");
+        let target = directory.join("out.xmi");
+        assert!(fs::write(&target, "old").is_ok());
+        let writable = fs::metadata(&target).map(|metadata| metadata.permissions());
+        let Ok(writable) = writable else {
+            panic!("setup: cannot stat the target");
+        };
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        assert!(fs::set_permissions(&target, read_only).is_ok());
+
+        let mut called = false;
+        let failed = replace_file(&target, |file| {
+            called = true;
+            file.write_all(b"new!")
+        });
+        // Cleared before anything is asserted, so that a failure leaves a
+        // directory the next run can remove.
+        assert!(fs::set_permissions(&target, writable).is_ok());
+
+        assert_eq!(
+            failed.map_err(|error| error.kind()),
+            Err(io::ErrorKind::PermissionDenied)
+        );
+        assert!(!called);
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("old"));
         assert_eq!(names_in(&directory), ["out.xmi"]);
 
         let _ = fs::remove_dir_all(&directory);

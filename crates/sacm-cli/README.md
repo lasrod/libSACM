@@ -116,7 +116,8 @@ The contract (ADR 0023):
 - **Not stable:** message texts and the human format.
 - **stdout only.** Every result, an unreadable file included, is the JSON object on
   stdout, and stderr is empty. Only a usage error (exit 2) goes to stderr, as text.
-- **Escapes.** Control and format characters in a string are written as `\uXXXX`.
+- **Escapes.** Besides the escapes JSON requires, control and format characters in a
+  string are written as `\uXXXX`; a parser returns the same string.
 
 ## `sacm roundtrip`
 
@@ -132,8 +133,12 @@ It prints `<file>: round trip ok`, or each problem and then
 - **`--strict`** reads the input in strict mode; input a strict read refuses exits 2.
 - **`-o <out>`** writes the strict output, only when the round trip is faithful. So
   `sacm roundtrip -o` converts a file to the strict form safely.
-- **`-o <out>` replaces `<out>` whole:** it is written beside `<out>` and renamed over it,
-  so a failure leaves the old file. `<out>` may be the input.
+- **`-o <out>` replaces `<out>` whole:** it is written to a new file beside `<out>` and
+  renamed over it, so a failure leaves the old file. `<out>` may be the input.
+  - The directory of `<out>` must allow creating a file.
+  - `<out>` keeps its permission bits, not its owner; a read-only `<out>` is refused.
+  - A device, or a link to a file that does not exist, is written in place.
+  - A killed `sacm` can leave a `.sacm-<process id>-<n>.tmp` file.
 - **Output over the read limits is not checked** (exit 2). The strict form is indented, so
   a file written on few lines can grow past 32 MiB or 1,000,000 XML nodes; use the library
   to raise the limits.

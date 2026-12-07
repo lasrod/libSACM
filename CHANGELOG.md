@@ -45,6 +45,8 @@ All notable changes to this project are documented here. The format follows
   over the read limits; they exited 1 as a failed round trip [LIB-CLI-010].
 - `sacm` prints file names and usage errors with control and format characters escaped, and
   writes them as `\uXXXX` in JSON [LIB-CLI-009].
+- `-o` needs permission to create a file in the output's directory; a replaced output keeps
+  its permission bits, not its owner [LIB-CLI-008].
 
 ### Fixed
 
