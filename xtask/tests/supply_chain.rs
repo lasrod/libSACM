@@ -6685,6 +6685,7 @@ fn lib_sec_019_the_checks_report_each_defect_of_a_mapping() {
             ),
         ],
     );
+    assert_failing_row_control(good);
     // An item added to a table and not to the counts: its section's line,
     // `Total` and the lead paragraph are each out of date.
     let added = swap(
@@ -6710,6 +6711,24 @@ fn lib_sec_019_the_checks_report_each_defect_of_a_mapping() {
     );
     assert_reader_controls();
     assert_published_item_controls();
+}
+
+/// LIB-SEC-019: every status but `verified` needs the mark, not
+/// `implemented` alone: a row whose status is `tests-failing`, cited bare in
+/// the synthetic mapping `good`, is reported.
+fn assert_failing_row_control(good: &str) {
+    let mut failing = mapping_statuses();
+    failing.insert("LIB-QA-030".to_owned(), "tests-failing".to_owned());
+    assert_each_reported(
+        "LIB-SEC-019",
+        |page| cited_row_problems("page.md", page, &failing),
+        good,
+        &[(
+            "a row whose tests fail cited bare",
+            swap(good, "| - |", "| LIB-QA-030 |"),
+            "cites `LIB-QA-030`, whose status is `tests-failing`, without",
+        )],
+    );
 }
 
 /// LIB-SEC-019: the readers the checks stand on read what they must and no

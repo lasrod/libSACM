@@ -11,18 +11,24 @@ the repository: `know_secure_design` and `know_common_errors`.
 
 ## By hand
 
-1. **Start the entry.** Sign in at <https://www.bestpractices.dev> with GitHub and add the
+1. **Wait for the workflows.** Paste once `codeql.yml` and `advisories.yml` are on `main`,
+   CodeQL default setup is off and the `Analyze` checks pass.
+   - Until then four answers are not yet true: `static_analysis`,
+     `static_analysis_common_vulnerabilities`, `static_analysis_often` and
+     `vulnerabilities_fixed_60_days`
+     (LIB-QA-028 (not yet verified), LIB-QA-032 (not yet verified)).
+2. **Start the entry.** Sign in at <https://www.bestpractices.dev> with GitHub and add the
    project `https://github.com/lasrod/libSACM`.
-2. **Paste.** For each criterion below, choose the answer and paste the justification.
-3. **Confirm the two personal answers.** Read the "details" of `know_secure_design` and
+3. **Paste.** For each criterion below, choose the answer and paste the justification.
+4. **Confirm the two personal answers.** Read the "details" of `know_secure_design` and
    `know_common_errors` on the form; answer Met only if they describe you.
-4. **Describe the repository.** Its "About" text on GitHub is empty: add one line that
+5. **Describe the repository.** Its "About" text on GitHub is empty: add one line that
    says what libSACM is.
-5. **Show the badge.** Add the badge the site gives to `README.md`, beside the Scorecard
+6. **Show the badge.** Add the badge the site gives to `README.md`, beside the Scorecard
    badge, and note the project's number here.
-6. **Update the Scorecard table.** When Scorecard next runs, bring the `CII-Best-Practices`
+7. **Update the Scorecard table.** When Scorecard next runs, bring the `CII-Best-Practices`
    line of the threat model's "OpenSSF Scorecard" section up to date (LIB-SEC-010).
-7. **Keep it true.** Re-read the answers before each release. Four depend on the date:
+8. **Keep it true.** Re-read the answers before each release. Four depend on the date:
    `report_responses`, `enhancement_responses`, `vulnerability_report_response` and
    `vulnerabilities_fixed_60_days`.
 
@@ -54,7 +60,7 @@ the repository: `know_secure_design` and `know_common_errors`.
 | `repo_distributed` | SUGGESTED | Met | Git: https://github.com/lasrod/libSACM |
 | `version_unique` | MUST | Met | Each release has its own version number, on crates.io and as a tag: https://github.com/lasrod/libSACM/releases |
 | `version_semver` | SUGGESTED | Met | Semantic Versioning, as the changelog states: https://github.com/lasrod/libSACM/blob/main/CHANGELOG.md |
-| `version_tags` | SUGGESTED | Met | Each release is a signed git tag vX.Y.Z: https://github.com/lasrod/libSACM/tags |
+| `version_tags` | SUGGESTED | Met | Each release is an annotated git tag vX.Y.Z, signed from v0.5.3: https://github.com/lasrod/libSACM/tags |
 | `release_notes` | MUST | Met | CHANGELOG.md has a hand-written section for each release, in the Keep a Changelog format, and each GitHub release carries its section: https://github.com/lasrod/libSACM/blob/main/CHANGELOG.md |
 | `release_notes_vulns` | MUST | N/A | No release has fixed a publicly known vulnerability with a CVE or similar. Security fixes are listed in the changelog all the same. |
 
@@ -104,7 +110,7 @@ the repository: `know_secure_design` and `know_common_errors`.
 | `crypto_pfs` | SHOULD | N/A | libSACM uses no cryptography. |
 | `crypto_password_storage` | MUST | N/A | libSACM stores no passwords and has no users. |
 | `crypto_random` | MUST | N/A | libSACM generates no keys and no nonces. |
-| `delivery_mitm` | MUST | Met | Releases are delivered by crates.io and GitHub over HTTPS, and each crate has signed build provenance; see "Verifying a release" in https://github.com/lasrod/libSACM/blob/main/docs/threat-model.md |
+| `delivery_mitm` | MUST | Met | Releases are delivered by crates.io and GitHub over HTTPS, and from 0.5.3 each crate has signed build provenance; see "Verifying a release" in https://github.com/lasrod/libSACM/blob/main/docs/threat-model.md |
 | `delivery_unsigned` | MUST | Met | No hash is fetched over HTTP. Cargo checks each crate against the checksum crates.io serves over HTTPS, and the release provenance is signed: https://github.com/lasrod/libSACM/blob/main/docs/threat-model.md |
 | `vulnerabilities_fixed_60_days` | MUST | Met | No vulnerability in libSACM is publicly known, and its dependencies are checked against the RustSec advisories on every pull request and daily: https://github.com/lasrod/libSACM/blob/main/.github/workflows/advisories.yml |
 | `vulnerabilities_critical_fixed` | SHOULD | Met | None has been reported. The policy is an acknowledgement within a week and a fix timeline once confirmed: https://github.com/lasrod/libSACM/blob/main/SECURITY.md |

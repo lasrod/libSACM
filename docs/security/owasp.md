@@ -29,13 +29,13 @@ about each item. On 2026-12-08: 113 items, 80 met, 25 not applicable, 8 gaps.
 |---|---|---|---|
 | Dealing with malformed XML documents: accept only well-formed documents | Met | Input that is not well-formed XML 1.0 is refused with SACM-XML-001 in both modes, by the parser and by checks after it. The W3C suite's not-well-formed cases run in CI | LIB-SEC-002, LIB-SEC-005, LIB-SEC-006, LIB-SEC-008 |
 | Dealing with malformed XML documents: no recovery mode | Met | There is none. A tolerant read keeps content that is not SACM 2.3; it refuses malformed XML as a strict read does | LIB-SEC-002 |
-| Dealing with malformed XML documents: malformed input that costs more than well-formed | Met | The limits are checked before the parse, and fuzzing fails any input that takes over 10 seconds | LIB-SEC-003, LIB-SEC-004 |
+| Dealing with malformed XML documents: malformed input that costs more than well-formed | Met | The size, depth, binding and attribute limits are checked before the parse and the node limit by the parser, and fuzzing fails any input that takes over 10 seconds | LIB-SEC-003, LIB-SEC-004 |
 | Dealing with malformed XML documents: canonicalization and CDATA | Not applicable | libSACM signs and filters no serialized XML, and compares documents as models, not as bytes | LIB-RT-001 |
 | Dealing with malformed XML documents: coercive parsing | Met | Nesting deeper than 256 is refused before the parse, and no input causes unbounded recursion | LIB-SEC-002, LIB-SEC-003 |
 | Violation of XML Specification Rules | Met | Both entry points are fuzzed on each pull request and weekly; a crash becomes a regression test. Clippy denies panicking constructs in the library | LIB-SEC-004, LIB-QA-026 |
 | Dealing with invalid XML documents: a strict, versioned, local schema | Met | The reader holds the SACM 2.3 metamodel: what is not SACM 2.3 where it stands is an Error in a strict read. No schema is loaded at run time, and `xsi:schemaLocation` is kept as text. CI checks every strict output against a schema generated from the OMG model | LIB-COMPAT-003, SACM23-XMI-019, LIB-TOOL-023 |
-| Dealing with invalid XML documents: reject, do not repair | Met | Nothing is repaired. Content that is not SACM 2.3 is kept as written and reported, a strict write refuses it, and a refused read returns no document | LIB-COMPAT-003, SACM23-XMI-008 |
-| Dealing with invalid XML documents: restrict every value; type by meaning | Met | Enumerations, booleans, dates and references are typed by the metamodel and checked. Names and text are free text in SACM | LIB-TOOL-004 |
+| Dealing with invalid XML documents: reject, do not repair | Met | Nothing is repaired. Content that is not SACM 2.3 is kept as written and reported: an Error in a strict read, which still returns the document, so the caller rejects on it. A strict write refuses it, and a refused read returns no document | LIB-COMPAT-003, SACM23-XMI-008 |
+| Dealing with invalid XML documents: restrict every value; type by meaning | Met | Enumerations, booleans and references are typed by the metamodel and checked. Names, text and dates are free text in SACM 2.3: a date is held as written and never checked (D-DATE) | LIB-TOOL-004, SACM23-VAL-006 |
 | Dealing with invalid XML documents: keep documents small and shallow | Met | Limits: 32 MiB of input, depth 256, 1,000,000 nodes, 256 namespace bindings, 256 attributes per element | LIB-SEC-003, LIB-SEC-007 |
 | Jumbo Payloads: Traditional Jumbo Payloads | Met | The same limits bound depth and width, and a read is linear in an element's attributes and in a proxy chain | LIB-SEC-003, LIB-SEC-007, LIB-SEC-011 |
 | Jumbo Payloads: "Small" Jumbo Payloads | Met | Any DOCTYPE is refused before anything in it is resolved, so no entity pulls in a file | LIB-SEC-001 |
@@ -51,7 +51,7 @@ about each item. On 2026-12-08: 113 items, 80 met, 25 not applicable, 8 gaps.
 | Item | Disposition | What libSACM does, or why not | Evidence |
 |---|---|---|---|
 | General Guidance: disable DTDs; reject DOCTYPE declarations | Met | `xmi::read` refuses any DOCTYPE with SACM-SEC-001, in every mode | LIB-SEC-001 |
-| General Guidance: keep XInclude disabled | Met | There is no XInclude processor. An `xi:include` element is kept as written and reported with SACM-XMI-003, or refused as a root; its target is never read | LIB-SEC-021 (not yet verified), LIB-COMPAT-003 |
+| General Guidance: keep XInclude disabled | Met | There is no XInclude processor. An `xi:include` element is kept as written and reported with SACM-XMI-003, or refused as a root; its target is never read | LIB-SEC-021, LIB-COMPAT-003 |
 | General Guidance: restrict external access during schema validation and style sheet processing | Not applicable | libSACM runs no schema validator and no style sheet processor, and does no I/O | LIB-QA-027 |
 | General Guidance: an unsupported security setting is a configuration failure | Met | The DOCTYPE refusal is not a setting: no option, mode or feature turns it off | LIB-SEC-001 |
 | C/C++, ColdFusion, Java, .NET, iOS, PHP, Python, Semgrep Rules | Not applicable | Parser settings for other languages. libSACM is Rust and parses with `roxmltree`, which reads no file and opens no connection | LIB-QA-027 |
@@ -68,19 +68,19 @@ about each item. On 2026-12-08: 113 items, 80 met, 25 not applicable, 8 gaps.
 | CICD-SEC-6: Insufficient Credential Hygiene | Met | The repository stores no credential. Publishing uses a 30-minute token from trusted publishing, and crates.io refuses API tokens for both crates. Secret scanning and push protection are on | LIB-QA-021, LIB-QA-025. By review: [review-2026-12-07.md](review-2026-12-07.md), "Settings checked" |
 | CICD-SEC-7: Insecure System Configuration | Met | Every job runs on a GitHub-hosted runner. The settings that guard releases are recorded in the review record, and OpenSSF Scorecard checks the repository weekly | LIB-QA-024. By review: [review-2026-12-07.md](review-2026-12-07.md), "Settings checked" |
 | CICD-SEC-8: Ungoverned Usage of 3rd Party Services | Gap | Third-party actions are pinned by commit and read before a bump. Missing: a record of the GitHub Apps and OAuth apps that can reach the repository | LIB-QA-020 |
-| CICD-SEC-9: Improper Artifact Integrity Validation | Met | Tags are signed. Later release jobs check the files against the SHA-256 the first job recorded. Each `.crate` has signed provenance and an attested SBOM. What xtask fetches is hash-pinned | LIB-QA-022, LIB-QA-023, LIB-QA-033, LIB-QA-034, LIB-TOOL-002 |
+| CICD-SEC-9: Improper Artifact Integrity Validation | Met | Release tags are signed from 0.5.3. Later release jobs check the files against the SHA-256 the first job recorded. Each `.crate` has signed provenance from 0.5.3, and an attested SBOM from the release after it. What xtask fetches is hash-pinned | LIB-QA-022, LIB-QA-023, LIB-QA-033, LIB-QA-034, LIB-TOOL-002 |
 | CICD-SEC-10: Insufficient Logging and Visibility | Gap | GitHub keeps the workflow logs, the code scanning alerts and the audit log. A failed scheduled job notifies the maintainer. Missing: any copy or alerting outside GitHub | LIB-QA-024 |
 
 ## SCVS 1.0, level 1
 
 Every level 1 control of the six families. Higher levels are not assessed; the SBOM
-attestation (controls 2.4 and 2.5, level 2) is in place (LIB-QA-034).
+attestation (controls 2.4 and 2.5, level 2) is made from the release after 0.5.3 (LIB-QA-034).
 
 | Item | Disposition | What libSACM does, or why not | Evidence |
 |---|---|---|---|
-| 1.1 All direct and transitive components and their versions are known at completion of a build | Met | `Cargo.lock` names every crate and version; each release carries an SBOM of each crate | LIB-QA-023 |
+| 1.1 All direct and transitive components and their versions are known at completion of a build | Met | `Cargo.lock` names every crate and version; each release from 0.5.3 carries an SBOM of each crate | LIB-QA-023 |
 | 1.2 Package managers are used to manage all third-party binary components | Met | Cargo manages every dependency; nothing is vendored | LIB-QA-003 |
-| 1.3 An accurate inventory of all third-party components is available in a machine-readable format | Met | `Cargo.lock`, and a CycloneDX 1.5 JSON SBOM with each release | LIB-QA-023 |
+| 1.3 An accurate inventory of all third-party components is available in a machine-readable format | Met | `Cargo.lock`, and a CycloneDX 1.5 JSON SBOM with each release from 0.5.3 | LIB-QA-023 |
 | 1.4 Software bill of materials are generated for publicly or commercially available applications | Met | The release workflow writes one for `sacm` and one for `sacm-cli` | LIB-QA-023 |
 | 1.7 Components are uniquely identified in a consistent, machine-readable format | Met | Each component has a `pkg:cargo/` package URL | LIB-QA-023. By review: `sacm-0.5.3.cdx.json`, read on 2026-12-08 |
 | 2.1 A structured, machine readable software bill of materials (SBOM) format is present | Met | CycloneDX 1.5 JSON | LIB-QA-023 |
@@ -106,7 +106,7 @@ attestation (controls 2.4 and 2.5, level 2) is in place (LIB-QA-034).
 | 4.18 Package manager does not execute component code | Gap | Cargo runs the build scripts and procedural macros of dependencies when it builds. Contained: the job that holds the publishing token compiles nothing | LIB-QA-033 |
 | 4.19 Package manager documents package installation in machine-readable form | Met | `Cargo.lock` | LIB-QA-003 |
 | 5.1 Component can be analyzed with linters and/or static analysis tools | Met | Clippy with the pedantic lints, and CodeQL, on every pull request | LIB-QA-001, LIB-QA-028 (not yet verified) |
-| 5.4 An automated process of identifying all publicly disclosed vulnerabilities in third-party and open source components is used | Met | cargo-deny against the RustSec advisories on each pull request and daily, on both lockfiles | LIB-QA-003, LIB-QA-032 (not yet verified) |
+| 5.4 An automated process of identifying all publicly disclosed vulnerabilities in third-party and open source components is used | Met | cargo-deny against the RustSec advisories: the workspace's lockfile on each pull request, both lockfiles daily | LIB-QA-003, LIB-QA-032 (not yet verified) |
 | 5.6 An automated process of identifying non-specified component versions is used | Met | `Cargo.lock` pins every version, and cargo-deny denies wildcard requirements | LIB-QA-003 |
 | 5.7 An automated process of identifying out-of-date components is used | Met | Dependabot proposes updates weekly for both lockfiles and the actions | LIB-QA-020, LIB-QA-032 (not yet verified) |
 | 5.11 An automated process of identifying component quantity is used | Met | The SBOM lists every component of each release | LIB-QA-023 |
@@ -135,7 +135,7 @@ chapters apply. Levels 1 and 2 are mapped; a level 3 requirement is listed only 
 | V1.3.3 | Met | Text bound for a terminal or a log: `Display` of a diagnostic or refusal, and the names `sacm` prints, escape control and format characters | LIB-SEC-014, LIB-CLI-009 |
 | V1.3.6 | Met | libSACM calls no service. A link to another document is kept as written and never followed | SACM23-XMI-029, LIB-QA-027 |
 | V1.3.10 | Met | A message template is one of the library's own: JSON naming another is refused, and arguments are never read as a template | LIB-API-018 |
-| V1.4.1, V1.4.3 | Met | `unsafe_code = "forbid"` holds for every crate of the workspace | LIB-QA-035 (not yet verified) |
+| V1.4.1, V1.4.3 | Met | `unsafe_code = "forbid"` holds for every crate of the workspace | LIB-QA-035 |
 | V1.4.2 | Met | No `as` cast is applied to a number that comes from input | By review: [review-2026-12-07.md](review-2026-12-07.md), "Arithmetic" |
 | V1.5.1 | Met | Any DOCTYPE is refused, so no external entity is resolved | LIB-SEC-001 |
 | V1.5.2 | Met | serde reads a closed set of record types; an unknown code or kind is an error, a `Document` cannot be deserialized, and the records are fuzzed | LIB-API-006, LIB-SEC-004 |
