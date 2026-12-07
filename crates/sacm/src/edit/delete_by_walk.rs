@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::ControlFlow;
+use std::sync::Arc;
 
 use super::delete::is_bound_end;
 use super::named::part_ids;
@@ -388,6 +389,9 @@ impl<'d> Tree<'d> {
             if subtree.contains(&position) {
                 continue;
             }
+            // One copy of the holder's id, however many of its references
+            // dangle, made for the first that does (LIB-SEC-017).
+            let mut shared: Option<Arc<ElementId>> = None;
             for &end in ReferenceEnd::ALL {
                 let mut seen: BTreeSet<&ElementId> = BTreeSet::new();
                 for id in holder.references(end) {
@@ -396,7 +400,9 @@ impl<'d> Tree<'d> {
                     }
                     let named = self.position(id).and_then(|named| self.packages[named]);
                     dangling.push(DanglingReference {
-                        holder: holder.id().clone(),
+                        holder: Arc::clone(
+                            shared.get_or_insert_with(|| Arc::new(holder.id().clone())),
+                        ),
                         end,
                         id: id.clone(),
                         crosses_package: named != self.packages[position],

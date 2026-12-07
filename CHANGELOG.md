@@ -39,10 +39,24 @@ All notable changes to this project are documented here. The format follows
   delete can be refused as `MetadataReference` only if it removes one of them; the lookup
   does not walk the document [LIB-API-030].
 
+### Changed
+
+- `sacm roundtrip` and `convert` exit 2, with one line on stderr, when the strict output is
+  over the read limits; they exited 1 as a failed round trip [LIB-CLI-010].
+- `sacm` prints file names and usage errors with control and format characters escaped, and
+  writes them as `\uXXXX` in JSON [LIB-CLI-009].
+- `-o` needs permission to create a file in the output's directory; a replaced output keeps
+  its permission bits, not its owner [LIB-CLI-008].
+
 ### Fixed
 
 - Setting a reference end kept with many ids, deleting many holders of one element, and
   deleting an element that many others name, take linear time [LIB-SEC-013].
+- `sacm` stops reading a file one byte past the size limit [LIB-CLI-007].
+- `-o` replaces its output by a rename, so a failed write, or an output that is the input,
+  keeps the file [LIB-CLI-008].
+- A delete and its preview no longer copy a holder's id for each dangling reference
+  [LIB-SEC-017].
 
 ## [0.5.3] - 2026-12-06
 

@@ -41,7 +41,8 @@ const LONG_HELP: &str = "Reads the file tolerantly, writes it in strict mode, re
                          strictly and compares, and writes OUT only when nothing is lost. Lists \
                          every read Warning and Error. Exits 0 when converted, 1 when a strict \
                          save refuses the document or its output would not read back unchanged, \
-                         and 2 when the file cannot be read or the output cannot be written.";
+                         and 2 when the file cannot be read, or the output cannot be checked or \
+                         written.";
 
 struct Run {
     code: Option<i32>,

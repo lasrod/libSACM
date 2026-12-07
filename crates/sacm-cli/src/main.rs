@@ -11,21 +11,31 @@
 //! |---|---|---|---|
 //! | 0 | The check passed, or the file was converted. | | |
 //! | 1 | It ran and failed. | An Error diagnostic, or a strict refusal of a file a tolerant read opens. | A refused strict save, output that does not read back, or a difference. |
-//! | 2 | The tool could not do the job: a usage error, an I/O error, or input it cannot read. | Input neither a strict nor a tolerant read opens. | Input that `xmi::read` refuses. |
+//! | 2 | The tool could not do the job. | A usage error, an I/O error, or input neither a strict nor a tolerant read opens. | A usage error, an I/O error such as an output that cannot be written, input the reader refuses, or strict output over the read limits, which is then not checked. |
+//!
+//! Hardening (ADR 0023 amendment 3):
+//!
+//! - **Input** is read through [`read_input`], which stops one byte past the
+//!   default size limit (LIB-CLI-007).
+//! - **`-o`** is written through [`replace_file`]: beside the output, then
+//!   renamed over it (LIB-CLI-008).
+//! - **File names and usage errors** are printed through [`escaped`]
+//!   (LIB-CLI-009).
 
 mod json;
 
-use std::fs;
-use std::io::{self, Write};
-use std::path::PathBuf;
+use std::fs::{self, File, OpenOptions, Permissions};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use sacm::compare::{self, Difference};
+use sacm::diagnostic::Code;
 use sacm::diagnostic::{self, Diagnostic, Severity};
 use sacm::model::Document;
 use sacm::validation;
-use sacm::xmi::{self, Mode, ReadError, ReadOptions, WriteOptions};
+use sacm::xmi::{self, Limits, Mode, ReadError, ReadOptions, WriteOptions};
 
 use json::Refusal;
 
@@ -60,8 +70,8 @@ enum Command {
     ///
     /// Reads the file, writes it in strict mode to memory, reads that back in
     /// strict mode and compares the two documents. Exits 0 when the round
-    /// trip is faithful, 1 when it is not, and 2 when the file cannot be read
-    /// or the output cannot be written.
+    /// trip is faithful, 1 when it is not, and 2 when the file cannot be read,
+    /// or the output cannot be checked or written.
     Roundtrip(RoundtripArgs),
     /// Convert a SACM XMI file to strict SACM 2.3, refusing when that would
     /// lose content.
@@ -70,7 +80,7 @@ enum Command {
     /// strictly and compares, and writes OUT only when nothing is lost. Lists
     /// every read Warning and Error. Exits 0 when converted, 1 when a strict save
     /// refuses the document or its output would not read back unchanged, and 2 when the
-    /// file cannot be read or the output cannot be written.
+    /// file cannot be read, or the output cannot be checked or written.
     Convert(ConvertArgs),
 }
 
@@ -139,7 +149,8 @@ fn main() -> ExitCode {
 /// Reports an argument error and returns its exit code. Help and the version
 /// go to stdout and pass. Any other error goes to stderr with the usage of
 /// the subcommand it concerns, which clap leaves out of some errors (such as
-/// an invalid `--format`), and exits 2.
+/// an invalid `--format`), and exits 2. The text quotes arguments, so it is
+/// written through [`escaped_lines`] (LIB-CLI-009).
 fn usage_error(error: &clap::Error) -> u8 {
     if !error.use_stderr() {
         return match error.print() {
@@ -162,8 +173,46 @@ fn usage_error(error: &clap::Error) -> u8 {
             .unwrap_or_else(|| command.render_usage());
         text = format!("{}\n\n{usage}\n", text.trim_end());
     }
-    let _ = io::stderr().write_all(text.as_bytes());
+    let _ = io::stderr().write_all(escaped_lines(&text).as_bytes());
     NOT_DONE
+}
+
+/// Whether output escapes `c`: LIB-SEC-014's rule. `char::escape_debug`
+/// escapes it, and it is none of the three characters messages quote with,
+/// so a Windows path is written as it is.
+pub(crate) fn is_escaped(c: char) -> bool {
+    !matches!(c, '"' | '\'' | '\\') && c.escape_debug().len() > 1
+}
+
+/// `text` with each character [`is_escaped`] names written as
+/// `char::escape_debug` writes it, so that a file name cannot forge terminal
+/// lines (LIB-CLI-009).
+fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if is_escaped(c) {
+            out.extend(c.escape_debug());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// `text` with each line written through [`escaped`] and its line feeds
+/// kept.
+fn escaped_lines(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        match line.strip_suffix('\n') {
+            Some(line) => {
+                out.push_str(&escaped(line));
+                out.push('\n');
+            }
+            None => out.push_str(&escaped(line)),
+        }
+    }
+    out
 }
 
 /// The exit code for the result of [`run`]. A closed stdout pipe
@@ -203,8 +252,9 @@ fn run(cli: &Cli, out: &mut impl Write, err: &mut impl Write) -> Result<u8, Fail
         .map_err(|error| Failure { code, error })
 }
 
-/// The name a report gives `file`: as it was given on the command line.
-fn file_name(file: &std::path::Path) -> String {
+/// The name a report gives `file`: as it was given on the command line. JSON
+/// carries it as it is; a human line carries it [`escaped`].
+fn file_name(file: &Path) -> String {
     file.to_string_lossy().into_owned()
 }
 
@@ -236,9 +286,33 @@ fn read_refusal(error: &ReadError) -> Refusal {
     }
 }
 
+/// The bytes of `file`, read no further than one byte past the default size
+/// limit (LIB-CLI-007), so that a file that never ends, such as a device, is
+/// refused and not read for ever.
+///
+/// A longer file is refused here, as SACM-SEC-003, and is not given to
+/// `xmi::read`. Its size is not known, so the refusal does not state one.
+fn read_input(file: &Path) -> Result<Vec<u8>, Refusal> {
+    let max = Limits::default().max_input_bytes();
+    let mut bytes = Vec::new();
+    File::open(file)
+        .and_then(|file| file.take(max.saturating_add(1)).read_to_end(&mut bytes))
+        .map_err(|error| io_refusal(&error))?;
+    // A length that does not fit a `u64` is over any limit.
+    if u64::try_from(bytes.len()).map_or(true, |length| length > max) {
+        return Err(Refusal {
+            code: Some(Code::LIMIT_EXCEEDED.as_str()),
+            location: None,
+            locations: Vec::new(),
+            message: format!("the file is longer than the size limit of {max} bytes"),
+        });
+    }
+    Ok(bytes)
+}
+
 /// Reads `file` in `mode`, or the refusal of it.
-fn read_file(file: &std::path::Path, mode: Mode) -> Result<xmi::ReadOutput, Refusal> {
-    let bytes = fs::read(file).map_err(|error| io_refusal(&error))?;
+fn read_file(file: &Path, mode: Mode) -> Result<xmi::ReadOutput, Refusal> {
+    let bytes = read_input(file)?;
     xmi::read(&bytes, &ReadOptions::default().with_mode(mode)).map_err(|error| read_refusal(&error))
 }
 
@@ -265,24 +339,20 @@ fn run_validate(
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> (u8, io::Result<()>) {
-    let name = file_name(&args.file);
+    // JSON carries the name as given, and escapes it its own way.
+    let name = match args.format {
+        Format::Human => escaped(&file_name(&args.file)),
+        Format::Json => file_name(&args.file),
+    };
     let mode = if args.tolerant {
         Mode::Tolerant
     } else {
         Mode::Strict
     };
-    let bytes = match fs::read(&args.file) {
+    let bytes = match read_input(&args.file) {
         Ok(bytes) => bytes,
-        Err(error) => {
-            return report_refusal(
-                args.format,
-                &name,
-                mode,
-                &io_refusal(&error),
-                false,
-                out,
-                err,
-            );
+        Err(refusal) => {
+            return report_refusal(args.format, &name, mode, &refusal, false, out, err);
         }
     };
     let output = match xmi::read(&bytes, &ReadOptions::default().with_mode(mode)) {
@@ -394,7 +464,7 @@ fn run_roundtrip(
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> (u8, io::Result<()>) {
-    let name = file_name(&args.file);
+    let name = escaped(&file_name(&args.file));
     let mode = if args.strict {
         Mode::Strict
     } else {
@@ -405,7 +475,7 @@ fn run_roundtrip(
         Err(refusal) => return (NOT_DONE, report_unreadable(&name, &refusal, err)),
     };
     let failed = format!("{name}: round trip failed");
-    let text = match strict_round_trip(&document, &failed, out) {
+    let text = match strict_round_trip(&document, &name, &failed, out, err) {
         Ok(text) => text,
         Err(stopped) => return stopped,
     };
@@ -426,7 +496,7 @@ fn run_convert(
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> (u8, io::Result<()>) {
-    let name = file_name(&args.input);
+    let name = escaped(&file_name(&args.input));
     let output = match read_file(&args.input, Mode::Tolerant) {
         Ok(output) => output,
         Err(refusal) => return (NOT_DONE, report_unreadable(&name, &refusal, err)),
@@ -437,14 +507,14 @@ fn run_convert(
         .filter(|diagnostic| diagnostic.severity() != Severity::Info)
         .try_for_each(|diagnostic| writeln!(out, "{diagnostic}"));
     let failed = format!("{name}: not converted");
-    let text = match strict_round_trip(output.document(), &failed, out) {
+    let text = match strict_round_trip(output.document(), &name, &failed, out, err) {
         Ok(text) => text,
         Err((code, written)) => return (code, listed.and(written)),
     };
     if let Err((code, written)) = write_output(&args.output, &text, err) {
         return (code, listed.and(written));
     }
-    let target = file_name(&args.output);
+    let target = escaped(&file_name(&args.output));
     let written = listed.and_then(|()| writeln!(out, "{name}: converted to {target}"));
     (PASSED, written)
 }
@@ -455,12 +525,15 @@ fn run_convert(
 /// Otherwise it writes what failed, each line ending with `failed`, the
 /// command's wording such as `<file>: round trip failed`, and returns the
 /// exit code with the result of writing: each schema Error of a refused
-/// save, then `<failed>: <refusal>`; or what [`check_reload`] writes; or
-/// what [`write_differences`] writes.
+/// save, then `<failed>: <refusal>`; or what [`check_reload`] writes, which
+/// for output over the read limits is one line on `err` naming `name`, the
+/// file as a human line writes it; or what [`write_differences`] writes.
 fn strict_round_trip(
     document: &Document,
+    name: &str,
     failed: &str,
     out: &mut impl Write,
+    err: &mut impl Write,
 ) -> Result<String, (u8, io::Result<()>)> {
     // The strict save, to memory.
     let text = match xmi::write(document, &WriteOptions::default()) {
@@ -478,7 +551,7 @@ fn strict_round_trip(
     // The strict reload.
     let strict = ReadOptions::default().with_mode(Mode::Strict);
     let reloaded = xmi::read(text.as_bytes(), &strict);
-    let back = check_reload(failed, &reloaded, out)?;
+    let back = check_reload(name, failed, text.len(), &reloaded, out, err)?;
 
     let differences = compare::semantic_compare(document, back);
     if !differences.is_empty() {
@@ -487,37 +560,146 @@ fn strict_round_trip(
     Ok(text)
 }
 
-/// Writes `text` to `path`; on failure, writes
-/// `sacm: <path>: cannot write the output: <error>` to `err` and returns
-/// the exit code with the result of writing.
-fn write_output(
-    path: &std::path::Path,
-    text: &str,
-    err: &mut impl Write,
-) -> Result<(), (u8, io::Result<()>)> {
-    fs::write(path, text).map_err(|error| {
+/// Writes `text` to `path` through [`replace_file`]; on failure, writes
+/// `sacm: <path>: cannot write the output: <error>` to `err`, the path
+/// [`escaped`], and returns the exit code with the result of writing.
+fn write_output(path: &Path, text: &str, err: &mut impl Write) -> Result<(), (u8, io::Result<()>)> {
+    replace_file(path, |file| file.write_all(text.as_bytes())).map_err(|error| {
         let written = writeln!(
             err,
             "sacm: {}: cannot write the output: {error}",
-            path.display()
+            escaped(&file_name(path))
         );
         (NOT_DONE, written)
     })
 }
 
-/// Checks the strict reload of the output: the document it read back, when
-/// it read with no Error diagnostic. Otherwise it writes each Error's line,
-/// then `<failed>: the strict output reads back with N errors`, or, when it
-/// does not read at all, `<failed>: the strict output does not read back:
-/// <refusal>`, where `failed` is the command's wording, and returns the exit
-/// code with the result of writing.
+/// Replaces `path` with what `write` writes, whole or not at all
+/// (LIB-CLI-008): the content goes to a new file beside the target, which is
+/// then renamed over it. A failure at any step leaves an existing file as it
+/// was and removes the new one. So `path` may be the file the content was
+/// read from.
+///
+/// - **A link** is followed: the file it names is replaced, and the link
+///   stays.
+/// - **A device, a FIFO or a directory** is written in place, as
+///   `fs::write` does: there is nothing to lose, and a rename would replace
+///   it with a regular file.
+/// - **A link to a file that does not exist** is written in place too, which
+///   creates that file; a rename would replace the link.
+/// - **A path that cannot be examined** for another reason than that nothing
+///   is there, such as `NUL` on Windows, is written in place as well.
+/// - **A file this user cannot write is refused,** with the error of opening
+///   it for writing: a rename would replace it, since a rename needs only the
+///   directory's permission.
+/// - **An existing file keeps its permission bits** (the mode on Unix, the
+///   read-only flag on Windows); its owner, group and access-control list
+///   become those of a new file. A new file gets the default permissions.
+///
+/// Not handled: the target's directory must allow creating a file, so a
+/// writable file in a directory that does not is refused; a killed process
+/// can leave the new file, named `.sacm-<process id>-<n>.tmp`; and the other
+/// names of a hard link keep the old content.
+fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    let (target, permissions) = match fs::metadata(path) {
+        // Nothing is there, unless the path itself is a link to nothing.
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound && fs::symlink_metadata(path).is_err() =>
+        {
+            (path.to_path_buf(), None)
+        }
+        // A link to nothing, or something that cannot be examined, such as
+        // `NUL` on Windows.
+        Err(_) => return write(&mut File::create(path)?),
+        Ok(metadata) if !metadata.is_file() => return write(&mut File::create(path)?),
+        Ok(metadata) => {
+            // The rename below needs only the directory's permission, so
+            // ask for the file's here. Nothing is written or truncated.
+            OpenOptions::new().write(true).open(path)?;
+            (
+                fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
+                Some(metadata.permissions()),
+            )
+        }
+    };
+    // A bare file name has the empty parent, which joins to a name in the
+    // current directory.
+    let directory = target.parent().unwrap_or(Path::new(""));
+    let (temporary, file) = create_temporary(directory)?;
+    let replaced = fill(file, write, permissions).and_then(|()| fs::rename(&temporary, &target));
+    if replaced.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    replaced
+}
+
+/// Creates a file in `directory` that did not exist, named
+/// `.sacm-<process id>-<n>.tmp` for the first `n` from 0 to 99 that is free.
+fn create_temporary(directory: &Path) -> io::Result<(PathBuf, File)> {
+    let process = std::process::id();
+    for n in 0..=99 {
+        let temporary = directory.join(format!(".sacm-{process}-{n}.tmp"));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(file) => return Ok((temporary, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::from(io::ErrorKind::AlreadyExists))
+}
+
+/// Gives `file` `permissions` if any, then writes its content with `write`
+/// and flushes it to the disk. The permissions come first, so that the
+/// content is never in a file with the default ones. The file is closed when
+/// this returns, so that it can be renamed or removed on every platform.
+fn fill(
+    mut file: File,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+    permissions: Option<Permissions>,
+) -> io::Result<()> {
+    if let Some(permissions) = permissions {
+        file.set_permissions(permissions)?;
+    }
+    write(&mut file)?;
+    file.sync_all()
+}
+
+/// Checks the strict reload of the output, `length` bytes long: the document
+/// it read back, when it read with no Error diagnostic. Otherwise it returns
+/// the exit code with the result of writing:
+///
+/// - **Refused for a read limit** (LIB-CLI-010): the check was not done, so
+///   exit 2 and one line on `err`,
+///   `sacm: <name>: cannot check the strict output, N bytes long: SACM-SEC-003 <refusal>`.
+/// - **Refused otherwise:** exit 1 and
+///   `<failed>: the strict output does not read back: <refusal>` on `out`.
+/// - **Read with Errors:** exit 1, each Error's line and then
+///   `<failed>: the strict output reads back with N errors` on `out`.
+///
+/// `name` is the file as a human line writes it, and `failed` the command's
+/// wording.
 fn check_reload<'a>(
+    name: &str,
     failed: &str,
+    length: usize,
     reloaded: &'a Result<xmi::ReadOutput, ReadError>,
     out: &mut impl Write,
+    err: &mut impl Write,
 ) -> Result<&'a Document, (u8, io::Result<()>)> {
     let back = match reloaded {
         Ok(back) => back,
+        Err(error @ ReadError::LimitExceeded { .. }) => {
+            let written = writeln!(
+                err,
+                "sacm: {name}: cannot check the strict output, {length} bytes long: {} {error}",
+                error.code()
+            );
+            return Err((NOT_DONE, written));
+        }
         Err(error) => {
             let written = writeln!(
                 out,
@@ -765,19 +947,334 @@ mod tests {
         reloaded: &Result<xmi::ReadOutput, ReadError>,
     ) -> (Option<u8>, Vec<String>) {
         let mut out = Vec::new();
-        let code = match check_reload(failed, reloaded, &mut out) {
+        let mut err = Vec::new();
+        let code = match check_reload("f", failed, 7, reloaded, &mut out, &mut err) {
             Ok(_) => None,
             Err((code, written)) => {
                 assert!(written.is_ok());
                 Some(code)
             }
         };
+        assert_eq!(String::from_utf8(err).unwrap_or_default(), "");
         let lines = String::from_utf8(out)
             .unwrap_or_default()
             .lines()
             .map(str::to_owned)
             .collect();
         (code, lines)
+    }
+
+    // The node-limit wording of LIB-CLI-010, which the binary cannot be
+    // driven into cheaply: a reload refused for a read limit was not checked
+    // (exit 2, one line on stderr); any other refusal still fails (exit 1).
+    #[test]
+    fn a_reload_over_a_read_limit_is_not_checked() {
+        let one_node = ReadOptions::default()
+            .with_mode(Mode::Strict)
+            .with_limits(Limits::default().with_max_nodes(1));
+        let over = xmi::read(b"<r><s/></r>", &one_node);
+        assert!(matches!(over, Err(ReadError::LimitExceeded { .. })));
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let checked = check_reload("f", "f: round trip failed", 7, &over, &mut out, &mut err);
+        assert!(matches!(checked, Err((NOT_DONE, Ok(())))));
+        assert_eq!(
+            String::from_utf8(err).unwrap_or_default(),
+            "sacm: f: cannot check the strict output, 7 bytes long: SACM-SEC-003 the input has \
+             more XML nodes than the node limit of 1\n"
+        );
+        assert_eq!(String::from_utf8(out).unwrap_or_default(), "");
+
+        // Malformed output is no limit: `reload_as` also checks that
+        // nothing goes to stderr.
+        let strict = ReadOptions::default().with_mode(Mode::Strict);
+        let unreadable = xmi::read(b"<r></s>", &strict);
+        let (code, lines) = reload(&unreadable);
+        assert_eq!(code, Some(FAILED));
+        assert!(matches!(
+            lines.as_slice(),
+            [line] if line.starts_with("f: round trip failed: the strict output does not read back: ")
+        ));
+    }
+
+    /// The names of the entries of `directory`.
+    fn names_in(directory: &Path) -> Vec<String> {
+        fs::read_dir(directory)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    // The failed write of LIB-CLI-008, which the binary cannot be driven
+    // into: the target keeps its bytes, the writer's error is returned, and
+    // the new file is removed.
+    #[test]
+    fn a_failed_write_keeps_the_target_and_removes_the_new_file() {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp")
+            .join(format!("sacm-cli-replace-file-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        assert!(fs::create_dir_all(&directory).is_ok());
+        let target = directory.join("out.xmi");
+        assert!(fs::write(&target, "old").is_ok());
+
+        let failed = replace_file(&target, |file| {
+            file.write_all(b"new!")?;
+            Err(io::Error::other("the writer failed"))
+        });
+        assert_eq!(
+            failed.map_err(|error| error.to_string()),
+            Err("the writer failed".to_owned())
+        );
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("old"));
+        assert_eq!(names_in(&directory), ["out.xmi"]);
+
+        // The same writer without the failure replaces the target, and a
+        // failed write of a target that does not exist creates nothing.
+        assert!(replace_file(&target, |file| file.write_all(b"new!")).is_ok());
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("new!"));
+        assert_eq!(names_in(&directory), ["out.xmi"]);
+        let created = directory.join("new.xmi");
+        let failed = replace_file(&created, |_| Err(io::Error::other("the writer failed")));
+        assert!(failed.is_err());
+        assert_eq!(names_in(&directory), ["out.xmi"]);
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    /// A new, empty directory under `target/tmp`, named for this process.
+    fn fresh_directory(name: &str) -> PathBuf {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp")
+            .join(format!("sacm-cli-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        assert!(fs::create_dir_all(&directory).is_ok());
+        directory
+    }
+
+    /// The names of the entries of `directory`, sorted.
+    fn sorted_names_in(directory: &Path) -> Vec<String> {
+        let mut names = names_in(directory);
+        names.sort();
+        names
+    }
+
+    /// The name `replace_file` gives the new file on its attempt `n`, from 0.
+    fn temporary_name(n: u32) -> String {
+        format!(".sacm-{}-{n}.tmp", std::process::id())
+    }
+
+    // Where the new file of LIB-CLI-008 is and what it is called, which only
+    // the writer can see: beside the target, not in the working directory.
+    #[test]
+    fn the_new_file_is_beside_the_target_and_named_for_the_process() {
+        let directory = fresh_directory("beside");
+        let target = directory.join("out.xmi");
+        assert!(fs::write(&target, "old").is_ok());
+        let current = std::env::current_dir().and_then(fs::canonicalize).ok();
+        assert!(current.is_some());
+        assert_ne!(current, fs::canonicalize(&directory).ok());
+
+        let mut during = Vec::new();
+        let replaced = replace_file(&target, |file| {
+            during = sorted_names_in(&directory);
+            file.write_all(b"new!")
+        });
+        assert!(replaced.is_ok());
+        assert_eq!(during, [temporary_name(0), "out.xmi".to_owned()]);
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("new!"));
+        assert_eq!(names_in(&directory), ["out.xmi"]);
+
+        // The same for a target that does not exist yet.
+        let created = directory.join("new.xmi");
+        let mut during = Vec::new();
+        let replaced = replace_file(&created, |file| {
+            during = sorted_names_in(&directory);
+            file.write_all(b"made")
+        });
+        assert!(replaced.is_ok());
+        assert_eq!(during, [temporary_name(0), "out.xmi".to_owned()]);
+        assert_eq!(fs::read_to_string(&created).ok().as_deref(), Some("made"));
+        assert_eq!(sorted_names_in(&directory), ["new.xmi", "out.xmi"]);
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    // A file that already has the new file's name is not this run's
+    // (LIB-CLI-008): it keeps its bytes, and the next name is used.
+    #[test]
+    fn a_file_with_the_new_files_name_is_kept_and_the_next_name_is_used() {
+        let directory = fresh_directory("retry");
+        let target = directory.join("out.xmi");
+        assert!(fs::write(&target, "old").is_ok());
+        let theirs = directory.join(temporary_name(0));
+        assert!(fs::write(&theirs, "mine").is_ok());
+
+        let mut during = Vec::new();
+        let mut kept = None;
+        let replaced = replace_file(&target, |file| {
+            during = sorted_names_in(&directory);
+            kept = fs::read_to_string(&theirs).ok();
+            file.write_all(b"new!")
+        });
+        assert!(replaced.is_ok());
+        assert_eq!(
+            during,
+            [temporary_name(0), temporary_name(1), "out.xmi".to_owned()]
+        );
+        assert_eq!(kept.as_deref(), Some("mine"));
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("new!"));
+        assert_eq!(fs::read_to_string(&theirs).ok().as_deref(), Some("mine"));
+        assert_eq!(
+            sorted_names_in(&directory),
+            [temporary_name(0), "out.xmi".to_owned()]
+        );
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    // The names tried are 0 to 99 (LIB-CLI-008): 99 is used when the others
+    // are taken, and with all 100 taken nothing is written or changed.
+    #[test]
+    fn the_names_tried_end_at_99_and_then_nothing_is_changed() {
+        let directory = fresh_directory("bound");
+        let target = directory.join("out.xmi");
+        assert!(fs::write(&target, "old").is_ok());
+        for n in 0..99 {
+            let taken = directory.join(temporary_name(n));
+            assert!(fs::write(taken, format!("mine {n}")).is_ok());
+        }
+        let last = directory.join(temporary_name(99));
+
+        let mut made = false;
+        let mut count = 0;
+        let replaced = replace_file(&target, |file| {
+            made = last.is_file();
+            count = names_in(&directory).len();
+            file.write_all(b"new!")
+        });
+        assert!(replaced.is_ok());
+        assert!(made);
+        assert_eq!(count, 101);
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("new!"));
+        assert!(!last.exists());
+
+        assert!(fs::write(&last, "mine 99").is_ok());
+        let mut called = false;
+        let failed = replace_file(&target, |file| {
+            called = true;
+            file.write_all(b"newer")
+        });
+        assert_eq!(
+            failed.map_err(|error| error.kind()),
+            Err(io::ErrorKind::AlreadyExists)
+        );
+        assert!(!called);
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("new!"));
+        for n in 0..100 {
+            let taken = directory.join(temporary_name(n));
+            assert_eq!(fs::read_to_string(taken).ok(), Some(format!("mine {n}")));
+        }
+        assert_eq!(names_in(&directory).len(), 101);
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    // An error creating the new file, other than that its name is taken, is
+    // returned as it is (LIB-CLI-008), and the writer is not called.
+    #[test]
+    fn an_error_creating_the_new_file_is_returned() {
+        let directory = fresh_directory("missing");
+        let target = directory.join("absent").join("out.xmi");
+
+        let mut called = false;
+        let failed = replace_file(&target, |_| {
+            called = true;
+            Ok(())
+        });
+        assert_eq!(
+            failed.map_err(|error| error.kind()),
+            Err(io::ErrorKind::NotFound)
+        );
+        assert!(!called);
+        assert_eq!(names_in(&directory), Vec::<String>::new());
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    // A file this user cannot write is refused by the write probe
+    // (LIB-CLI-008): with the error of opening it, before a new file is made
+    // or the writer is called.
+    #[test]
+    fn a_read_only_target_is_refused_before_anything_is_written() {
+        let directory = fresh_directory("read-only");
+        let target = directory.join("out.xmi");
+        assert!(fs::write(&target, "old").is_ok());
+        let writable = fs::metadata(&target).map(|metadata| metadata.permissions());
+        let Ok(writable) = writable else {
+            panic!("setup: cannot stat the target");
+        };
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        assert!(fs::set_permissions(&target, read_only).is_ok());
+
+        let mut called = false;
+        let failed = replace_file(&target, |file| {
+            called = true;
+            file.write_all(b"new!")
+        });
+        // Cleared before anything is asserted, so that a failure leaves a
+        // directory the next run can remove.
+        assert!(fs::set_permissions(&target, writable).is_ok());
+
+        assert_eq!(
+            failed.map_err(|error| error.kind()),
+            Err(io::ErrorKind::PermissionDenied)
+        );
+        assert!(!called);
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("old"));
+        assert_eq!(names_in(&directory), ["out.xmi"]);
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    // An existing output keeps its permissions (LIB-CLI-008); the new file
+    // beside it is made with the default ones.
+    #[cfg(unix)]
+    #[test]
+    fn a_replaced_file_keeps_its_permissions() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp")
+            .join(format!("sacm-cli-permissions-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        assert!(fs::create_dir_all(&directory).is_ok());
+        let target = directory.join("out.xmi");
+        assert!(fs::write(&target, "old").is_ok());
+        assert!(fs::set_permissions(&target, Permissions::from_mode(0o620)).is_ok());
+
+        assert!(replace_file(&target, |file| file.write_all(b"new!")).is_ok());
+        assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("new!"));
+        let mode = fs::metadata(&target).map(|metadata| metadata.permissions().mode() & 0o777);
+        assert_eq!(mode.ok(), Some(0o620));
+
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn names_are_escaped_by_the_rule_of_lib_sec_014() {
+        assert_eq!(escaped(r#"C:\dir\it's "a".xmi"#), r#"C:\dir\it's "a".xmi"#);
+        assert_eq!(
+            escaped("a\u{202e}b\u{7f}\u{1b}[2J\n\t"),
+            r"a\u{202e}b\u{7f}\u{1b}[2J\n\t"
+        );
+        assert_eq!(escaped_lines("a\u{202e}\n\nb\r\n"), "a\\u{202e}\n\nb\\r\n");
+        assert_eq!(escaped_lines("a\nb\u{7f}"), "a\nb\\u{7f}");
     }
 
     // The reload check of `roundtrip` (LIB-CLI-003). A correct writer gives

@@ -1,6 +1,8 @@
 //! Previews of an operation, and the references to the elements a delete
 //! removes (LIB-EDIT-004, LIB-EDIT-007, D-PREVIEW, ADR 0031).
 
+use std::sync::Arc;
+
 use super::{Mutation, Operation};
 use crate::model::{ElementId, ReferenceEnd, Revision};
 
@@ -177,7 +179,10 @@ impl Preview {
     serde(deny_unknown_fields)
 )]
 pub struct DanglingReference {
-    pub(super) holder: ElementId,
+    /// Shared by every dangling reference of one holder, so that a delete
+    /// holds the holder's id once (LIB-SEC-017).
+    #[cfg_attr(feature = "serde", serde(with = "shared_id"))]
+    pub(super) holder: Arc<ElementId>,
     pub(super) end: ReferenceEnd,
     pub(super) id: ElementId,
     pub(super) crosses_package: bool,
@@ -207,6 +212,32 @@ impl DanglingReference {
     #[must_use]
     pub fn crosses_package(&self) -> bool {
         self.crosses_package
+    }
+}
+
+/// A shared id, written and read as the id itself, so that serde's `rc`
+/// feature is not needed (LIB-SEC-017).
+#[cfg(feature = "serde")]
+mod shared_id {
+    use std::sync::Arc;
+
+    use serde::{Deserialize as _, Serialize as _};
+
+    use crate::model::ElementId;
+
+    /// Writes the id `shared` holds.
+    pub(super) fn serialize<S: serde::Serializer>(
+        shared: &Arc<ElementId>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        shared.as_ref().serialize(serializer)
+    }
+
+    /// Reads an id, held once.
+    pub(super) fn deserialize<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Arc<ElementId>, D::Error> {
+        ElementId::deserialize(deserializer).map(Arc::new)
     }
 }
 
