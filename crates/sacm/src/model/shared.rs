@@ -183,6 +183,10 @@ impl<T> Index<usize> for Arena<T> {
     type Output = T;
 
     /// The element of `handle`, which the arena holds.
+    #[expect(
+        clippy::expect_used,
+        reason = "invariant: the document lists only handles it holds"
+    )]
     fn index(&self, handle: usize) -> &T {
         self.get(handle)
             .expect("invariant: the document lists only handles it holds")
@@ -280,6 +284,10 @@ impl<V: Clone> Shards<V> {
     where
         V: Default,
     {
+        #[expect(
+            clippy::expect_used,
+            reason = "invariant: a map has a shard for every hash byte"
+        )]
         let held = self
             .shards
             .get_mut(shard(id.as_str()))
@@ -298,6 +306,10 @@ impl<V: Clone> Shards<V> {
     }
 
     /// The shard of `id`, to change.
+    #[expect(
+        clippy::expect_used,
+        reason = "invariant: a map has a shard for every hash byte"
+    )]
     fn shard_mut(&mut self, id: &str) -> &mut Arc<HashMap<ElementId, V>> {
         self.shards
             .get_mut(shard(id))

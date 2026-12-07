@@ -2,6 +2,7 @@
 //! §11.15, §11.17, §11.18) and `ArtifactAssetRelationship`s (§12.14; ADR 0027,
 //! ADR 0028, ADR 0034 amendment 2).
 
+use super::Findings;
 use super::references::first_time;
 use crate::diagnostic::template::{MULT_001_MISSING, REF_002_NOT_AN_ARTIFACT_REFERENCE};
 use crate::diagnostic::{Argument, Diagnostic, Severity, Specification};
@@ -19,11 +20,7 @@ use crate::model::{AbstractClass, Document, ElementKind, ReferenceEnd, SacmEleme
 /// and each with no `target`, is one SACM-MULT-001 Error, with clause 12.14,
 /// because §12.14 and ptc/22-03-13 agree on `source:ArtifactAsset[1..*]` and
 /// `target:ArtifactAsset[1..*]` (D-SEV).
-pub(super) fn relationship_ends(
-    _: &Document,
-    element: SacmElement<'_>,
-    found: &mut Vec<Diagnostic>,
-) {
+pub(super) fn relationship_ends(_: &Document, element: SacmElement<'_>, found: &mut Findings) {
     let ends = if element.kind().is_a(AbstractClass::AssertedRelationship) {
         ASSERTED
     } else if element.kind() == ElementKind::ArtifactAssetRelationship {
@@ -34,10 +31,10 @@ pub(super) fn relationship_ends(
     // An end is missing when it holds neither an id nor a cross-document
     // reference (ADR 0040 D6).
     if element.sources().is_empty() && element.hrefs(ends.pair.0).is_empty() {
-        found.push(missing_end(element, &ends, "source", ends.source));
+        found.add(|| missing_end(element, &ends, "source", ends.source));
     }
     if element.targets().is_empty() && element.hrefs(ends.pair.1).is_empty() {
-        found.push(missing_end(element, &ends, "target", ends.target));
+        found.add(|| missing_end(element, &ends, "target", ends.target));
     }
 }
 
@@ -125,7 +122,7 @@ fn artifact_reference_ends(kind: ElementKind) -> Option<(&'static [ReferenceEnd]
 pub(super) fn artifact_reference_kinds(
     document: &Document,
     element: SacmElement<'_>,
-    found: &mut Vec<Diagnostic>,
+    found: &mut Findings,
 ) {
     let Some((ends, clause)) = artifact_reference_ends(element.kind()) else {
         return;
@@ -149,15 +146,15 @@ pub(super) fn artifact_reference_kinds(
             {
                 continue;
             }
-            let arguments = vec![
-                Argument::text("class", element.kind().name()),
-                Argument::text("id", element.id().as_str()),
-                Argument::text("end", end.name()),
-                Argument::text("target", id.as_str()),
-                Argument::text("target_class", kind.name()),
-                Argument::text("clause", clause),
-            ];
-            found.push(
+            found.add(|| {
+                let arguments = vec![
+                    Argument::text("class", element.kind().name()),
+                    Argument::text("id", element.id().as_str()),
+                    Argument::text("end", end.name()),
+                    Argument::text("target", id.as_str()),
+                    Argument::text("target_class", kind.name()),
+                    Argument::text("clause", clause),
+                ];
                 Diagnostic::emit(
                     &REF_002_NOT_AN_ARTIFACT_REFERENCE,
                     Severity::Error,
@@ -165,8 +162,8 @@ pub(super) fn artifact_reference_kinds(
                     arguments,
                 )
                 .set_clause(Specification::Sacm23, clause)
-                .set_affected([element.id().clone(), id.clone()]),
-            );
+                .set_affected([element.id().clone(), id.clone()])
+            });
         }
     }
 }

@@ -5,6 +5,11 @@
 //!
 //! Kept verbatim but for the policies, read through `DeleteElement`'s getters.
 //! Only built with the `test-support` feature.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "invariant: a handle or walk position this module made indexes the arena or \
+              table it was made for"
+)]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::ControlFlow;

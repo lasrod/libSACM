@@ -8,6 +8,8 @@
 //!
 //! - **Read-only.** `validate` never changes a document and never refuses one.
 //! - **Sorted.** The result is sorted by [`Diagnostic`]'s order.
+//! - **Bounded.** Findings stop at [`ValidateOptions::max_output_bytes`], 64 MiB by
+//!   default; SACM-SEC-004 says so (LIB-SEC-012).
 //! - **No locations.** Its diagnostics have no [`location`](Diagnostic::location),
 //!   because a [`Document`] records no source positions.
 //! - **Rules are added.** Later releases add rules, so a document with no findings today
@@ -54,6 +56,7 @@
 //! | SACM-MULT-001 | SACM23-VAL-014 | §9.4, §10.6, §11.5 or §12.4 | Error | a package binding has fewer than two distinct participants, ids and `href`s counted (`participantPackage:<Package>[2..*]`) |
 //! | SACM-PKG-001 | SACM23-VAL-014 | §9.4, §10.6, §11.5 or §12.4 | Warning | a binding names a binding of its own kind as a participant (D-BIND-PART) |
 //! | SACM-PKG-002 | SACM23-VAL-023 | §10.5, §11.6 or §12.5 | Warning | an interface whose `isCitation` is not true does not reside inside the package its `implements` names |
+//! | SACM-SEC-004 | LIB-SEC-012 | none | Error | validation reached its output limit, so the document has findings that are not listed |
 //!
 //! [`validate`]'s docs say what each rule counts. The [diagnostics catalog][catalog]
 //! gives, for each code, the elements a finding affects and how to fix it.
@@ -95,7 +98,9 @@ mod gid;
 mod homogeneity;
 mod ids;
 mod metadata;
-pub(crate) use metadata::{Found, tokens, walk_document, walk_fragments, walk_held};
+#[cfg(feature = "test-support")]
+pub(crate) use metadata::walk_document;
+pub(crate) use metadata::{Found, tokens, walk_fragments, walk_held};
 mod modularity;
 mod multi_lang;
 mod names;
@@ -104,11 +109,147 @@ mod relationships;
 mod repeats;
 mod terminology;
 
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::template::SEC_004_FINDINGS_LEFT_OUT;
+use crate::diagnostic::{Argument, ArgumentValue, Diagnostic, Severity};
 use crate::model::{Document, SacmElement};
 
-/// A check of one element of the document: pushes its findings about it.
-type Check = fn(&Document, SacmElement<'_>, &mut Vec<Diagnostic>);
+/// The default of [`ValidateOptions::max_output_bytes`]: 64 MiB.
+const DEFAULT_MAX_OUTPUT_BYTES: u64 = 67_108_864;
+
+/// What every finding counts against the limit besides its text: about what
+/// a [`Diagnostic`] and its argument slots hold.
+const FINDING_BYTES: u64 = 512;
+
+/// How [`validate_with`] runs: the limit on its output.
+///
+/// - **For.** Validating a document that is not trusted: a small file can
+///   name one long id in many findings (LIB-SEC-012).
+/// - **Default.** 67,108,864 bytes (64 MiB), which [`validate`] uses.
+///
+/// # Examples
+///
+/// ```
+/// use sacm::validation::ValidateOptions;
+///
+/// let options = ValidateOptions::default();
+/// assert_eq!(options.max_output_bytes(), 64 * 1024 * 1024);
+/// assert_eq!(options.with_max_output_bytes(4096).max_output_bytes(), 4096);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct ValidateOptions {
+    max_output_bytes: u64,
+}
+
+impl Default for ValidateOptions {
+    /// The options [`validate`] uses: a limit of 67,108,864 bytes (64 MiB).
+    fn default() -> Self {
+        Self {
+            max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
+        }
+    }
+}
+
+impl ValidateOptions {
+    /// These options, stopping once the findings count `bytes` bytes or more.
+    ///
+    /// [`validate_with`] says what a finding counts. With 0, a document with
+    /// findings gives SACM-SEC-004 alone.
+    #[must_use]
+    pub fn with_max_output_bytes(mut self, bytes: u64) -> Self {
+        self.max_output_bytes = bytes;
+        self
+    }
+
+    /// The bytes of findings after which validation stops.
+    #[must_use]
+    pub fn max_output_bytes(&self) -> u64 {
+        self.max_output_bytes
+    }
+}
+
+/// The findings of one run, made while the bytes they count are below the
+/// limit (LIB-SEC-012).
+pub(crate) struct Findings {
+    /// The findings made, in the order of the walk.
+    found: Vec<Diagnostic>,
+    /// What `found` counts: per finding, [`FINDING_BYTES`] and the bytes of
+    /// its message, of its Text and Prose arguments and of its affected ids.
+    counted: u64,
+    /// The limit: no finding is made once `counted` is this or more.
+    max: u64,
+    /// Whether a finding was left out.
+    cut: bool,
+}
+
+impl Findings {
+    /// No findings yet, under the limit `max`.
+    fn new(max: u64) -> Self {
+        Self {
+            found: Vec::new(),
+            counted: 0,
+            max,
+            cut: false,
+        }
+    }
+
+    /// Makes and adds a finding if the limit has room; otherwise records that
+    /// one was left out. `make` is not called then, so neither the finding
+    /// nor its arguments are built.
+    pub(crate) fn add(&mut self, make: impl FnOnce() -> Diagnostic) {
+        if self.counted >= self.max {
+            self.cut = true;
+            return;
+        }
+        let finding = make();
+        self.counted = self.counted.saturating_add(counted_bytes(&finding));
+        self.found.push(finding);
+    }
+
+    /// The findings and, if one was left out, the SACM-SEC-004 Error, which
+    /// is not counted, sorted together.
+    fn finish(self) -> Vec<Diagnostic> {
+        let mut found = self.found;
+        if self.cut {
+            found.push(Diagnostic::emit(
+                &SEC_004_FINDINGS_LEFT_OUT,
+                Severity::Error,
+                "LIB-SEC-012",
+                vec![Argument::count("max", self.max)],
+            ));
+        }
+        found.sort();
+        found
+    }
+}
+
+/// What `finding` counts against the limit: [`FINDING_BYTES`] plus the bytes
+/// of its message, of its Text and Prose arguments and of its affected ids,
+/// saturating.
+fn counted_bytes(finding: &Diagnostic) -> u64 {
+    let arguments = finding
+        .arguments()
+        .iter()
+        .map(|argument| match argument.value() {
+            ArgumentValue::Text(text) | ArgumentValue::Prose(text) => text.len(),
+            ArgumentValue::Count(_) => 0,
+        })
+        .fold(0_usize, usize::saturating_add);
+    let affected = finding
+        .affected()
+        .iter()
+        .map(|id| id.as_str().len())
+        .fold(0_usize, usize::saturating_add);
+    let text = finding
+        .message()
+        .len()
+        .saturating_add(arguments)
+        .saturating_add(affected);
+    FINDING_BYTES.saturating_add(u64::try_from(text).unwrap_or(u64::MAX))
+}
+
+/// A check of one element of the document: adds its findings about it.
+type Check = fn(&Document, SacmElement<'_>, &mut Findings);
 
 /// A rule, as [`run`] runs it in its one walk of the elements.
 #[derive(Clone, Copy)]
@@ -116,14 +257,13 @@ enum Rule {
     /// A check of each element on its own.
     Each(Check),
     /// A check of the document itself before the walk, then of each element.
-    DocumentThenEach(fn(&Document, &mut Vec<Diagnostic>), Check),
+    DocumentThenEach(fn(&Document, &mut Findings), Check),
     /// [`gid::DuplicateGid`]: collects each element's gid during the walk and
     /// reports after it.
     DuplicateGid,
 }
 
-/// Every rule [`validate`] runs. Their findings are joined in this order
-/// before the sort.
+/// Every rule [`validate`] runs, in the order they check each element.
 const RULES: &[Rule] = &[
     Rule::Each(names::missing_name),
     Rule::Each(multi_lang::multi_lang_strings),
@@ -156,6 +296,9 @@ const RULES: &[Rule] = &[
 ///   list what is checked.
 /// - **An empty result** means no rule found anything, not that the document
 ///   conforms in full.
+/// - **Bounded.** It is [`validate_with`] under the default
+///   [`ValidateOptions`]: the findings stop once they count 64 MiB, and the
+///   result then holds one SACM-SEC-004 Error (LIB-SEC-012).
 /// - **Rules are added.** A later minor release may add a rule. That is not a
 ///   breaking change, and it never changes what a strict
 ///   [`xmi::write`](crate::xmi::write) writes, which checks schema validity
@@ -308,7 +451,61 @@ const RULES: &[Rule] = &[
 /// [catalog]: https://github.com/lasrod/libSACM/blob/main/docs/sacm/diagnostics.md
 #[must_use]
 pub fn validate(document: &Document) -> Vec<Diagnostic> {
-    run(document, RULES)
+    validate_with(document, &ValidateOptions::default())
+}
+
+/// As [`validate`], under `options`: the findings stop at a limit on the
+/// bytes they count (LIB-SEC-012).
+///
+/// - **What a finding counts.** 512, plus the bytes of its message, of its
+///   text and prose arguments and of its affected ids.
+/// - **Walk order.** Findings are made element by element in
+///   [`Document::elements`] order, duplicate `gid`s last. One that would be
+///   made with the count at or over the limit is left out, and never built.
+/// - **A cut result** holds the findings made before, sorted, and one
+///   SACM-SEC-004 Error ([`Code::VALIDATION_OUTPUT_LIMIT`]), so it can pass
+///   the limit by one finding and never reads as "no errors".
+/// - **Under the limit** the result is exactly [`validate`]'s.
+///
+/// # Examples
+///
+/// ```
+/// use sacm::diagnostic::{self, Code};
+/// use sacm::validation::{self, ValidateOptions};
+/// use sacm::xmi::{self, ReadOptions};
+///
+/// // Two Claims with no name: two findings.
+/// let input = br#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301"
+///     xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmi:id="arguments">
+///   <name content="Arguments"/>
+///   <argumentElement xmi:type="sacm:Claim" xmi:id="c1"/>
+///   <argumentElement xmi:type="sacm:Claim" xmi:id="c2"/>
+/// </sacm:ArgumentPackage>"#;
+/// let document = xmi::read(input, &ReadOptions::default())?.into_document();
+///
+/// let options = ValidateOptions::default().with_max_output_bytes(8 * 1024 * 1024);
+/// let found = validation::validate_with(&document, &options);
+/// assert_eq!(found.len(), 2);
+/// if found.iter().any(|d| d.code() == Code::VALIDATION_OUTPUT_LIMIT) {
+///     eprintln!("more findings than listed; fix these and validate again");
+/// }
+/// for finding in &found {
+///     println!("{finding}"); // one line, safe to print
+/// }
+///
+/// // A limit the first finding reaches: it is listed, the second is left out.
+/// let cut = validation::validate_with(&document, &options.with_max_output_bytes(1));
+/// assert_eq!(cut.len(), 2);
+/// assert_eq!(cut[0].affected()[0].as_str(), "c1");
+/// assert_eq!(cut[1].code(), Code::VALIDATION_OUTPUT_LIMIT);
+/// assert!(diagnostic::has_errors(&cut));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// [`Code::VALIDATION_OUTPUT_LIMIT`]: crate::diagnostic::Code::VALIDATION_OUTPUT_LIMIT
+#[must_use]
+pub fn validate_with(document: &Document, options: &ValidateOptions) -> Vec<Diagnostic> {
+    run(document, RULES, options.max_output_bytes)
 }
 
 /// The rules of the schema check a strict [`xmi::write`](crate::xmi::write)
@@ -327,44 +524,45 @@ const SCHEMA_RULES: &[Rule] = &[
 /// `NCName`, and one SACM-REF-001 per distinct reference id of an end that
 /// names no `xmi:id` the output writes, of elements and of XMI metadata. It is no part of [`validate`], which
 /// it never runs (ADR 0035 D4).
+///
+/// It runs under the default limit of [`ValidateOptions`], so the list can
+/// end with the SACM-SEC-004 Error (LIB-SEC-012).
 pub(crate) fn schema_errors(document: &Document) -> Vec<Diagnostic> {
-    run(document, SCHEMA_RULES)
+    run(document, SCHEMA_RULES, DEFAULT_MAX_OUTPUT_BYTES)
 }
 
-/// The findings of `rules` about `document`, sorted.
+/// The findings of `rules` about `document`, sorted, made while the bytes
+/// they count are below `max`.
 ///
 /// - **One walk.** All the rules run in one walk of the elements, so the
 ///   elements are walked once, not once per rule (LIB-PERF-003).
-/// - **Independent of the walk.** Each rule pushes into its own buffer, and
-///   the buffers are joined in the order of `rules` before the stable sort:
-///   the result, ties included, is what running the rules one after another
-///   gives.
-fn run(document: &Document, rules: &[Rule]) -> Vec<Diagnostic> {
-    let mut buffers: Vec<Vec<Diagnostic>> = vec![Vec::new(); rules.len()];
+/// - **Walk order.** The checks of the document itself; then each element,
+///   the rules in the order of `rules`; then the duplicate gids. That is the
+///   order in which the limit leaves findings out (LIB-SEC-012).
+/// - **Independent of the walk under the limit.** The sort is a total order
+///   in which only equal diagnostics compare `Equal`, so the result is what
+///   running the rules one after another gives.
+fn run(document: &Document, rules: &[Rule], max: u64) -> Vec<Diagnostic> {
+    let mut found = Findings::new(max);
     let mut gids = gid::DuplicateGid::default();
-    for (rule, found) in rules.iter().zip(&mut buffers) {
+    for rule in rules {
         if let Rule::DocumentThenEach(before, _) = rule {
-            before(document, found);
+            before(document, &mut found);
         }
     }
     for element in document.elements() {
-        for (rule, found) in rules.iter().zip(&mut buffers) {
+        for rule in rules {
             match rule {
                 Rule::Each(check) | Rule::DocumentThenEach(_, check) => {
-                    check(document, element, found);
+                    check(document, element, &mut found);
                 }
                 Rule::DuplicateGid => gids.collect(element),
             }
         }
     }
-    for (rule, found) in rules.iter().zip(&mut buffers) {
-        if let Rule::DuplicateGid = rule {
-            std::mem::take(&mut gids).report(found);
-        }
-    }
-    let mut found: Vec<Diagnostic> = buffers.into_iter().flatten().collect();
-    found.sort();
-    found
+    // Empty unless `rules` holds the rule.
+    gids.report(&mut found);
+    found.finish()
 }
 
 /// The schema check a strict [`xmi::write`](crate::xmi::write) runs: the
@@ -410,10 +608,11 @@ pub fn schema_check_rule_by_rule(document: &Document) -> Vec<Diagnostic> {
 }
 
 /// The findings of `rules` about `document`, each rule over every element
-/// before the next, in the order of `rules`, then the stable sort.
+/// before the next, in the order of `rules`, then the stable sort. It runs
+/// under no limit.
 #[cfg(feature = "test-support")]
 fn rule_by_rule(document: &Document, rules: &[Rule]) -> Vec<Diagnostic> {
-    let mut found = Vec::new();
+    let mut found = Findings::new(u64::MAX);
     for rule in rules {
         match *rule {
             Rule::Each(check) => {
@@ -436,6 +635,5 @@ fn rule_by_rule(document: &Document, rules: &[Rule]) -> Vec<Diagnostic> {
             }
         }
     }
-    found.sort();
-    found
+    found.finish()
 }

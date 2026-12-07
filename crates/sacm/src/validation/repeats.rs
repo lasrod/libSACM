@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use super::Findings;
 use crate::diagnostic::template::MULT_001_REPEATED_REFERENCE;
 use crate::diagnostic::{Argument, Diagnostic, Severity, Specification};
 use crate::model::{Document, ReferenceEnd, SacmElement};
@@ -14,11 +15,7 @@ use crate::model::{Document, ReferenceEnd, SacmElement};
 /// `xsd:IDREFS` may repeat an id (XMI 2.5.1 §7.8.5): the repeat is kept, and
 /// a Warning (the maintainer, 2026-11-14) lets a strict save write it. It is
 /// reported whatever else applies to the id.
-pub(super) fn repeated_references(
-    _: &Document,
-    element: SacmElement<'_>,
-    found: &mut Vec<Diagnostic>,
-) {
+pub(super) fn repeated_references(_: &Document, element: SacmElement<'_>, found: &mut Findings) {
     if !element.holds_references() && !element.holds_hrefs() {
         return;
     }
@@ -51,14 +48,14 @@ pub(super) fn repeated_references(
             if count < 2 {
                 continue;
             }
-            let arguments = vec![
-                Argument::text("class", element.kind().name()),
-                Argument::text("id", element.id().as_str()),
-                Argument::text("target", id.as_str()),
-                Argument::count_of("count", count),
-                Argument::text("end", end.name()),
-            ];
-            found.push(
+            found.add(|| {
+                let arguments = vec![
+                    Argument::text("class", element.kind().name()),
+                    Argument::text("id", element.id().as_str()),
+                    Argument::text("target", id.as_str()),
+                    Argument::count_of("count", count),
+                    Argument::text("end", end.name()),
+                ];
                 Diagnostic::emit(
                     &MULT_001_REPEATED_REFERENCE,
                     Severity::Warning,
@@ -66,8 +63,8 @@ pub(super) fn repeated_references(
                     arguments,
                 )
                 .set_clause(Specification::Sacm23, end.clause_on(element.kind()))
-                .set_affected([element.id().clone(), id.clone()]),
-            );
+                .set_affected([element.id().clone(), id.clone()])
+            });
         }
     }
 }
@@ -77,7 +74,7 @@ pub(super) fn repeated_references(
 /// strings, in the end's order, with `target` the `href` and affecting the
 /// element only, since an `href` names no element of the document (ADR
 /// 0040 D6).
-fn repeated_hrefs(element: SacmElement<'_>, end: ReferenceEnd, found: &mut Vec<Diagnostic>) {
+fn repeated_hrefs(element: SacmElement<'_>, end: ReferenceEnd, found: &mut Findings) {
     let hrefs = element.hrefs(end);
     if hrefs.len() < 2 {
         return;
@@ -94,14 +91,14 @@ fn repeated_hrefs(element: SacmElement<'_>, end: ReferenceEnd, found: &mut Vec<D
         if count < 2 {
             continue;
         }
-        let arguments = vec![
-            Argument::text("class", element.kind().name()),
-            Argument::text("id", element.id().as_str()),
-            Argument::text("target", href.as_str()),
-            Argument::count_of("count", count),
-            Argument::text("end", end.name()),
-        ];
-        found.push(
+        found.add(|| {
+            let arguments = vec![
+                Argument::text("class", element.kind().name()),
+                Argument::text("id", element.id().as_str()),
+                Argument::text("target", href.as_str()),
+                Argument::count_of("count", count),
+                Argument::text("end", end.name()),
+            ];
             Diagnostic::emit(
                 &MULT_001_REPEATED_REFERENCE,
                 Severity::Warning,
@@ -109,7 +106,7 @@ fn repeated_hrefs(element: SacmElement<'_>, end: ReferenceEnd, found: &mut Vec<D
                 arguments,
             )
             .set_clause(Specification::Sacm23, end.clause_on(element.kind()))
-            .set_affected([element.id().clone()]),
-        );
+            .set_affected([element.id().clone()])
+        });
     }
 }

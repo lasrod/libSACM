@@ -180,10 +180,10 @@ fn lib_diag_006_the_checked_in_catalog_is_what_xtask_catalog_writes() {
         "{ROW}: format"
     );
     let codes = strings(&catalog, "codes", "code");
-    assert_eq!(codes.len(), 46, "{ROW}: the number of codes");
+    assert_eq!(codes.len(), 47, "{ROW}: the number of codes");
     assert_unique_and_sorted("codes", &codes);
     let ids = strings(&catalog, "templates", "id");
-    assert_eq!(ids.len(), 218, "{ROW}: the number of templates");
+    assert_eq!(ids.len(), 219, "{ROW}: the number of templates");
     assert_unique_and_sorted("template ids", &ids);
     let carriers = strings(&catalog, "templates", "carrier");
     let diagnostic = carriers.iter().filter(|c| **c == "Diagnostic").count();
@@ -197,7 +197,7 @@ fn lib_diag_006_the_checked_in_catalog_is_what_xtask_catalog_writes() {
         .count();
     assert_eq!(
         (diagnostic, write, read_errors),
-        (113, 8, 97),
+        (114, 8, 97),
         "{ROW}: the templates of each carrier (Diagnostic, WriteError, ReadError)"
     );
     let template_codes: Vec<&str> = strings(&catalog, "templates", "code");
@@ -223,7 +223,7 @@ fn lib_diag_006_xtask_catalog_writes_the_file() {
     assert_eq!(result, Ok(()), "{ROW}: `cargo xtask catalog` failed");
     let out = String::from_utf8(out).unwrap_or_else(|e| panic!("{ROW}: non-UTF-8 output: {e}"));
     assert_eq!(
-        out, "wrote crates/sacm/src/diagnostic/catalog.json: 46 codes, 218 templates\n",
+        out, "wrote crates/sacm/src/diagnostic/catalog.json: 47 codes, 219 templates\n",
         "{ROW}: what `cargo xtask catalog` prints"
     );
     let written = read(tmp.root(), OUTPUT);

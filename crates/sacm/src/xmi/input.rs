@@ -195,8 +195,8 @@ fn decode_utf16(input: &[u8], big_endian: bool) -> (String, Option<ReadError>) {
     let pairs = input.chunks_exact(2);
     let odd = !pairs.remainder().is_empty();
     let units = pairs.map(|pair| {
-        // `chunks_exact(2)` yields only slices of two bytes.
-        let bytes = [pair[0], pair[1]];
+        // `chunks_exact(2)` yields only slices of two bytes, so the default is never taken.
+        let bytes = <[u8; 2]>::try_from(pair).unwrap_or_default();
         if big_endian {
             u16::from_be_bytes(bytes)
         } else {

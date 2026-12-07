@@ -53,6 +53,26 @@ disallowed-methods = [
     { path = "std::env::current_dir", reason = "no environment on wasm32-unknown-unknown: take paths as arguments" },
     { path = "std::env::set_current_dir", reason = "no environment on wasm32-unknown-unknown" },
     { path = "std::env::temp_dir", reason = "no environment on wasm32-unknown-unknown" },
+    # LIB-QA-027: standard streams, the clock through a constant, name lookup, and the rest
+    # of the thread, process and environment calls.
+    { path = "std::io::stdin", reason = "a library does no console I/O: take bytes or text" },
+    { path = "std::io::stdout", reason = "a library does no console I/O: return values" },
+    { path = "std::io::stderr", reason = "a library does no console I/O: return values" },
+    { path = "std::thread::current", reason = "no threads on wasm32-unknown-unknown" },
+    { path = "std::thread::park", reason = "no threads on wasm32-unknown-unknown" },
+    { path = "std::thread::park_timeout", reason = "no threads on wasm32-unknown-unknown" },
+    { path = "std::thread::yield_now", reason = "no threads on wasm32-unknown-unknown" },
+    { path = "std::thread::available_parallelism", reason = "no threads on wasm32-unknown-unknown" },
+    { path = "std::process::id", reason = "no processes on wasm32-unknown-unknown" },
+    { path = "std::env::current_exe", reason = "no environment on wasm32-unknown-unknown: take paths as arguments" },
+    { path = "std::env::home_dir", reason = "no environment on wasm32-unknown-unknown: take paths as arguments" },
+    { path = "std::env::set_var", reason = "no environment on wasm32-unknown-unknown: take options as arguments" },
+    { path = "std::env::remove_var", reason = "no environment on wasm32-unknown-unknown: take options as arguments" },
+    { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "no sockets or name lookup on wasm32-unknown-unknown" },
+    { path = "std::time::Instant::now", reason = "no clock on wasm32-unknown-unknown (it panics); output must be deterministic" },
+    { path = "std::time::Instant::elapsed", reason = "no clock on wasm32-unknown-unknown (it panics); output must be deterministic" },
+    { path = "std::time::SystemTime::now", reason = "no clock on wasm32-unknown-unknown (it panics); output must be deterministic" },
+    { path = "std::time::SystemTime::elapsed", reason = "no clock on wasm32-unknown-unknown (it panics), also through `UNIX_EPOCH`; output must be deterministic" },
 ]
 disallowed-types = [
     { path = "std::fs::File", reason = "no file system on wasm32-unknown-unknown: take bytes or text" },
@@ -66,4 +86,14 @@ disallowed-types = [
     { path = "std::net::UdpSocket", reason = "no sockets on wasm32-unknown-unknown" },
     { path = "std::time::Instant", reason = "no clock on wasm32-unknown-unknown (it panics); output must be deterministic" },
     { path = "std::time::SystemTime", reason = "no clock on wasm32-unknown-unknown (it panics); output must be deterministic" },
+    # LIB-QA-027.
+    { path = "std::fs::DirBuilder", reason = "no file system on wasm32-unknown-unknown" },
+    { path = "std::io::Stdin", reason = "a library does no console I/O: take bytes or text" },
+    { path = "std::io::Stdout", reason = "a library does no console I/O: return values" },
+    { path = "std::io::Stderr", reason = "a library does no console I/O: return values" },
+    { path = "std::process::Child", reason = "no processes on wasm32-unknown-unknown" },
+    { path = "std::process::Stdio", reason = "no processes on wasm32-unknown-unknown" },
+    { path = "std::thread::JoinHandle", reason = "no threads on wasm32-unknown-unknown" },
+    { path = "std::thread::Thread", reason = "no threads on wasm32-unknown-unknown" },
+    { path = "std::backtrace::Backtrace", reason = "it reads the environment, and there is none on wasm32-unknown-unknown" },
 ]

@@ -69,3 +69,20 @@ The rules follow this ADR's shape (no location, sorted findings). Differences fr
 - **V8.** These rules name their own rows (SACM23-VAL-002, -011, -012). C++ names SACM23-BASE-001/002 and SACM23-ARG-002.
 
 *Amendment 1 status: recorded by the lead under the decisions the maintainer made on 2026-11-14 (duplicate gid as an Error); it changes no policy.*
+
+## Amendment 2 (2026-12-07): a limit on the output (LIB-SEC-012, slice 0110)
+
+`validate_with(document, &ValidateOptions)` arrives as this ADR foresaw. Validation makes
+findings in walk order while the bytes counted (512 per finding plus its message, text
+arguments and affected ids) are below `max_output_bytes`, 64 MiB by default, and then adds
+one SACM-SEC-004 Error. `validate` uses the default, and so does the schema check of a
+strict write.
+
+- **Why:** a 247 KB document made 131 MB of findings, and the read's limits do not reach
+  validation. SACM 2.3 and XMI 2.5.1 set no limit.
+- **Rejected:** shortening quoted ids, which makes arguments inexact and does not bound the
+  short-id case; collapsing repeats, which changes every template's meaning; a `Result`,
+  which would lose the findings.
+
+*Amendment 2 status: accepted (the lead, 2026-12-07; the maintainer chose to fix it in the
+open and ship it in 0.6.0).*

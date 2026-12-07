@@ -561,13 +561,15 @@ fn lib_diag_001_display_escapes_line_breaks_in_the_message() {
 }
 
 #[test]
-fn lib_diag_001_display_writes_tabs_quotes_and_backslashes_unchanged() {
-    let message = "tab\there \"quoted\" back\\slash";
+fn lib_diag_001_display_writes_quotes_and_backslashes_unchanged() {
+    // A tab is no longer among them: `Display` writes it as `\t`
+    // (LIB-SEC-014, `tests/display_escaping.rs`).
+    let message = "here \"quoted\" back\\slash";
     let diagnostic = Diagnostic::new(Code::new("C"), Severity::Warning, "ROW-1", message);
     assert_eq!(
         diagnostic.to_string(),
-        "warning C [ROW-1]: tab\there \"quoted\" back\\slash",
-        "LIB-DIAG-001: Display changed a tab, a quote or a backslash in the message"
+        "warning C [ROW-1]: here \"quoted\" back\\slash",
+        "LIB-DIAG-001: Display changed a quote or a backslash in the message"
     );
 }
 

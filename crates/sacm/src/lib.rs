@@ -239,6 +239,31 @@
 // The platform APIs that compile for wasm32-unknown-unknown but fail at run
 // time are listed in clippy.toml; the library never calls them (LIB-QA-017).
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
+// No construct that can panic goes unnoticed: each exception is an `expect`
+// that names the invariant which keeps it from panicking on input (LIB-QA-026).
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::indexing_slicing,
+        clippy::string_slice
+    )
+)]
+// A library writes nothing to the console and never ends the process (LIB-QA-027).
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::print_stdout,
+        clippy::print_stderr,
+        clippy::dbg_macro,
+        clippy::exit
+    )
+)]
 
 pub mod compare;
 pub mod diagnostic;

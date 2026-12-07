@@ -17,10 +17,20 @@ All notable changes to this project are documented here. The format follows
 - A read of a document element in EMF's XMI namespace (`http://www.omg.org/XMI`) other than
   `XMI` gives the template `SACM-XMI-001/emf-xmi-namespace-root`, whose message names that
   namespace, not `SACM-XMI-001/xmi-namespace-root` as in 0.5.3 [SACM23-XMI-033].
+- `validate` stops once its findings count 64 MiB and reports SACM-SEC-004; a strict write's
+  `Invalid` refusal lists schema errors under the same limit. Before, a 247 KB document
+  could make 131 MB of findings [LIB-SEC-012].
+- `Display` of a diagnostic, `ReadError`, `WriteError` and `EditError` escapes every control
+  and format character, a tab included, as `{:?}` does, so displayed text cannot forge
+  terminal or log lines [LIB-SEC-014].
 
 ### Added
 
 - The template `SACM-XMI-001/emf-xmi-namespace-root` [SACM23-XMI-033].
+- `validation::validate_with` and `ValidateOptions`: validation under a limit on its output
+  [LIB-SEC-012].
+- `Code::VALIDATION_OUTPUT_LIMIT` (SACM-SEC-004) and the template
+  `SACM-SEC-004/findings-left-out` [LIB-SEC-012].
 - `Document::is_id_referenced` and `Document::is_id_free`: whether a reference, preserved
   content or XMI metadata names an id, and whether an id is neither in use nor named, as
   generated ids require. A create's `with_id` still accepts an id that is only referenced
@@ -28,6 +38,11 @@ All notable changes to this project are documented here. The format follows
 - `Document::metadata_named_elements`: the elements holding an id XMI metadata names. A
   delete can be refused as `MetadataReference` only if it removes one of them; the lookup
   does not walk the document [LIB-API-030].
+
+### Fixed
+
+- Setting a reference end kept with many ids, deleting many holders of one element, and
+  deleting an element that many others name, take linear time [LIB-SEC-013].
 
 ## [0.5.3] - 2026-12-06
 

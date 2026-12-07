@@ -2,8 +2,8 @@
 
 libSACM reads assurance cases that other people wrote. It treats every input as hostile, has
 no `unsafe` code and does no I/O of its own. From the release after 0.5.2, it is released
-from signed tags by a reviewed CI workflow. This page lists what it trusts, how it defends
-itself, and what it leaves to you.
+from signed tags by a CI workflow that the maintainer approves for each release. This page
+lists what it trusts, how it defends itself, and what it leaves to you.
 
 ## What libSACM trusts
 
@@ -27,15 +27,20 @@ itself, and what it leaves to you.
 |---|---|---|
 | External entities, entity expansion | Any DOCTYPE is refused before anything in it is resolved or expanded | LIB-SEC-001 |
 | Malformed, truncated or non-UTF-8 input | Refused with SACM-XML-001; no panic, no recursion | LIB-SEC-002 |
-| Memory and time exhaustion | Limits: 32 MiB of input, depth 256, 1,000,000 nodes, 256 namespace bindings, 256 attributes per element | LIB-SEC-003, LIB-SEC-007 |
+| Memory and time exhaustion by a read | Limits: 32 MiB of input, depth 256, 1,000,000 nodes, 256 namespace bindings, 256 attributes per element; the text a read keeps besides the parsed tree (namespace text, and each diagnostic's arguments and affected ids) counts against the size limit | LIB-SEC-003, LIB-SEC-007, LIB-SEC-011 |
+| Memory exhaustion by validation | `validate` stops at an output limit, 64 MiB by default, and says so with SACM-SEC-004; a strict write lists its schema errors under the same limit | LIB-SEC-012 |
+| Time exhaustion by an edit | Setting a reference end and deleting elements take time that grows with the document and with what they change, not with their product | LIB-SEC-013 |
+| Text that forges terminal or log lines | `Display` of a diagnostic or refusal escapes control and format characters | LIB-SEC-014 |
+| A panic on input | Clippy denies `unwrap`, `expect`, `panic!` and indexing in the library; each exception names its invariant | LIB-QA-026 |
 | Inputs no test foresaw | Fuzzing on each pull request and weekly; crashes become regression tests | LIB-SEC-004 |
 | Well-formedness the parser misses | Checked after the parse | LIB-SEC-005, LIB-SEC-008 |
 | Drift from XML 1.0 | The W3C XML Conformance Test Suite runs in CI | LIB-SEC-006 |
 | A document changed silently on load or save | Conforming content is kept or refused, never dropped | D-PRESERVE |
 
 - **No I/O.** The library touches no file, network, process, thread, clock or environment;
-  clippy denies those APIs in its code (LIB-QA-017). Links to other documents are kept as
-  written and never followed (ADR 0040).
+  clippy denies those APIs in its code (LIB-QA-017, LIB-QA-027). It uses the platform only
+  for the standard hash maps' random seed. Links to other documents are kept as written and
+  never followed (ADR 0040).
 - **No `unsafe`.** `unsafe_code = "forbid"` holds for the whole workspace. Dependencies may
   use it.
 
@@ -68,11 +73,22 @@ The steps are in [releasing.md](releasing.md), step 7.
 - **Truth.** Validation checks SACM's structure and rules, not whether claims hold.
 - **Document integrity.** libSACM neither signs nor verifies SACM files; sign or hash them
   outside it.
-- **Writing.** `xmi::write` has no limit: its output grows with the document you built.
+- **Writing.** `xmi::write` has no limit: its output grows with the document you built. A
+  strict write's refusal lists schema errors within the validation limit.
 - **Your application.** Storage, access control, and how untrusted text is shown.
+- **Values returned as text.** Ids, names and `message()` are returned as written; escape
+  them before showing them.
+- **Chosen ids and clones.** A document's id index is split by a fixed hash. Ids chosen to
+  share one part make the first edit after a clone copy the whole index, as a plain copy
+  would (LIB-SEC-015).
+- **Hash seeds on `wasm32-unknown-unknown`.** The standard library has no random seed there,
+  so chosen ids can slow id lookups; limit the input size (LIB-SEC-015).
 - **Repository tooling.** xtask, the fuzz crate and the agent hooks are not shipped; the
   references xtask fetches are hash-pinned (LIB-TOOL-002).
 - **Timing and other side channels.**
+- **Open findings.** The review records in [security/](security/) list what is not fixed yet:
+  a tolerant read's diagnostics and a delete preview can hold far more than the input (F16,
+  F17).
 
 ## OpenSSF Scorecard
 
