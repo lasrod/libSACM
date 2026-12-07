@@ -8,7 +8,8 @@
 //! lint (LIB-QA-017), the CI gates that let a documentation-only push
 //! skip the code-only jobs (LIB-QA-018), and the quality jobs: the semver
 //! check (LIB-QA-006), coverage (LIB-QA-004) and fuzzing in `ci.yml` and the
-//! weekly `fuzz.yml` (LIB-SEC-004).
+//! weekly `fuzz.yml` (LIB-SEC-004), and the clippy run on the default
+//! features of `sacm` in CI and in the documented gate (LIB-QA-030).
 //!
 //! Workflow YAML structure is otherwise not pinned here: branch protection
 //! on `main` and review guard it (slice 0012). The LIB-QA-018 gates are
@@ -2393,10 +2394,10 @@ const FUZZ_NIGHTLY: &str = "nightly-2026-11-25";
 const FUZZ_INSTALL: &str = "cargo +nightly-2026-11-25 install cargo-fuzz --locked --version 0.13.2";
 
 /// The smoke run of the `xmi_read` target on a pull request.
-const FUZZ_SMOKE_XMI: &str = "cargo +nightly-2026-11-25 fuzz run xmi_read ${{ github.workspace }}/fuzz/corpus/xmi_read ${{ github.workspace }}/crates/sacm/tests/data ${{ github.workspace }}/crates/sacm-cli/tests/data -- -dict=${{ github.workspace }}/fuzz/xmi.dict -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048";
+const FUZZ_SMOKE_XMI: &str = "cargo +nightly-2026-11-25 fuzz run xmi_read \"$GITHUB_WORKSPACE/fuzz/corpus/xmi_read\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data\" \"$GITHUB_WORKSPACE/crates/sacm-cli/tests/data\" -- \"-dict=$GITHUB_WORKSPACE/fuzz/xmi.dict\" -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048";
 
 /// The smoke run of the `serde_records` target on a pull request.
-const FUZZ_SMOKE_SERDE: &str = "cargo +nightly-2026-11-25 fuzz run serde_records ${{ github.workspace }}/fuzz/corpus/serde_records ${{ github.workspace }}/crates/sacm/tests/data/golden/serde -- -max_total_time=30 -max_len=16384 -timeout=10 -rss_limit_mb=2048";
+const FUZZ_SMOKE_SERDE: &str = "cargo +nightly-2026-11-25 fuzz run serde_records \"$GITHUB_WORKSPACE/fuzz/corpus/serde_records\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data/golden/serde\" -- -max_total_time=30 -max_len=16384 -timeout=10 -rss_limit_mb=2048";
 
 /// The coverage threshold, which is empty (report only) until the
 /// maintainer sets one; the report fails below it once set.
@@ -2697,7 +2698,7 @@ fn weekly_fuzz_problems(fuzz: &str) -> Vec<String> {
                 .all(|target| fuzz_job.iter().any(|line| line.contains(target)))
             && fuzz_job
                 .iter()
-                .any(|line| line.contains("-dict=${{ github.workspace }}/fuzz/xmi.dict"))
+                .any(|line| line.contains("\"-dict=$GITHUB_WORKSPACE/fuzz/xmi.dict\""))
             && total_times
                 .iter()
                 .map(String::as_str)
@@ -8404,6 +8405,285 @@ fn assert_output_deny_controls() {
             )),
             vec!["output-lint-deny".to_owned(); OUTPUT_LINTS.len()],
             "LIB-QA-027: {what} instead of the deny must be reported for each of the four lints"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-030: clippy on the default features of `sacm` (slice 0112)
+// ---------------------------------------------------------------------------
+
+/// The all-features clippy run of the gate.
+const CLIPPY_ALL_FEATURES: &str =
+    "cargo clippy --workspace --all-targets --all-features -- -D warnings";
+
+/// The default-features clippy run. It has no `--all-targets`: `sacm`'s test
+/// targets turn `test-support` on.
+const CLIPPY_DEFAULT_FEATURES: &str = "cargo clippy -p sacm -- -D warnings";
+
+/// Whether, in an `sh` block of the Markdown `document`, the all-features
+/// clippy line is there and each one is followed by the default-features line.
+fn gate_block_runs_default_clippy(document: &str) -> bool {
+    let mut in_sh = false;
+    let mut in_fence = false;
+    let mut found = false;
+    let lines: Vec<&str> = document.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if let Some(info) = trimmed.strip_prefix("```") {
+            in_sh = !in_fence && info.trim() == "sh";
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_sh && trimmed == CLIPPY_ALL_FEATURES {
+            if lines.get(i + 1).map(|next| next.trim()) != Some(CLIPPY_DEFAULT_FEATURES) {
+                return false;
+            }
+            found = true;
+        }
+    }
+    found
+}
+
+/// LIB-QA-030: what is missing from `ci.yml`'s `clippy` job and from the gate
+/// block of `CONTRIBUTING.md` for the default-features clippy run.
+fn default_clippy_problems(ci: &str, contributing: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let jobs = workflow_jobs(ci);
+    let clippy = job(&jobs, "clippy");
+    for (command, code) in [
+        (CLIPPY_ALL_FEATURES, "clippy-all-features-ci"),
+        (CLIPPY_DEFAULT_FEATURES, "clippy-default-features-ci"),
+    ] {
+        // Whole commands: a command with `--all-features` or `--all-targets`
+        // added is another command.
+        require(
+            &mut problems,
+            runs_command(clippy, command),
+            code,
+            &format!("the `clippy` job of ci.yml must run `{command}`"),
+        );
+    }
+    require(
+        &mut problems,
+        gate_block_runs_default_clippy(contributing),
+        "clippy-default-features-contributing",
+        &format!(
+            "in CONTRIBUTING.md, the line after `{CLIPPY_ALL_FEATURES}` of the gate's `sh` block \
+             must be `{CLIPPY_DEFAULT_FEATURES}`"
+        ),
+    );
+    problems
+}
+
+#[test]
+fn lib_qa_030_ci_and_the_documented_gate_run_clippy_on_the_default_features() {
+    let problems = default_clippy_problems(&ci_text(), &read("CONTRIBUTING.md"));
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-030: CI's `clippy` job and the documented gate must run \
+         `{CLIPPY_DEFAULT_FEATURES}` besides the all-features run: {problems:#?}"
+    );
+}
+
+/// A `ci.yml` whose `clippy` job runs both clippy commands, as designed.
+const CLIPPY_CI_FIXTURE: &str = "name: CI
+on:
+  pull_request:
+jobs:
+  fmt:
+    name: rustfmt
+    runs-on: ubuntu-latest
+    steps:
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    name: clippy
+    runs-on: ubuntu-latest
+    steps:
+      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo clippy -p sacm -- -D warnings
+
+  docs:
+    name: rustdoc
+    runs-on: ubuntu-latest
+    steps:
+      - run: cargo doc --workspace --no-deps --all-features
+";
+
+/// A document with the gate block, as designed.
+const CLIPPY_GATE_FIXTURE: &str = "# Gate
+
+Setup:
+
+```sh
+cargo test --workspace
+```
+
+Run before claiming anything is done:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo clippy -p sacm -- -D warnings
+cargo test --workspace --all-features
+```
+";
+
+#[test]
+fn lib_qa_030_the_check_reports_a_removed_or_widened_command() {
+    let ci = CLIPPY_CI_FIXTURE;
+    let gate = CLIPPY_GATE_FIXTURE;
+    assert_eq!(
+        default_clippy_problems(ci, gate),
+        Vec::<String>::new(),
+        "LIB-QA-030: a `clippy` job and a gate block with both commands have no problem"
+    );
+    let default_step = "- run: cargo clippy -p sacm -- -D warnings";
+    let in_a_block = replace_once(
+        ci,
+        "      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings\n      \
+         - run: cargo clippy -p sacm -- -D warnings\n",
+        "      - name: clippy\n        run: |\n          cargo clippy --workspace --all-targets \
+         --all-features -- -D warnings\n          cargo clippy -p sacm -- -D warnings\n",
+    );
+    assert_eq!(
+        default_clippy_problems(&in_a_block, gate),
+        Vec::<String>::new(),
+        "LIB-QA-030: both commands as lines of one `run: |` block have no problem"
+    );
+
+    let moved = insert_after(
+        &delete_line(ci, default_step),
+        "- run: cargo fmt --all -- --check",
+        0,
+        &[default_step],
+    );
+    let ci_mutations = [
+        ("the line removed", delete_line(ci, default_step)),
+        ("the line commented out", comment_line(ci, default_step)),
+        (
+            "`--all-features` added",
+            replace_line(
+                ci,
+                default_step,
+                "- run: cargo clippy -p sacm --all-features -- -D warnings",
+            ),
+        ),
+        (
+            "`--all-targets` added",
+            replace_line(
+                ci,
+                default_step,
+                "- run: cargo clippy -p sacm --all-targets -- -D warnings",
+            ),
+        ),
+        (
+            "the warnings not denied",
+            replace_line(ci, default_step, "- run: cargo clippy -p sacm"),
+        ),
+        ("the line present only in another job", moved),
+        (
+            "the `clippy` job renamed",
+            replace_once(ci, "  clippy:\n", "  lint:\n"),
+        ),
+    ];
+    for (what, mutated) in &ci_mutations {
+        assert_ne!(
+            mutated, ci,
+            "LIB-QA-030: the mutation \"{what}\" must change ci.yml"
+        );
+        let problems = default_clippy_problems(mutated, gate);
+        let expected: &[&str] = if *what == "the `clippy` job renamed" {
+            &["clippy-all-features-ci", "clippy-default-features-ci"]
+        } else {
+            &["clippy-default-features-ci"]
+        };
+        assert_eq!(
+            problem_codes(&problems),
+            expected,
+            "LIB-QA-030: {what} in ci.yml is not reported as expected: {problems:#?}"
+        );
+    }
+    let without_all = delete_line(
+        ci,
+        "- run: cargo clippy --workspace --all-targets --all-features -- -D warnings",
+    );
+    assert_eq!(
+        problem_codes(&default_clippy_problems(&without_all, gate)),
+        ["clippy-all-features-ci"],
+        "LIB-QA-030: the all-features run removed from the `clippy` job is not reported"
+    );
+    assert_gate_block_controls();
+}
+
+/// LIB-QA-030: a gate block without the default-features line directly after
+/// the all-features line is reported for `CONTRIBUTING.md`.
+fn assert_gate_block_controls() {
+    let ci = CLIPPY_CI_FIXTURE;
+    let gate = CLIPPY_GATE_FIXTURE;
+    let gate_mutations = [
+        (
+            "the line removed",
+            delete_line(gate, CLIPPY_DEFAULT_FEATURES),
+        ),
+        (
+            "the line commented out",
+            comment_line(gate, CLIPPY_DEFAULT_FEATURES),
+        ),
+        (
+            "`--all-features` added",
+            replace_line(
+                gate,
+                CLIPPY_DEFAULT_FEATURES,
+                "cargo clippy -p sacm --all-features -- -D warnings",
+            ),
+        ),
+        (
+            "`--all-targets` added",
+            replace_line(
+                gate,
+                CLIPPY_DEFAULT_FEATURES,
+                "cargo clippy -p sacm --all-targets -- -D warnings",
+            ),
+        ),
+        (
+            "the line not directly after the all-features line",
+            insert_after(
+                &delete_line(gate, CLIPPY_DEFAULT_FEATURES),
+                "cargo test --workspace --all-features",
+                0,
+                &[CLIPPY_DEFAULT_FEATURES],
+            ),
+        ),
+        (
+            "both lines in a block that is not `sh`",
+            replace_once(
+                gate,
+                "```sh\ncargo fmt --all -- --check",
+                "```text\ncargo fmt --all -- --check",
+            ),
+        ),
+        (
+            "both lines outside a block",
+            replace_once(
+                gate,
+                "```sh\ncargo fmt --all -- --check",
+                "```sh\n```\n\ncargo fmt --all -- --check",
+            ),
+        ),
+        ("no gate block", "# Gate\n".to_owned()),
+    ];
+    for (what, mutated) in &gate_mutations {
+        assert_ne!(
+            mutated, gate,
+            "LIB-QA-030: the mutation \"{what}\" must change the document"
+        );
+        let problems = default_clippy_problems(ci, mutated);
+        assert_eq!(
+            problem_codes(&problems),
+            ["clippy-default-features-contributing"],
+            "LIB-QA-030: {what} in CONTRIBUTING.md is not reported: {problems:#?}"
         );
     }
 }
