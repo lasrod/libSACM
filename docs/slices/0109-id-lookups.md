@@ -60,3 +60,10 @@ impl Document {
   `implemented`.
 - 2026-12-07 gate (the lead): `serde_json` 1.0.154 to 1.0.157 in both lockfiles, for
   RUSTSEC-2026-0649 and RUSTSEC-2026-0650, which `cargo deny` reports on `main` too.
+- 2026-12-07 verification: `sacm-verifier`. LIB-API-029 PASS; LIB-API-030 FAIL on a false claim
+  about `SetTaggedValue` (it names the holder, and is refused for the tagged value it changes)
+  and a surviving mutant in `walk_held` (a `break` after a holder's first metadata part).
+- 2026-12-07 fix round: builder, tests and wording only. Two tests added,
+  `lib_api_030_a_text_edit_is_refused_only_for_an_element_in_the_set` and
+  `lib_api_030_metadata_of_a_name_or_a_text_names_an_element_too`; the verifier's wording in
+  the rustdoc, CHANGELOG and both rows. No behaviour changed.

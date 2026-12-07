@@ -11,7 +11,7 @@
 //!   the metadata: the elements a delete can be refused for as
 //!   `EditError::MetadataReference`. It walks none of the document's elements.
 //!
-//! Four samples:
+//! Seven samples:
 //! - **M** (metadata): `xmi:XMI` holding an `xmi:Difference`, an `xmi:Add`, an
 //!   `xmi:Replace` and an `xmi:Extension` that name ids, and a Claim whose own
 //!   `xmi:Extension` names it.
@@ -20,15 +20,17 @@
 //! - **P** (preserved content): a Claim holding two foreign elements with an
 //!   `href`; read tolerantly.
 //! - **N** (none): built by edits, never read.
+//! - **T** (texts), **H** (held otherwise), **Q** (metadata of a name and of
+//!   a text): what holds a named id, and which part of metadata names one.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use sacm::edit::{
     self, CreateArgumentPackage, CreateClaim, DeleteElement, EditError, Operation,
-    PackageDeletePolicy, ReferenceDeletePolicy,
+    PackageDeletePolicy, ReferenceDeletePolicy, SetContent, SetKey, SetLocation, SetTaggedValue,
 };
-use sacm::model::{Document, ElementId, LangString, SacmElement};
+use sacm::model::{Document, ElementId, LangString, MultiLangString, SacmElement};
 use sacm::xmi::{self, Mode, ReadOptions};
 
 const ROW_029: &str = "LIB-API-029";
@@ -75,6 +77,79 @@ const P: &str = r##"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SA
   <argumentElement xmlns:v="urn:v" xmi:type="sacm:Claim" xmi:id="c2"><name content="C2"/><v:x href="#c1"/><v:y href="#kept_1"/></argumentElement>
 </sacm:ArgumentPackage>
 "##;
+
+/// T (texts): the document's `xmi:Add` names the `xmi:id` of a value of four
+/// texts, and of no element.
+///
+/// - `d1`, a Description of `c1`: `d1v`, a value of its content.
+/// - `t1`, a `TaggedValue` of `c1` with the key `K`: `t1kv`, a value of its
+///   key, and `t1cv`, a value of its content.
+/// - `r1`, a Resource: `r1lv`, a value of its location.
+/// - `d2`, a Description of `c2`: `d2v`, which nothing names.
+const T: &str = r#"<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:sacm="http://www.omg.org/spec/SACM/20220301">
+  <xmi:Add addition="d1v t1kv t1cv r1lv"/>
+  <sacm:AssuranceCasePackage xmi:id="case">
+    <name content="Case"/>
+    <argumentPackage xmi:id="p">
+      <name content="P"/>
+      <argumentElement xmi:type="sacm:Claim" xmi:id="c1">
+        <name content="C1"/>
+        <description xmi:id="d1"><content><value xmi:id="d1v" content="D1"/></content></description>
+        <taggedValue xmi:id="t1">
+          <key><value xmi:id="t1kv" content="K"/></key>
+          <content><value xmi:id="t1cv" content="V"/></content>
+        </taggedValue>
+      </argumentElement>
+      <argumentElement xmi:type="sacm:Claim" xmi:id="c2">
+        <name content="C2"/>
+        <description xmi:id="d2"><content><value xmi:id="d2v" content="D2"/></content></description>
+      </argumentElement>
+    </argumentPackage>
+    <artifactPackage xmi:id="a">
+      <name content="A"/>
+      <artifactElement xmi:type="sacm:Resource" xmi:id="r1">
+        <name content="R1"/>
+        <location><value xmi:id="r1lv" content="u"/></location>
+      </artifactElement>
+    </artifactPackage>
+  </sacm:AssuranceCasePackage>
+</xmi:XMI>
+"#;
+
+/// H (held otherwise): the document's `xmi:Add` names `e1x`, the `xmi:id` of
+/// the own `xmi:Extension` of `e1`, and `k1x`, the `xmi:id` of preserved
+/// content of `k1`; read tolerantly. Nothing names `c9`.
+const H: &str = r#"<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:sacm="http://www.omg.org/spec/SACM/20220301">
+  <xmi:Add addition="e1x k1x"/>
+  <sacm:ArgumentPackage xmi:id="p">
+    <name content="P"/>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="e1"><name content="E1"/><xmi:Extension xmi:id="e1x"/></argumentElement>
+    <argumentElement xmlns:v="urn:v" xmi:type="sacm:Claim" xmi:id="k1"><name content="K1"/><v:x xmi:id="k1x"/></argumentElement>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="c9"><name content="C9"/></argumentElement>
+  </sacm:ArgumentPackage>
+</xmi:XMI>
+"#;
+
+/// Q (metadata of a name and of a text): two elements that each hold an
+/// empty `xmi:Extension` of their own, and a second part of metadata that
+/// names a Claim.
+///
+/// - `c1`: the metadata of its name names `c2`.
+/// - `d1`, a Description of `c1`: the metadata of its content names `c3`.
+const Q: &str = r#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301" xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmi:id="p">
+  <name content="P"/>
+  <argumentElement xmi:type="sacm:Claim" xmi:id="c1">
+    <name content="C1"><xmi:Extension><xmi:Add addition="c2"/></xmi:Extension></name>
+    <xmi:Extension/>
+    <description xmi:id="d1">
+      <xmi:Extension/>
+      <content><xmi:Extension><xmi:Add addition="c3"/></xmi:Extension><value content="D1"/></content>
+    </description>
+  </argumentElement>
+  <argumentElement xmi:type="sacm:Claim" xmi:id="c2"><name content="C2"/></argumentElement>
+  <argumentElement xmi:type="sacm:Claim" xmi:id="c3"><name content="C3"/></argumentElement>
+</sacm:ArgumentPackage>
+"#;
 
 /// The ids `is_id_referenced` is asked about, per sample: those it is true
 /// for, then those it is false for.
@@ -665,6 +740,179 @@ fn lib_api_030_a_document_without_metadata_names_no_element() {
         BTreeSet::new(),
         "{ROW_030}: an empty document: the set"
     );
+}
+
+#[test]
+fn lib_api_030_a_text_edit_is_refused_only_for_an_element_in_the_set() {
+    let doc = xmi::read(T.as_bytes(), &ReadOptions::default())
+        .unwrap_or_else(|error| panic!("{ROW_030}: setup: T: a default read refuses: {error}"))
+        .into_document();
+    for id in ["d1v", "t1kv", "t1cv", "r1lv", "d2v"] {
+        assert!(
+            doc.is_id_in_use(id) && !doc.contains(id),
+            "{ROW_030}: setup: T: {id:?} is the xmi:id of a value, and of no element"
+        );
+    }
+    assert_eq!(
+        doc.get("c1")
+            .and_then(|c1| c1.tagged_value("K"))
+            .map(|tag| tag.id().as_str()),
+        Some("t1"),
+        "{ROW_030}: setup: T: the tagged value of c1 with the key K"
+    );
+
+    // The elements that hold the values, not c1, which holds two of them.
+    let named = doc.metadata_named_elements();
+    assert_eq!(
+        named,
+        set(["d1", "r1", "t1"]),
+        "{ROW_030}: T: the elements holding an id XMI metadata names: d1 (d1v, of its content), \
+         t1 (t1kv, of its key, and t1cv, of its content) and r1 (r1lv, of its location); not \
+         c1, which holds d1 and t1, nor d2"
+    );
+
+    // Each text edit of an element in the set that frees a named id is refused.
+    let empty = MultiLangString::default;
+    let edits: [(&str, Operation, &str, &str); 4] = [
+        (
+            "SetContent of d1",
+            SetContent::new("d1", empty()).into(),
+            "d1",
+            "d1v",
+        ),
+        (
+            "SetKey of t1",
+            SetKey::new("t1", empty()).into(),
+            "t1",
+            "t1kv",
+        ),
+        (
+            "SetLocation::remove of r1",
+            SetLocation::remove("r1").into(),
+            "r1",
+            "r1lv",
+        ),
+        // Names c1, which is not in the set, and changes t1, which is.
+        (
+            "SetTaggedValue of c1 with the key K",
+            SetTaggedValue::new("c1", "K", empty()).into(),
+            "t1",
+            "t1cv",
+        ),
+    ];
+    for (what, operation, changed, id) in &edits {
+        assert!(
+            named.contains(&ElementId::from(*changed)),
+            "{ROW_030}: T: {changed}, which the {what} changes, is not in the set"
+        );
+        let refused = edit::check(&doc, operation);
+        assert_eq!(
+            metadata_refusal(&format!("T: the {what}"), &refused),
+            by_document("xmi:Add", "addition", id),
+            "{ROW_030}: T: the refusal of the {what} (holder, element, attribute, id)"
+        );
+    }
+    assert!(
+        !named.contains(&ElementId::from("c1")),
+        "{ROW_030}: T: c1, which the refused SetTaggedValue names, is in the set"
+    );
+
+    // d2: not in the set, accepted.
+    assert!(
+        !named.contains(&ElementId::from("d2")),
+        "{ROW_030}: T: d2, whose value nothing names, is in the set"
+    );
+    let mut clone = doc.clone();
+    let changed = edit::apply(&mut clone, SetContent::new("d2", empty())).unwrap_or_else(|error| {
+        panic!("{ROW_030}: T: the SetContent of d2, not in the set, is refused: {error}")
+    });
+    assert_eq!(
+        changed
+            .changed_ids()
+            .iter()
+            .map(ElementId::as_str)
+            .collect::<Vec<_>>(),
+        ["d2"],
+        "{ROW_030}: T: the SetContent of d2 changes d2 only"
+    );
+    assert!(
+        !clone.is_id_in_use("d2v"),
+        "{ROW_030}: T: d2v is still in use after the SetContent of d2 that drops its value"
+    );
+
+    // No refusal changed the document or the set.
+    assert_eq!(
+        doc.metadata_named_elements(),
+        named,
+        "{ROW_030}: T: the set changed without an edit"
+    );
+
+    assert_held_in_metadata_or_preserved_content();
+}
+
+/// H: an element is in the set for an id of its own XMI metadata, and for
+/// one of its preserved content. Part of
+/// `lib_api_030_a_text_edit_is_refused_only_for_an_element_in_the_set`.
+fn assert_held_in_metadata_or_preserved_content() {
+    let held = read(ROW_030, "H", Mode::Tolerant, H);
+    assert!(
+        held.get("k1")
+            .is_some_and(SacmElement::has_preserved_content)
+            && !held
+                .get("e1")
+                .is_some_and(SacmElement::has_preserved_content),
+        "{ROW_030}: setup: H: k1 holds preserved content, and e1 holds none"
+    );
+    for id in ["e1x", "k1x"] {
+        assert!(
+            held.is_id_in_use(id) && !held.contains(id),
+            "{ROW_030}: setup: H: {id:?} is in use, and is the id of no element"
+        );
+    }
+    assert_eq!(
+        held.metadata_named_elements(),
+        set(["e1", "k1"]),
+        "{ROW_030}: H: the elements holding an id XMI metadata names: e1 (e1x, of its own \
+         xmi:Extension) and k1 (k1x, of its preserved content); not c9"
+    );
+    for (element, id) in [("e1", "e1x"), ("k1", "k1x")] {
+        // The preserved child of k1 counts as contained, so with what it contains.
+        let delete =
+            DeleteElement::new(element).with_package_policy(PackageDeletePolicy::DeleteRecursively);
+        let refused = edit::check(&held, &delete.into());
+        assert_eq!(
+            metadata_refusal(&format!("H: the delete of {element}"), &refused),
+            by_document("xmi:Add", "addition", id),
+            "{ROW_030}: H: the refusal of the delete of {element} (holder, element, attribute, id)"
+        );
+    }
+}
+
+#[test]
+fn lib_api_030_metadata_of_a_name_or_a_text_names_an_element_too() {
+    let doc = xmi::read(Q.as_bytes(), &ReadOptions::default())
+        .unwrap_or_else(|error| panic!("{ROW_030}: setup: Q: a default read refuses: {error}"))
+        .into_document();
+    assert_eq!(
+        doc.metadata_named_elements(),
+        set(["c2", "c3"]),
+        "{ROW_030}: Q: the elements holding an id XMI metadata names: c2 (by the metadata of \
+         the name of c1) and c3 (by the metadata of the content of d1), each read after the \
+         holder's own empty xmi:Extension"
+    );
+    for (element, holder) in [("c2", "c1"), ("c3", "d1")] {
+        let refused = edit::check(&doc, &DeleteElement::new(element).into());
+        assert_eq!(
+            metadata_refusal(&format!("Q: the delete of {element}"), &refused),
+            (
+                Some(holder.to_owned()),
+                "xmi:Add".to_owned(),
+                "addition".to_owned(),
+                element.to_owned()
+            ),
+            "{ROW_030}: Q: the refusal of the delete of {element} (holder, element, attribute, id)"
+        );
+    }
 }
 
 /// Every `.xmi` file under `directory` and its subdirectories.

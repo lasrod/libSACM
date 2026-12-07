@@ -1727,7 +1727,7 @@ impl Document {
     }
 
     /// Whether something in the document may name `id`: a reference end, preserved content
-    /// or XMI metadata. These are the ids a generated id skips.
+    /// or XMI metadata. A generated id skips these, as well as the ids in use.
     ///
     /// - **In use or not.** True for an element that is referenced, and for an id only a
     ///   dangling reference names (ADR 0026).
@@ -1806,8 +1806,11 @@ impl Document {
     ///   [`EditError::MetadataReference`](crate::edit::EditError::MetadataReference) only if
     ///   it removes an element in this set: the element it names, an element below it, or
     ///   a relationship removed with it.
-    /// - **Text edits.** `SetContent`, `SetKey`, `SetLocation` and `SetTaggedValue` are
-    ///   refused so only if the element they edit is in this set.
+    /// - **Text edits.** `SetContent`, `SetKey` and `SetLocation` are refused so only if the
+    ///   element they name is in this set.
+    /// - **Tagged values.** `SetTaggedValue` names the element that holds the tagged value:
+    ///   it is refused so only if the tagged value it changes
+    ///   ([`SacmElement::tagged_value`]) is in this set.
     /// - **Conservative.** It lists an element even when the metadata naming it would go
     ///   with the same edit, so for a listed element ask
     ///   [`edit::check`](crate::edit::check).

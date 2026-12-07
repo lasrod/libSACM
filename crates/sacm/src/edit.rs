@@ -2659,8 +2659,8 @@ pub enum EditError {
     /// - **Which edits.** A delete or a text edit that removes the id, or a copy that brings
     ///   in metadata naming an id the target lacks.
     /// - **Which tokens.** Those a strict write checks (SACM23-XMI-019).
-    /// - **Ask first.** [`Document::metadata_named_elements`] lists the elements this can
-    ///   concern.
+    /// - **Ask first.** For a delete or a text edit, [`Document::metadata_named_elements`]
+    ///   lists the elements this can concern; it says nothing about a copy.
     /// - **Fix.** No edit changes metadata: keep the element, or change the metadata in the
     ///   file.
     ///
