@@ -221,6 +221,6 @@ jobs:
         run: |
           set -euo pipefail
           cp "$BUNDLE" "assets/sacm-$VERSION.sigstore.json"
-          mv release-files/*.cdx.json assets/
+          mv "release-files/sacm-$VERSION.cdx.json" "release-files/sacm-cli-$VERSION.cdx.json" assets/
           gh release create "v$VERSION" --verify-tag --draft --title "sacm $VERSION" --notes-file release-files/notes.md assets/*
           gh release edit "v$VERSION" --draft=false

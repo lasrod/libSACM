@@ -10228,6 +10228,7 @@ code = [
 ]
 tests = [
   "xtask/tests/supply_chain.rs::lib_qa_023_each_release_carries_sboms_and_provenance",
+  "xtask/tests/supply_chain.rs::lib_qa_023_the_check_reports_sboms_moved_by_a_glob_or_not_at_all",
 ]
 acceptance = [
   "`lib_qa_023_each_release_carries_sboms_and_provenance` (`xtask/tests/supply_chain.rs`): `check` installs cargo-cyclonedx at a pinned version and runs `cargo cyclonedx --format json --spec-version 1.5 --all-features --target all`; `github-release` has permissions exactly `contents: write`, `id-token: write`, `attestations: write`, `artifact-metadata: write`, no `actions/checkout`, an `actions/attest@…` step on the `.crate` files, a sha256 check against the index, `gh release create … --draft` and then `gh release edit … --draft=false`; `docs/releasing.md` names the five asset names and `gh attestation verify`.",
@@ -10955,7 +10956,8 @@ title = "The release publishes, attests and releases only what `release checks` 
 requirement = "`release.yml`'s `check` job packages both crates (`cargo package -p sacm -p sacm-cli --locked --no-verify`) and gives, as job outputs, the SHA-256 of each `.crate` and of `SHA256SUMS`, which lists the release notes and the two SBOMs. `publish` stops with a `::error::` when a version is on crates.io with another SHA-256, when the index cannot be read, when `check` gave no digest, or when its own packaging of a crate differs; a version on crates.io with the same SHA-256 is skipped. `github-release` checks `SHA256SUMS` against `check`'s output, the three files against `SHA256SUMS`, and each downloaded `.crate` against the index and against `check`'s digest, before it attests or releases anything."
 source = "security review 2026-12-07 F4 and F12 (\"artifacts are not digest-checked between jobs\"); measured in the slice design: `cargo package` at v0.5.3 reproduces the crates.io checksums of `sacm` and `sacm-cli` 0.5.3 on another machine and operating system; `cargo publish --dry-run --workspace` leaves no `.crate` in `target/package/`; SLSA v1.0 provenance (the subject is what the build produced)"
 kind = "quality"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0113-release-tooling.md"
 depends_on = ["LIB-QA-021", "LIB-QA-023"]
 code = [".github/workflows/release.yml", "docs/releasing.md", "docs/threat-model.md"]
 tests = [
@@ -10978,7 +10980,8 @@ title = "The release jobs use one pinned toolchain, and each SBOM is attested to
 requirement = "`release.yml` sets the top-level `RUSTUP_TOOLCHAIN` to an exact version `X.Y.Z`, which overrides `rust-toolchain.toml`; `check` and `publish` install `${{ env.RUSTUP_TOOLCHAIN }}`, and no script names another toolchain. `github-release` signs, besides the provenance, one attestation per crate that binds its CycloneDX SBOM to the `.crate` (`actions/attest` with `sbom-path`), after the comparisons of LIB-QA-033. The release keeps its five assets; the SBOM attestations are in GitHub's attestation store. `docs/releasing.md` says when the toolchain is bumped and how a user verifies an SBOM attestation; `docs/threat-model.md` gives the command."
 source = "security review 2026-12-07 F12; `actions/attest` README v4.2.2, \"Attestation Modes\" and `sbom-path`; `actions/attest` `src/sbom.ts` (`https://cyclonedx.org/bom`); gh manual, `gh attestation verify --predicate-type`; rustup override precedence (`RUSTUP_TOOLCHAIN` over `rust-toolchain.toml`), as the MSRV job's `+1.85` already relies on"
 kind = "quality"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0113-release-tooling.md"
 depends_on = ["LIB-QA-023", "LIB-QA-033"]
 code = [".github/workflows/release.yml", "docs/releasing.md", "docs/threat-model.md"]
 tests = [
@@ -11001,7 +11004,8 @@ title = "fetch-spec limits curl to HTTPS, a size and a time, and extracts the su
 requirement = "Every download of `cargo xtask fetch-spec` and `fetch-corpus` gives curl `--proto =https`, which also holds for redirects, `--max-filesize 67108864` and `--max-time 300`. The W3C suite's directory is never trusted by a marker: on every fetch, once the archive has its pinned SHA-256, `xmlconf/` is removed and extracted from it again; a failed extraction leaves no `xmlconf/`."
 source = "security review 2026-12-07 F11; curl documentation, `--proto-redir` (\"Protocols denied by --proto are not overridden by this option\"), `--max-filesize` (\"Starting with curl 8.4.0, this option aborts the transfer if it reaches the threshold during transfer\") and `--max-time`; LIB-TOOL-002; LIB-SEC-006"
 kind = "tooling"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0113-release-tooling.md"
 depends_on = ["LIB-TOOL-002", "LIB-TOOL-012", "LIB-SEC-006"]
 code = ["xtask/src/fetch.rs"]
 tests = [
@@ -11029,7 +11033,8 @@ title = "The threat model says what the repository tooling checks and what the a
 requirement = "`docs/threat-model.md`, under \"Out of scope\", says of the repository tooling: what xtask fetches is hash-pinned and fetched over HTTPS within a size and a time limit (LIB-TOOL-002, LIB-TOOL-025); the agent write guard confines the Write and Edit calls of the four project agents only, not Bash and not agent types it does not list, which is accepted (LIB-TOOL-003). Its supply-chain table names LIB-QA-033 and LIB-QA-034, and \"Verifying a release\" gives the SBOM attestation command. No heading is added."
 source = "security review 2026-12-07 F13; `.claude/hooks/agent_write_guard.py` (\"Subagent not listed in write-scopes.json: not touched\"); ADR 0006 amendment 1; LIB-TOOL-003 (`test_lib_tool_003_real_scopes_list_every_agent_definition`: every project agent is listed)"
 kind = "quality"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0113-release-tooling.md"
 depends_on = ["LIB-SEC-009", "LIB-TOOL-003", "LIB-TOOL-025", "LIB-QA-033", "LIB-QA-034"]
 code = ["docs/threat-model.md"]
 tests = [

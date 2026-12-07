@@ -1206,6 +1206,88 @@ fn sbom_problems(check: &[&str]) -> Vec<String> {
     problems
 }
 
+/// The release step's line that moves the two SBOMs, each by its name, to
+/// the release assets.
+const MOVING_THE_SBOMS: &str = r#"mv "release-files/sacm-$VERSION.cdx.json" "release-files/sacm-cli-$VERSION.cdx.json" assets/"#;
+
+/// The line that moved every `*.cdx.json` of the artifact instead.
+const MOVING_A_GLOB: &str = "mv release-files/*.cdx.json assets/";
+
+#[test]
+fn lib_qa_023_the_check_reports_sboms_moved_by_a_glob_or_not_at_all() {
+    let good = RELEASE_GOLDEN;
+    let check = |text: &str| github_release_problems(job(&workflow_jobs(text), "github-release"));
+    assert_eq!(
+        check(good),
+        Vec::<String>::new(),
+        "LIB-QA-023: the designed release.yml moves the two SBOMs by name"
+    );
+    let sacm = r#""release-files/sacm-$VERSION.cdx.json" "#;
+    let sacm_cli = r#""release-files/sacm-cli-$VERSION.cdx.json" "#;
+    let glob = "not the glob `release-files/*.cdx.json`";
+    let named = "the release step does not run `mv \"release-files/sacm-$VERSION.cdx.json\"";
+    assert_each_reported(
+        "LIB-QA-023",
+        check,
+        good,
+        &[
+            (
+                "a glob beside the two named SBOMs",
+                swap(
+                    good,
+                    MOVING_THE_SBOMS,
+                    &format!("{MOVING_THE_SBOMS}\n          {MOVING_A_GLOB}"),
+                ),
+                glob,
+            ),
+            (
+                "a glob after a quoted directory, beside the two named SBOMs",
+                swap(
+                    good,
+                    MOVING_THE_SBOMS,
+                    &format!("{MOVING_THE_SBOMS}\n          cp \"release-files/\"* assets/"),
+                ),
+                "not the glob `release-files/\"*`",
+            ),
+            ("the sacm SBOM not moved", swap(good, sacm, ""), named),
+            (
+                "the sacm-cli SBOM not moved",
+                swap(good, sacm_cli, ""),
+                named,
+            ),
+            (
+                "the SBOMs without `$VERSION`",
+                swap(
+                    good,
+                    MOVING_THE_SBOMS,
+                    &MOVING_THE_SBOMS.replace("-$VERSION", ""),
+                ),
+                named,
+            ),
+            (
+                "the SBOMs moved elsewhere",
+                swap(
+                    good,
+                    &format!("{MOVING_THE_SBOMS}\n"),
+                    &format!("{MOVING_THE_SBOMS}old/\n"),
+                ),
+                named,
+            ),
+        ],
+    );
+
+    // The glob in place of the two names, as the workflow had it: both the
+    // glob and the missing names are reported.
+    let problems = check(&swap(good, MOVING_THE_SBOMS, MOVING_A_GLOB));
+    assert!(
+        problems.len() == 2
+            && problems.iter().any(|problem| problem.contains(glob))
+            && problems.iter().any(|problem| problem.contains(named)),
+        "LIB-QA-023: a glob in place of the two named SBOMs must be reported as a glob and as \
+         the names not moved; found {problems:#?}"
+    );
+}
+
 /// The problems of the `github-release` job: checksums, provenance and the
 /// draft release with its assets.
 fn github_release_problems(github_release: &[&str]) -> Vec<String> {
@@ -1268,14 +1350,28 @@ fn github_release_problems(github_release: &[&str]) -> Vec<String> {
         None => problems.push(format!("`github-release` does not run `{create}`")),
         Some(index) => {
             let run = step_run(&steps[index]);
-            for needle in [
-                r#"cp "$BUNDLE" "assets/sacm-$VERSION.sigstore.json""#,
-                "release-files/*.cdx.json assets/",
-            ] {
+            let bundle = r#"cp "$BUNDLE" "assets/sacm-$VERSION.sigstore.json""#;
+            require(
+                &mut problems,
+                run.contains(bundle),
+                format!("the release step does not run `{bundle}`"),
+            );
+            // The two SBOMs by name: a glob would also release a file of the
+            // artifact that `SHA256SUMS` does not list.
+            require(
+                &mut problems,
+                run.lines().any(|line| line == MOVING_THE_SBOMS),
+                format!("the release step does not run `{MOVING_THE_SBOMS}`"),
+            );
+            for word in run.split_whitespace() {
+                let word = word.trim_matches(|c| c == '"' || c == '\'');
                 require(
                     &mut problems,
-                    run.contains(needle),
-                    format!("the release step does not run `{needle}`"),
+                    !(word.starts_with("release-files/") && word.contains('*')),
+                    format!(
+                        "the release step must name each file it takes from `release-files`, \
+                         not the glob `{word}`"
+                    ),
                 );
             }
             require(
@@ -4363,7 +4459,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
       - id: tag
@@ -4447,7 +4543,7 @@ jobs:
         with:
           ref: ${{ needs.check.outputs.commit }}
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
@@ -4539,7 +4635,7 @@ jobs:
         run: |
           set -euo pipefail
           cp "$BUNDLE" "assets/sacm-$VERSION.sigstore.json"
-          mv release-files/*.cdx.json assets/
+          mv "release-files/sacm-$VERSION.cdx.json" "release-files/sacm-cli-$VERSION.cdx.json" assets/
           gh release create "v$VERSION" --verify-tag --draft --title "sacm $VERSION" --notes-file release-files/notes.md assets/*
           gh release edit "v$VERSION" --draft=false
 "###;

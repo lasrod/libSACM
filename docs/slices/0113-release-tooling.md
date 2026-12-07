@@ -1,8 +1,8 @@
 ---
 slice: 0113
 name: release-tooling
-state: in-progress
-step: verification
+state: done
+step: closed
 rows: [LIB-QA-033, LIB-QA-034, LIB-TOOL-025, LIB-SEC-018]
 mode: pr
 ---
@@ -79,3 +79,10 @@ says how to rehearse them; the rehearsal is recorded here before the rows are ve
     `docs/releasing.md` says a by-hand release needs a real checkout of the tag.
 - 2026-12-08 `cargo xtask fetch-spec` runs end to end in about 2 s, and a fresh fetch into
   an empty directory in 4.5 s over HTTPS only. zizmor 1.33.1 reports no finding.
+- 2026-12-08 verification (with slice 0112): PASS for all four rows
+  (`docs/verification/0113-release-tooling.md`). The verifier repeated the rehearsal on
+  Linux with rustc 1.100.1 and got the crates.io checksums.
+- 2026-12-08 after the PASS, one non-blocking finding fixed: the release step moves the
+  two SBOMs by name instead of by a glob (the lead, workflow and golden), and the
+  LIB-QA-023 check requires it, with a new control (the builder). The pin comment of
+  `dtolnay/rust-toolchain` is `# v1` (slice 0112's fix, merged in).
