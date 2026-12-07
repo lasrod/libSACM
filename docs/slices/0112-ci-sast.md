@@ -1,8 +1,8 @@
 ---
 slice: 0112
 name: ci-sast
-state: in-progress
-step: implementation
+state: done
+step: closed
 rows: [LIB-QA-028, LIB-QA-029, LIB-QA-030, LIB-QA-031, LIB-QA-032]
 mode: pr
 ---
@@ -91,3 +91,7 @@ v0.9.2 (zizmor 1.33.1, locked by hash inside the action).
   edited; adding the line there waits for the maintainer and is in `docs/follow-ups.md`.
   The builder dropped the `CLAUDE.md` half of the check and its controls, nothing else;
   removing the line from `CONTRIBUTING.md` or from `ci.yml` still fails the test.
+- 2026-12-08 settings done in order: default setup off; PR #155 green on every check;
+  merged as 55955f4; the push run of CodeQL on `main` green (47940089591); the four checks
+  required; ruleset "main code scanning" added; `advisories.yml` run 47940234647 green.
+  All five rows `verified`: [0112-ci-sast.md](../verification/0112-ci-sast.md).

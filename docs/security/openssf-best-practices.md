@@ -11,24 +11,18 @@ the repository: `know_secure_design` and `know_common_errors`.
 
 ## By hand
 
-1. **Wait for the workflows.** Paste once `codeql.yml` and `advisories.yml` are on `main`,
-   CodeQL default setup is off and the `Analyze` checks pass.
-   - Until then four answers are not yet true: `static_analysis`,
-     `static_analysis_common_vulnerabilities`, `static_analysis_often` and
-     `vulnerabilities_fixed_60_days`
-     (LIB-QA-028 (not yet verified), LIB-QA-032 (not yet verified)).
-2. **Start the entry.** Sign in at <https://www.bestpractices.dev> with GitHub and add the
+1. **Start the entry.** Sign in at <https://www.bestpractices.dev> with GitHub and add the
    project `https://github.com/lasrod/libSACM`.
-3. **Paste.** For each criterion below, choose the answer and paste the justification.
-4. **Confirm the two personal answers.** Read the "details" of `know_secure_design` and
+2. **Paste.** For each criterion below, choose the answer and paste the justification.
+3. **Confirm the two personal answers.** Read the "details" of `know_secure_design` and
    `know_common_errors` on the form; answer Met only if they describe you.
-5. **Describe the repository.** Its "About" text on GitHub is empty: add one line that
+4. **Describe the repository.** Its "About" text on GitHub is empty: add one line that
    says what libSACM is.
-6. **Show the badge.** Add the badge the site gives to `README.md`, beside the Scorecard
+5. **Show the badge.** Add the badge the site gives to `README.md`, beside the Scorecard
    badge, and note the project's number here.
-7. **Update the Scorecard table.** When Scorecard next runs, bring the `CII-Best-Practices`
+6. **Update the Scorecard table.** When Scorecard next runs, bring the `CII-Best-Practices`
    line of the threat model's "OpenSSF Scorecard" section up to date (LIB-SEC-010).
-8. **Keep it true.** Re-read the answers before each release. Four depend on the date:
+7. **Keep it true.** Re-read the answers before each release. Four depend on the date:
    `report_responses`, `enhancement_responses`, `vulnerability_report_response` and
    `vulnerabilities_fixed_60_days`.
 
