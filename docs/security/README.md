@@ -1,0 +1,27 @@
+# Security evidence
+
+Where to find what libSACM claims about security, and the evidence for each claim.
+
+| Question | Where |
+|---|---|
+| What does libSACM trust, defend and leave to me? | [threat-model.md](../threat-model.md) |
+| How do I report a vulnerability? | [SECURITY.md](../../SECURITY.md) |
+| How do I verify a release? | [threat-model.md](../threat-model.md), "Verifying a release" |
+| What has been reviewed, and what was found? | The review records below |
+| Which requirement covers a defence, and is it verified? | The `LIB-SEC-*` and `LIB-QA-*` rows of the [functionality matrix](../matrix/functionality-matrix.md) |
+| What shows a row is met? | Its tests, named in the row, and its record in [verification/](../verification/) |
+
+## Review records
+
+| Date | Scope | Findings | Record |
+|---|---|---|---|
+| 2026-12-07 | Library, CLI, build and release chain, repository tooling | 1 high, 4 medium, 10 low, 3 informational | [review-2026-12-07.md](review-2026-12-07.md) |
+
+## How evidence is kept
+
+- **One finding, one disposition.** Each finding is fixed under a matrix row, or accepted
+  with the reason in the threat model. The review record lists which.
+- **A fix starts with a failing test.** The test reproduces the finding before the code
+  changes, and an independent verifier checks the fix against it.
+- **Records are history.** A review record is not rewritten; only its dispositions table is
+  brought up to date as rows are verified.

@@ -268,6 +268,12 @@ impl NewElement<'_> {
                     document.insert_with_references(parent, kind, id.clone(), name, &flags, held);
                 if inserted.is_ok() {
                     if let Some((end, hrefs)) = hrefs {
+                        #[expect(
+                            clippy::expect_used,
+                            reason = "invariant: the element was just added, its kind owns the \
+                                      end, which is not derived, and the plan checked the end's \
+                                      bounds"
+                        )]
                         document.set_hrefs(&id, end, hrefs.to_vec()).expect(
                             "invariant: the element was just added, its kind owns the end, \
                              which is not derived, and the plan checked the end's bounds",
@@ -308,6 +314,12 @@ impl NewElement<'_> {
                 document.insert_expression_element(parent, kind, id, name.clone(), strings, held)
             }
         };
+        #[expect(
+            clippy::expect_used,
+            reason = "invariant: the plan found the parent, whose class holds the kind, or made \
+                      a root of a package kind, gave a name only to a ModelElement kind, chose \
+                      an NCName id not in use, and checked each reference end's bounds"
+        )]
         inserted.expect(
             "invariant: the plan found the parent, whose class holds the kind, or made a root of a \
              package kind, gave a name only to a ModelElement kind, chose an NCName id not in use, \
@@ -408,13 +420,22 @@ impl Value<'_> {
     fn commit(self, document: &mut Document, element: &ElementId) {
         match self {
             Self::Name(name) => document.replace_name(element, name.clone()),
+            #[expect(clippy::expect_used, reason = "invariant: the plan found the element")]
             Self::Gid(gid) => document
                 .set_gid(element, gid.map(str::to_owned))
                 .expect("invariant: the plan found the element"),
+            #[expect(
+                clippy::expect_used,
+                reason = "invariant: the plan found the element, and its kind holds the attribute"
+            )]
             Self::String(attribute, value) => document
                 .set_string(element, attribute, value.map(str::to_owned))
                 .expect("invariant: the plan found the element, and its kind holds the attribute"),
             Self::Flag(flag, value) => {
+                #[expect(
+                    clippy::expect_used,
+                    reason = "invariant: the plan found the element, and its kind has the flag"
+                )]
                 document
                     .set_flag(element, flag, value)
                     .expect("invariant: the plan found the element, and its kind has the flag");
@@ -424,11 +445,20 @@ impl Value<'_> {
                 document.replace_preserved_attribute(element, flag.name());
             }
             Self::Declaration(declaration) => {
+                #[expect(
+                    clippy::expect_used,
+                    reason = "invariant: the plan found the element, and it is an Assertion"
+                )]
                 document
                     .set_declaration(element, declaration)
                     .expect("invariant: the plan found the element, and it is an Assertion");
                 document.replace_preserved_attribute(element, ASSERTION_DECLARATION);
             }
+            #[expect(
+                clippy::expect_used,
+                reason = "invariant: the plan found the element, its kind holds the role, and \
+                          the text keeps only the role's own ids"
+            )]
             Self::Text(role, Some(text)) => document.set_text(element, role, text).expect(
                 "invariant: the plan found the element, its kind holds the role, and the text \
                  keeps only the role's own ids",
@@ -440,12 +470,22 @@ impl Value<'_> {
                 Self::References(end, ids).commit(document, element);
                 Self::Hrefs(end, hrefs).commit(document, element);
             }
+            #[expect(
+                clippy::expect_used,
+                reason = "invariant: the plan found the element, its kind owns the end, which \
+                          is not derived, and the ids and hrefs are within its bounds"
+            )]
             Self::Hrefs(end, hrefs) => document.set_hrefs(element, end, hrefs).expect(
                 "invariant: the plan found the element, its kind owns the end, which is not \
                  derived, and the ids and hrefs are within its bounds",
             ),
             Self::References(end, ids) => {
                 let sets = !ids.is_empty();
+                #[expect(
+                    clippy::expect_used,
+                    reason = "invariant: the plan found the element, its kind owns the end, and \
+                              the ids are within its bounds and not empty"
+                )]
                 document.set_references(element, end, ids).expect(
                     "invariant: the plan found the element, its kind owns the end, and the ids \
                      are within its bounds and not empty",

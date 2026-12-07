@@ -1,7 +1,12 @@
 //! The document and its read-only element views.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "invariant: a handle or walk position this module made indexes the arena or \
+              table it was made for"
+)]
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::fmt;
 use std::ops::ControlFlow;
@@ -1163,6 +1168,26 @@ impl Document {
     /// what it held, and counts each use of an id: the change of
     /// [`set_references`](Self::set_references), once it is checked.
     fn hold_references(&mut self, node: usize, end: ReferenceEnd, targets: Vec<ElementId>) {
+        let mut released = Released::default();
+        self.replace_references(node, end, targets, &mut released);
+        self.release_references(released);
+    }
+
+    /// [`hold_references`](Self::hold_references), except that the uses of
+    /// the ids the end held before are added to `released`, for the caller
+    /// to release with [`release_references`](Self::release_references)
+    /// once its operation has collected them all (LIB-SEC-013).
+    fn replace_references(
+        &mut self,
+        node: usize,
+        end: ReferenceEnd,
+        targets: Vec<ElementId>,
+        released: &mut Released,
+    ) {
+        #[expect(
+            clippy::expect_used,
+            reason = "invariant: the document lists only handles it holds"
+        )]
         let references = &mut self
             .nodes
             .get_mut(node)
@@ -1183,9 +1208,24 @@ impl Document {
             references.push((end, targets));
         }
         for target in &old {
-            self.release(target, |used| {
-                used.references = used.references.saturating_sub(1);
-                release_holder(&mut used.holders, node);
+            released.add(target, node);
+        }
+    }
+
+    /// Releases the typed references `released` collected: each id loses as
+    /// many uses, and as many entries of each holder in its referrer index,
+    /// as were added.
+    ///
+    /// One pass over the referrer index of each id, however many of its
+    /// occurrences go (LIB-SEC-013).
+    fn release_references(&mut self, released: Released) {
+        for (target, holders) in released.into_groups() {
+            let count = holders
+                .iter()
+                .fold(0_usize, |sum, &(_, count)| sum.saturating_add(count));
+            self.release(&target, |used| {
+                used.references = used.references.saturating_sub(count);
+                drop_holders(&mut used.holders, &holders);
             });
         }
     }
@@ -1264,11 +1304,20 @@ impl Document {
     /// (SACM23-BASE-009): called whenever one of them is set, so that the
     /// end, and the referrer index with it, stays in step.
     fn refresh_expressions(&mut self, node: usize) {
+        let mut released = Released::default();
+        self.replace_expressions(node, &mut released);
+        self.release_references(released);
+    }
+
+    /// [`refresh_expressions`](Self::refresh_expressions), except that the
+    /// uses of the ids the end held before are added to `released`, as
+    /// [`replace_references`](Self::replace_references) adds them.
+    fn replace_expressions(&mut self, node: usize, released: &mut Released) {
         let expressions = self.nodes[node].expressions();
         if expressions.as_slice()
             != targets_of(&self.nodes[node].references, ReferenceEnd::Expression)
         {
-            self.hold_references(node, ReferenceEnd::Expression, expressions);
+            self.replace_references(node, ReferenceEnd::Expression, expressions, released);
         }
     }
 
@@ -1459,8 +1508,13 @@ impl Document {
                 }
             }
         }
+        // The typed references the delete releases, of the holders and of the
+        // deleted elements, released together at the end: one pass over the
+        // referrer index of each id, however many elements held it
+        // (LIB-SEC-013).
+        let mut released = Released::default();
         for holder in holders {
-            self.drop_references_to(holder, &doomed);
+            self.drop_references_to(holder, &doomed, &mut released);
         }
         let is_gone = |node: usize| doomed.contains(&node);
         // The parents that lose a child, among the roots for `None`, in the
@@ -1477,8 +1531,9 @@ impl Document {
             self.remove_children(parent, &doomed);
         }
         for node in order {
-            self.release_node(node);
+            self.release_node(node, &mut released);
         }
+        self.release_references(released);
         #[cfg(debug_assertions)]
         self.check_handles();
     }
@@ -1515,8 +1570,14 @@ impl Document {
     /// Removes from each end of the element `holder`, unless it is doomed
     /// itself, every id that names a doomed element, and every id of the
     /// preserved content of a doomed element, which the delete frees (ADR
-    /// 0033).
-    fn drop_references_to(&mut self, holder: &ElementId, doomed: &HashSet<usize>) {
+    /// 0033). The uses of the ids its ends held before are added to
+    /// `released`, for the caller to release.
+    fn drop_references_to(
+        &mut self,
+        holder: &ElementId,
+        doomed: &HashSet<usize>,
+        released: &mut Released,
+    ) {
         let is_gone = |node: usize| doomed.contains(&node);
         let is_doomed = |document: &Self, id: &ElementId| {
             document
@@ -1549,7 +1610,7 @@ impl Document {
                 .node_mut(node)
                 .plain_expressions(|id| gone.contains(id))
         {
-            self.refresh_expressions(node);
+            self.replace_expressions(node, released);
         }
         let kept: Vec<(ReferenceEnd, Vec<ElementId>)> = self.nodes[node]
             .references
@@ -1565,7 +1626,7 @@ impl Document {
             })
             .collect();
         for (end, targets) in kept {
-            self.hold_references(node, end, targets);
+            self.replace_references(node, end, targets, released);
         }
     }
 
@@ -1577,14 +1638,14 @@ impl Document {
     ///
     /// Reads the node and never writes it, so a node a clone shares is not
     /// copied only to be freed (LIB-EDIT-027).
-    fn release_node(&mut self, node: usize) {
+    ///
+    /// The uses of the ids in its ends are added to `released`, for the
+    /// caller to release once it has freed every node (LIB-SEC-013).
+    fn release_node(&mut self, node: usize, released: &mut Released) {
         let held = &self.nodes[node];
-        let references: Vec<ElementId> = held
-            .references
-            .iter()
-            .flat_map(|(_, targets)| targets)
-            .cloned()
-            .collect();
+        for target in held.references.iter().flat_map(|(_, targets)| targets) {
+            released.add(target, node);
+        }
         let counted: Vec<ElementId> = held
             .preserved
             .iter()
@@ -1616,12 +1677,6 @@ impl Document {
             .cloned()
             .collect();
         let id = held.id.clone();
-        for target in &references {
-            self.release(target, |used| {
-                used.references = used.references.saturating_sub(1);
-                release_holder(&mut used.holders, node);
-            });
-        }
         for target in &counted {
             self.release(target, |used| {
                 used.references = used.references.saturating_sub(1);
@@ -2124,6 +2179,10 @@ impl Document {
 
     /// The node with handle `node`, to change: copied first if a clone shares
     /// it (LIB-EDIT-027). The only way to write a node.
+    #[expect(
+        clippy::expect_used,
+        reason = "invariant: the document lists only handles it holds"
+    )]
     fn node_mut(&mut self, node: usize) -> &mut Node {
         self.nodes
             .get_mut(node)
@@ -2983,12 +3042,69 @@ fn reference_problem(
     None
 }
 
-/// Removes one occurrence of `holder` from `holders`, whose order does not
-/// matter.
-fn release_holder(holders: &mut Vec<usize>, holder: usize) {
-    if let Some(position) = holders.iter().position(|&held| held == holder) {
-        holders.swap_remove(position);
+/// The typed references an operation releases, collected so that each id is
+/// released once, however many occurrences name it (LIB-SEC-013).
+#[derive(Default)]
+struct Released {
+    /// The place of each id in `holders`.
+    places: HashMap<ElementId, usize>,
+    /// Per id, in the order first added: each holder and how many of its
+    /// occurrences of the id are released. A holder can stand there twice.
+    holders: Vec<Vec<(usize, usize)>>,
+}
+
+impl Released {
+    /// Adds one occurrence of `target` that the node `holder` no longer
+    /// holds in a typed end.
+    fn add(&mut self, target: &ElementId, holder: usize) {
+        let place = if let Some(&place) = self.places.get(target.as_str()) {
+            place
+        } else {
+            let place = self.holders.len();
+            self.places.insert(target.clone(), place);
+            self.holders.push(Vec::new());
+            place
+        };
+        let Some(holders) = self.holders.get_mut(place) else {
+            return;
+        };
+        match holders.last_mut() {
+            Some((last, count)) if *last == holder => *count = count.saturating_add(1),
+            _ => holders.push((holder, 1)),
+        }
     }
+
+    /// Each id with its holders and their counts, in the order first added,
+    /// so that the releases come in the same order every time.
+    fn into_groups(self) -> Vec<(ElementId, Vec<(usize, usize)>)> {
+        let mut ids: Vec<(usize, ElementId)> = self
+            .places
+            .into_iter()
+            .map(|(id, place)| (place, id))
+            .collect();
+        ids.sort_unstable_by_key(|&(place, _)| place);
+        ids.into_iter()
+            .map(|(_, id)| id)
+            .zip(self.holders)
+            .collect()
+    }
+}
+
+/// Removes from `holders`, whose order does not matter, as many occurrences
+/// of each holder as `released` counts for it, the first ones, in one pass.
+fn drop_holders(holders: &mut Vec<usize>, released: &[(usize, usize)]) {
+    let mut left: HashMap<usize, usize> = HashMap::with_capacity(released.len());
+    for &(holder, count) in released {
+        let held = left.entry(holder).or_default();
+        *held = held.saturating_add(count);
+    }
+    holders.retain(|held| match left.get_mut(held) {
+        Some(count) if *count > 0 => {
+            *count -= 1;
+            false
+        }
+        _ => true,
+    });
 }
 
 /// `<prefix>_<n>`.

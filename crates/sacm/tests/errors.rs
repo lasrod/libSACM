@@ -631,8 +631,36 @@ const ODD_TEXTS: [&str; 8] = [
     "\u{10FFFF}",
 ];
 
+/// `text` as the `Display` of a diagnostic writes it (LIB-SEC-014): each
+/// character `char::escape_debug` escapes in that form, but for `"`, `'` and
+/// `\`, which are written unchanged.
+fn display_escaped(text: &str) -> String {
+    let mut shown = String::new();
+    for character in text.chars() {
+        if matches!(character, '"' | '\'' | '\\') || character.escape_debug().count() == 1 {
+            shown.push(character);
+        } else {
+            shown.extend(character.escape_debug());
+        }
+    }
+    shown
+}
+
 #[test]
 fn lib_api_004_diagnostic_accessors_and_display_keep_odd_strings() {
+    assert_eq!(
+        (
+            display_escaped("a\0b"),
+            display_escaped("\u{202E}reversed\u{202C}"),
+            display_escaped("Ünïcödé-ид-標識 \"q\" 'r' \\"),
+        ),
+        (
+            r"a\0b".to_owned(),
+            r"\u{202e}reversed\u{202c}".to_owned(),
+            "Ünïcödé-ид-標識 \"q\" 'r' \\".to_owned(),
+        ),
+        "LIB-API-004: setup: the escaped forms Display writes"
+    );
     for text in ODD_TEXTS {
         let location = SourceLocation::new(u32::MAX, u32::MAX);
         let Some(location) = location else {
@@ -667,10 +695,13 @@ fn lib_api_004_diagnostic_accessors_and_display_keep_odd_strings() {
             [ElementId::from(text), ElementId::from("")].as_slice(),
             "LIB-API-004: a diagnostic of {text:?} changed its affected ids"
         );
+        // `Display` writes each of the four texts escaped (LIB-SEC-014).
+        let shown = display_escaped(text);
         assert_eq!(
             diagnostic.to_string(),
             format!(
-                "error {text} [{text}, clause {text}] at line 4294967295, column 4294967295: {text}"
+                "error {shown} [{shown}, clause {shown}] at line 4294967295, column 4294967295: \
+                 {shown}"
             ),
             "LIB-API-004: Display of a diagnostic of {text:?} is not the ADR 0011 format"
         );

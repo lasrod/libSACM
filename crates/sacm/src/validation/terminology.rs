@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use super::Findings;
 use crate::diagnostic::template::{ABS_001_ABSTRACT_ELEMENT, MULT_001_MISSING};
 use crate::diagnostic::{Argument, Diagnostic, Severity, Specification};
 use crate::model::{AbstractClass, Document, ElementKind, SacmElement};
@@ -9,17 +10,17 @@ use crate::model::{AbstractClass, Document, ElementKind, SacmElement};
 /// SACM23-TERM-003: each Term or Expression with no `value` is one
 /// SACM-MULT-001 Error, because §10.9 gives `value:String[1]` and the
 /// machine-readable model agrees (D-SEV). An empty value is a value.
-pub(super) fn missing_values(_: &Document, element: SacmElement<'_>, found: &mut Vec<Diagnostic>) {
+pub(super) fn missing_values(_: &Document, element: SacmElement<'_>, found: &mut Findings) {
     if element.kind().is_a(AbstractClass::ExpressionElement) && element.value().is_none() {
-        let id = element.id();
-        let arguments = vec![
-            Argument::text("class", element.kind().name()),
-            Argument::text("id", id.as_str()),
-            Argument::text("property", "value"),
-            Argument::text("type", "String"),
-            Argument::text("multiplicity", "1"),
-        ];
-        found.push(
+        found.add(|| {
+            let id = element.id();
+            let arguments = vec![
+                Argument::text("class", element.kind().name()),
+                Argument::text("id", id.as_str()),
+                Argument::text("property", "value"),
+                Argument::text("type", "String"),
+                Argument::text("multiplicity", "1"),
+            ];
             Diagnostic::emit(
                 &MULT_001_MISSING,
                 Severity::Error,
@@ -27,8 +28,8 @@ pub(super) fn missing_values(_: &Document, element: SacmElement<'_>, found: &mut
                 arguments,
             )
             .set_clause(Specification::Sacm23, "10.9")
-            .set_affected([id.clone()]),
-        );
+            .set_affected([id.clone()])
+        });
     }
 }
 
@@ -43,7 +44,7 @@ pub(super) fn missing_values(_: &Document, element: SacmElement<'_>, found: &mut
 pub(super) fn concrete_expressions(
     document: &Document,
     expression: SacmElement<'_>,
-    found: &mut Vec<Diagnostic>,
+    found: &mut Findings,
 ) {
     if expression.kind() != ElementKind::Expression || expression.is_abstract() {
         return;
@@ -58,13 +59,13 @@ pub(super) fn concrete_expressions(
         if !is_abstract_element || !reported.insert(id.as_str()) {
             continue;
         }
-        let arguments = vec![
-            Argument::text("class", expression.kind().name()),
-            Argument::text("id", expression.id().as_str()),
-            Argument::text("target", id.as_str()),
-            Argument::text("target_class", target.kind().name()),
-        ];
-        found.push(
+        found.add(|| {
+            let arguments = vec![
+                Argument::text("class", expression.kind().name()),
+                Argument::text("id", expression.id().as_str()),
+                Argument::text("target", id.as_str()),
+                Argument::text("target_class", target.kind().name()),
+            ];
             Diagnostic::emit(
                 &ABS_001_ABSTRACT_ELEMENT,
                 Severity::Error,
@@ -72,7 +73,7 @@ pub(super) fn concrete_expressions(
                 arguments,
             )
             .set_clause(Specification::Sacm23, "10.10")
-            .set_affected([expression.id().clone(), id.clone()]),
-        );
+            .set_affected([expression.id().clone(), id.clone()])
+        });
     }
 }

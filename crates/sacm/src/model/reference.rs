@@ -696,15 +696,24 @@ impl ReferenceEnd {
 
     /// The first declaration whose class admits `kind`, if any.
     const fn declaration_on(self, kind: ElementKind) -> Option<(DeclaredType, DeclaredType)> {
-        let declarations = self.declarations();
-        let mut index = 0;
-        while index < declarations.len() {
-            if declarations[index].0.admits(kind) {
-                return Some(declarations[index]);
+        let mut rest = self.declarations();
+        while let [declaration, later @ ..] = rest {
+            if declaration.0.admits(kind) {
+                return Some(*declaration);
             }
-            index += 1;
+            rest = later;
         }
         None
+    }
+
+    /// The first declaration: the class that declares the end first, and the
+    /// type it declares for the end's targets.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "invariant: every arm of `declarations` is a constant slice that is not empty"
+    )]
+    pub(crate) const fn first_declaration(self) -> (DeclaredType, DeclaredType) {
+        self.declarations()[0]
     }
 
     /// The class that declares the end on an element of `kind`, or `None`
@@ -730,7 +739,7 @@ impl ReferenceEnd {
     /// The first class that declares the end: the class a message names for
     /// an end another kind has (ADR 0034 amendment 2).
     pub(crate) const fn first_owner(self) -> DeclaredType {
-        self.declarations()[0].0
+        self.first_declaration().0
     }
 }
 

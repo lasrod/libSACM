@@ -143,3 +143,12 @@ LIB-DIAG-006; lasrod/libSACM#113 A10.
   not promised.
 
 *Amendment 5 status: accepted (the maintainer, 2026-11-27).*
+
+## Amendment 6 (2026-12-07): `Display` escapes (LIB-SEC-014, slice 0110)
+
+`Display` of a diagnostic or refusal writes every character `char::escape_debug` escapes in
+that form, except the two quotes and the backslash, so displayed text cannot forge terminal
+or log lines. Accessors and serialized forms are unchanged. The earlier rule escaped five
+line breaks only, and wrote a tab raw.
+
+*Amendment 6 status: accepted (the lead, 2026-12-07).*

@@ -18,7 +18,7 @@
 //!   comparing, dropping and writing one never recurses, however deep it is.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use super::href::is_xml_space;
@@ -358,14 +358,42 @@ impl Preserved {
             }
             !removed
         });
-        let mut released = Vec::new();
-        for id in tokens {
-            if let Some(position) = self.references.iter().position(|held| *held == id) {
-                self.references.remove(position);
-                released.push(id);
-            }
+        if tokens.is_empty() {
+            return tokens;
         }
-        released
+        // One pass over the tokens and one over `references`, however many
+        // there are (LIB-SEC-013). Per id: the tokens still to match, and the
+        // occurrences dropped for them.
+        let mut counts: HashMap<&str, (usize, usize)> = HashMap::with_capacity(tokens.len());
+        for id in &tokens {
+            let (wanted, _) = counts.entry(id.as_str()).or_default();
+            *wanted = wanted.saturating_add(1);
+        }
+        // Of each id, as many of the first occurrences go as tokens name it.
+        self.references
+            .retain(|held| match counts.get_mut(held.as_str()) {
+                Some((wanted, dropped)) if *wanted > 0 => {
+                    *wanted -= 1;
+                    *dropped = dropped.saturating_add(1);
+                    false
+                }
+                _ => true,
+            });
+        // Released: of each id, as many of its first tokens as occurrences
+        // went, in token order.
+        let released: Vec<bool> = tokens
+            .iter()
+            .map(|id| match counts.get_mut(id.as_str()) {
+                Some((_, dropped)) if *dropped > 0 => {
+                    *dropped -= 1;
+                    true
+                }
+                _ => false,
+            })
+            .collect();
+        let mut released = released.into_iter();
+        tokens.retain(|_| released.next().unwrap_or(false));
+        tokens
     }
 
     /// The value of the attribute `local` in the XMI namespace, if it holds
@@ -763,6 +791,7 @@ mod tests {
         Attr, Event, Fragment, Item, Placed, Preserved, QName, Region, Scope, XMI_NS, XSI_NS,
         changes_scope, declared_bindings, overlay, scope_with,
     };
+    use crate::model::ElementId;
 
     fn text(index: usize, text: &str) -> Placed {
         Placed {
@@ -1037,6 +1066,68 @@ mod tests {
             ..Preserved::default()
         };
         assert!(only_uuid.without_uuid().is_none());
+    }
+
+    /// An attribute `local` in no namespace with `value`.
+    fn unqualified(local: &str, value: &str) -> Attr {
+        Attr {
+            name: QName {
+                namespace: None,
+                prefix: None,
+                local: local.to_owned(),
+            },
+            value: value.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_removed_end_releases_the_first_occurrence_of_each_token_and_no_more() {
+        let ids =
+            |ids: &[&str]| -> Vec<ElementId> { ids.iter().copied().map(ElementId::new).collect() };
+        // `reasoning` names k and t, `target` k twice and x, which
+        // `references` does not count, and `metaClaim` m and k.
+        let mut held = Preserved {
+            attributes: vec![
+                unqualified("reasoning", "k t"),
+                unqualified("target", "k\tk  x"),
+                unqualified("metaClaim", "m k"),
+            ],
+            references: ids(&["k", "t", "k", "k", "m", "k"]),
+            ..Preserved::default()
+        };
+        assert_eq!(
+            held.remove_unqualified("target"),
+            ids(&["k", "k"]),
+            "LIB-SEC-013: the ids released, once per occurrence that went, in token order"
+        );
+        assert_eq!(
+            held.references,
+            ids(&["t", "k", "m", "k"]),
+            "LIB-SEC-013: the first two k go; the rest stays, in order"
+        );
+        assert_eq!(
+            held.attributes,
+            [
+                unqualified("reasoning", "k t"),
+                unqualified("metaClaim", "m k")
+            ]
+        );
+
+        // An attribute it does not hold, and one that is no reference end.
+        assert_eq!(held.remove_unqualified("target"), ids(&[]));
+        held.attributes.push(unqualified("isCounter", "k"));
+        assert_eq!(
+            held.remove_unqualified("isCounter"),
+            ids(&[]),
+            "LIB-SEC-013: a flag names no id"
+        );
+        assert_eq!(held.references, ids(&["t", "k", "m", "k"]));
+
+        // Each token releases the first occurrence left of its id.
+        assert_eq!(held.remove_unqualified("reasoning"), ids(&["k", "t"]));
+        assert_eq!(held.references, ids(&["m", "k"]));
+        assert_eq!(held.remove_unqualified("metaClaim"), ids(&["m", "k"]));
+        assert!(held.references.is_empty() && held.is_empty());
     }
 
     #[test]

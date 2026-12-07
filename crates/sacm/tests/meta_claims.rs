@@ -274,7 +274,9 @@ fn line_with<'t>(text: &'t str, id: &str) -> &'t str {
 
 /// The SACM-REF-001 findings of `validate` on `doc`.
 fn dangling(doc: &Document) -> Vec<Diagnostic> {
-    validation::validate(doc)
+    // Unlimited: 150,000 findings pass the default output limit (LIB-SEC-012).
+    let unlimited = validation::ValidateOptions::default().with_max_output_bytes(u64::MAX);
+    validation::validate_with(doc, &unlimited)
         .into_iter()
         .filter(|found| found.code() == Code::REF_DANGLING)
         .collect()

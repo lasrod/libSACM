@@ -169,7 +169,8 @@ assert_eq!(finding.affected(), [ElementId::from("i1"), ElementId::from("c9")]);
 assert_eq!(finding.clause(), Some("11.13"));
 
 // The message is English text for a person. Do not match on it.
-println!("{}", finding.message());
+// `Display` writes the finding on one line, with control characters escaped.
+println!("{finding}");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -186,6 +187,10 @@ What a diagnostic holds:
 
 - **To check that a file conforms,** read it in strict mode, run `validate`, and test
   both results: `ReadOutput::has_errors` and `diagnostic::has_errors`.
+- **Bounded.** `validate` stops once its findings count 64 MiB, and the result then ends
+  with one SACM-SEC-004 Error. `validation::validate_with` sets another limit.
+- **To show a finding,** print it with `{}`: `Display` escapes control and format
+  characters. `message()` and the ids are the text as given; escape them yourself.
 - **Every code** is in the
   [diagnostics catalog](https://github.com/lasrod/libSACM/blob/main/docs/sacm/diagnostics.md),
   with what it means.

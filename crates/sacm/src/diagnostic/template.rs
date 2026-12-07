@@ -139,6 +139,9 @@ templates! {
     SEC_003_ATTRIBUTES = LIMIT_EXCEEDED, Read("LimitExceeded"), "SACM-SEC-003/attributes",
         [Count("max")],
         "an element has more attributes than the limit of {max}";
+    SEC_004_FINDINGS_LEFT_OUT = VALIDATION_OUTPUT_LIMIT, Diagnostic, "SACM-SEC-004/findings-left-out",
+        [Count("max")],
+        "validation stopped at its output limit of {max} bytes, so the document has findings that are not listed";
     SEC_002_UNHELD_OUTSIDE = PARSER_LIMIT, Unread, "SACM-SEC-002/unheld-outside",
         [Prose("error")],
         "the content outside every element cannot be held in the document: {error}";
@@ -912,13 +915,14 @@ mod tests {
         // (LIB-COMPAT-020); slice 0081 added two diagnostic templates
         // (SACM23-XMI-032); slice 0082 added one refusal template
         // (LIB-API-013); slice 0108 added one refusal template
-        // (SACM23-XMI-033).
-        assert_eq!(count, 218, "LIB-API-017: the number of templates");
+        // (SACM23-XMI-033); slice 0110 added one diagnostic template
+        // (LIB-SEC-012).
+        assert_eq!(count, 219, "LIB-API-017: the number of templates");
         let diagnostics = TEMPLATES
             .iter()
             .filter(|template| template.carrier == Carrier::Diagnostic)
             .count();
-        assert_eq!(diagnostics, 113, "LIB-API-018: the diagnostic templates");
+        assert_eq!(diagnostics, 114, "LIB-API-018: the diagnostic templates");
         assert!(!is_template_id("SACM-XML-001"));
         assert!(!is_template_id("SACM-xml-001/a"));
         assert!(!is_template_id("SACM-XML-01/a"));

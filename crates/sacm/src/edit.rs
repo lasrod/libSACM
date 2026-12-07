@@ -466,7 +466,7 @@ pub use utility::{
     CreateDescription, CreateImplementationConstraint, CreateNote, CreateTaggedValue,
 };
 
-use crate::diagnostic::Code;
+use crate::diagnostic::{Code, Escaped};
 use crate::model::{Document, ElementId, ElementKind, Href, Revision, StringAttribute, TextRole};
 use plan::{Features, Outcome, Plan};
 
@@ -1845,6 +1845,8 @@ impl Mutation {
 /// - **Code.** Each refusal has a catalog [`Code`], from [`code`](Self::code).
 /// - **`Display`** writes one line that starts in lower case. Ids are quoted by `{:?}`, so
 ///   a line break in one never breaks the line.
+/// - **Escaped.** The whole line is written as a diagnostic's `Display` is: no control or
+///   format character is written raw, in a [`BatchError`] too (LIB-SEC-014).
 /// - **Order.** [`apply`](apply#errors) lists the checks of each operation in order; the
 ///   first that fails is the refusal.
 ///
@@ -2772,8 +2774,14 @@ fn other_class_of_end(kind: ElementKind, feature: &str) -> Option<&'static str> 
 
 impl fmt::Display for EditError {
     /// Writes the refusal on one line, as described on [`EditError`].
+    ///
+    /// The line is escaped as a [`Diagnostic`](crate::diagnostic::Diagnostic)'s
+    /// `Display` is (LIB-SEC-014).
     #[expect(clippy::too_many_lines, reason = "one arm per EditError variant")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use fmt::Write as _;
+
+        let f = &mut Escaped(f);
         match self {
             Self::ParentNotFound { parent } => write!(
                 f,

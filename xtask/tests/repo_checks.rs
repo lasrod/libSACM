@@ -7676,3 +7676,734 @@ fn lib_doc_008_every_adr_link_in_the_decisions_resolves() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// LIB-QA-026, LIB-QA-027: the panic lints, the output lints and the added
+// platform APIs
+// ---------------------------------------------------------------------------
+
+/// LIB-QA-026: the clippy lints, without `clippy::`, that `sacm` denies
+/// outside tests so that no construct that can panic goes unnoticed.
+const PANIC_LINTS: [&str; 8] = [
+    "unwrap_used",
+    "expect_used",
+    "panic",
+    "unreachable",
+    "todo",
+    "unimplemented",
+    "indexing_slicing",
+    "string_slice",
+];
+
+/// LIB-QA-027: the clippy lints, without `clippy::`, that `sacm` denies
+/// outside tests so that the library writes nothing and ends no process.
+const OUTPUT_LINTS: [&str; 4] = ["print_stdout", "print_stderr", "dbg_macro", "exit"];
+
+/// LIB-QA-027: the methods `clippy.toml` `disallowed-methods` gains.
+const ADDED_DISALLOWED_METHODS: [&str; 18] = [
+    "std::io::stdin",
+    "std::io::stdout",
+    "std::io::stderr",
+    "std::thread::current",
+    "std::thread::park",
+    "std::thread::park_timeout",
+    "std::thread::yield_now",
+    "std::thread::available_parallelism",
+    "std::process::id",
+    "std::env::current_exe",
+    "std::env::home_dir",
+    "std::env::set_var",
+    "std::env::remove_var",
+    "std::net::ToSocketAddrs::to_socket_addrs",
+    "std::time::Instant::now",
+    "std::time::Instant::elapsed",
+    "std::time::SystemTime::now",
+    "std::time::SystemTime::elapsed",
+];
+
+/// LIB-QA-027: the types `clippy.toml` `disallowed-types` gains.
+const ADDED_DISALLOWED_TYPES: [&str; 9] = [
+    "std::fs::DirBuilder",
+    "std::io::Stdin",
+    "std::io::Stdout",
+    "std::io::Stderr",
+    "std::process::Child",
+    "std::process::Stdio",
+    "std::thread::JoinHandle",
+    "std::thread::Thread",
+    "std::backtrace::Backtrace",
+];
+
+/// LIB-QA-027: the `clippy.toml` arrays and the paths each gains.
+const ADDED_DISALLOWED: [(&str, &[&str]); 2] = [
+    ("disallowed-methods", &ADDED_DISALLOWED_METHODS),
+    ("disallowed-types", &ADDED_DISALLOWED_TYPES),
+];
+
+/// `text` with each line cut at its `//` comment. Lines keep their numbers.
+fn without_line_comments(text: &str) -> String {
+    text.lines()
+        .map(|line| line.find("//").map_or(line, |at| &line[..at]))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// What stands between the `(` at byte `open` of `text` and its matching `)`:
+/// the text outside string literals, without white space, and the contents of
+/// the string literals, in order. A `(` or `)` in a literal is not counted.
+fn parenthesized(text: &str, open: usize) -> (String, Vec<String>) {
+    let mut plain = String::new();
+    let mut literals = Vec::new();
+    let mut literal = String::new();
+    let mut in_literal = false;
+    let mut escaped = false;
+    let mut depth = 0usize;
+    for c in text[open..].chars() {
+        if in_literal {
+            if escaped {
+                escaped = false;
+                literal.push(c);
+            } else if c == '"' {
+                in_literal = false;
+                literals.push(std::mem::take(&mut literal));
+            } else {
+                escaped = c == '\\';
+                literal.push(c);
+            }
+            continue;
+        }
+        match c {
+            '"' => in_literal = true,
+            '(' => {
+                depth += 1;
+                if depth > 1 {
+                    plain.push(c);
+                }
+            }
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+                plain.push(c);
+            }
+            c if c.is_whitespace() => {}
+            c => plain.push(c),
+        }
+    }
+    if in_literal {
+        literals.push(literal);
+    }
+    (plain, literals)
+}
+
+/// The lints, with `clippy::`, that the crate attributes
+/// `#![cfg_attr(not(test), deny(...))]` of `lib_rs` name, outside comments.
+/// An attribute may span lines, and there may be several.
+fn lints_denied_outside_tests(lib_rs: &str) -> BTreeSet<String> {
+    const HEAD: &str = "#![cfg_attr(";
+    let code = without_line_comments(lib_rs);
+    let mut lints = BTreeSet::new();
+    for (at, _) in code.match_indices(HEAD) {
+        let (plain, _) = parenthesized(&code, at + HEAD.len() - 1);
+        let denied = plain
+            .strip_prefix("not(test),deny(")
+            .and_then(|rest| rest.strip_suffix(')'));
+        if let Some(denied) = denied {
+            lints.extend(denied.split(',').map(str::to_owned));
+        }
+    }
+    lints
+}
+
+/// LIB-QA-026, LIB-QA-027: each of `lints` that no
+/// `#![cfg_attr(not(test), deny(...))]` of `lib_rs` names, as a problem `code`.
+fn lint_deny_problems(lib_rs: &str, lints: &[&str], code: &str) -> Vec<String> {
+    let denied = lints_denied_outside_tests(lib_rs);
+    lints
+        .iter()
+        .filter(|lint| !denied.contains(&format!("clippy::{lint}")))
+        .map(|lint| {
+            problem(
+                code,
+                format!(
+                    "crates/sacm/src/lib.rs has no `#![cfg_attr(not(test), deny(...))]` naming \
+                     `clippy::{lint}`"
+                ),
+            )
+        })
+        .collect()
+}
+
+/// An `allow(...)` or `expect(...)` attribute that names a panic lint.
+struct PanicLintException {
+    /// Where it starts: `<path>:<line>`.
+    at: String,
+    /// `allow` or `expect`.
+    level: &'static str,
+    /// The panic lints it names, with `clippy::`.
+    lints: Vec<String>,
+    /// Whether it has `reason = "invariant: <text>"`.
+    names_invariant: bool,
+}
+
+/// LIB-QA-026: every `allow(...)` or `expect(...)` in `files` that names a
+/// panic lint: an attribute, an inner attribute or inside a `cfg_attr`, on
+/// one line or several, alone or with other lints. Comments are not read, and
+/// neither is a method call `.expect(...)`.
+fn panic_lint_exceptions(files: &BTreeMap<String, String>) -> Vec<PanicLintException> {
+    let mut found = Vec::new();
+    for (path, text) in files {
+        let code = without_line_comments(text);
+        let mut here: Vec<(usize, PanicLintException)> = Vec::new();
+        for (level, head) in [("allow", "allow("), ("expect", "expect(")] {
+            for (at, _) in code.match_indices(head) {
+                let attached = code[..at]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+                if attached {
+                    continue;
+                }
+                let (plain, literals) = parenthesized(&code, at + head.len() - 1);
+                let items: Vec<&str> = plain.split(',').collect();
+                let lints: Vec<String> = PANIC_LINTS
+                    .iter()
+                    .map(|lint| format!("clippy::{lint}"))
+                    .filter(|lint| items.contains(&lint.as_str()))
+                    .collect();
+                if lints.is_empty() {
+                    continue;
+                }
+                let names_invariant = items.contains(&"reason=")
+                    && literals.first().is_some_and(|reason| {
+                        reason
+                            .strip_prefix("invariant: ")
+                            .is_some_and(|invariant| !invariant.trim().is_empty())
+                    });
+                let line = code[..at].matches('\n').count() + 1;
+                here.push((
+                    at,
+                    PanicLintException {
+                        at: format!("{path}:{line}"),
+                        level,
+                        lints,
+                        names_invariant,
+                    },
+                ));
+            }
+        }
+        here.sort_by_key(|(at, _)| *at);
+        found.extend(here.into_iter().map(|(_, exception)| exception));
+    }
+    found
+}
+
+/// LIB-QA-026: the exceptions that are an `allow`, or an `expect` without
+/// `reason = "invariant: <text>"`.
+fn panic_lint_exception_problems(files: &BTreeMap<String, String>) -> Vec<String> {
+    panic_lint_exceptions(files)
+        .iter()
+        .filter_map(|exception| {
+            let lints = exception.lints.join(", ");
+            if exception.level == "allow" {
+                Some(problem(
+                    "panic-lint-allow",
+                    format!(
+                        "{}: `allow({lints})`; an exception is an `expect` naming its invariant",
+                        exception.at
+                    ),
+                ))
+            } else if exception.names_invariant {
+                None
+            } else {
+                Some(problem(
+                    "panic-lint-reason",
+                    format!(
+                        "{}: `expect({lints})` has no `reason = \"invariant: ...\"`",
+                        exception.at
+                    ),
+                ))
+            }
+        })
+        .collect()
+}
+
+/// LIB-QA-027: what `clippy` lacks of the added platform APIs: each path of
+/// [`ADDED_DISALLOWED`] must be an entry `{ path = "...", reason = "..." }` of
+/// its array, with a reason that is not empty.
+fn added_platform_api_problems(clippy: &toml::Table) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (key, expected) in ADDED_DISALLOWED {
+        let entries: &[toml::Value] = clippy
+            .get(key)
+            .and_then(toml::Value::as_array)
+            .map_or(&[], Vec::as_slice);
+        for path in expected {
+            let listed: Vec<&toml::Value> = entries
+                .iter()
+                .filter(|entry| entry.get("path").and_then(toml::Value::as_str) == Some(path))
+                .collect();
+            if listed.is_empty() {
+                problems.push(problem(
+                    "added-api-missing",
+                    format!("clippy.toml `{key}` does not list `{path}`"),
+                ));
+            }
+            for entry in listed {
+                let reason = entry.get("reason").and_then(toml::Value::as_str);
+                require(
+                    &mut problems,
+                    reason.is_some_and(|reason| !reason.trim().is_empty()),
+                    "added-api-reason",
+                    &format!("clippy.toml `{key}` lists `{path}` without a reason"),
+                );
+            }
+        }
+    }
+    problems
+}
+
+/// Whether there is a problem, and every problem has `code` and names `needle`.
+fn only_code_naming(problems: &[String], code: &str, needle: &str) -> bool {
+    !problems.is_empty()
+        && problems
+            .iter()
+            .all(|p| p.starts_with(&format!("[{code}] ")) && p.contains(needle))
+}
+
+#[test]
+fn lib_qa_026_sacm_denies_the_panic_lints_outside_tests() {
+    let problems = lint_deny_problems(
+        &read("crates/sacm/src/lib.rs"),
+        &PANIC_LINTS,
+        "panic-lint-deny",
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-026: sacm must deny each panic lint in a `#![cfg_attr(not(test), deny(...))]`: \
+         {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_026_every_panic_lint_exception_names_its_invariant() {
+    let files = sacm_sources();
+    assert!(
+        files.contains_key("crates/sacm/src/lib.rs") && files.len() > 10,
+        "LIB-QA-026: setup: the walk did not find sacm's source: {:?}",
+        files.keys().collect::<Vec<_>>()
+    );
+    let problems = panic_lint_exception_problems(&files);
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-026: every exception to a panic lint must be an `expect` with \
+         `reason = \"invariant: ...\"`, never an `allow`: {problems:#?}"
+    );
+    let expects = panic_lint_exceptions(&files)
+        .iter()
+        .filter(|exception| exception.level == "expect")
+        .count();
+    assert!(
+        expects > 0,
+        "LIB-QA-026: no `expect(clippy::<panic lint>, ...)` found under crates/sacm/src, so the \
+         check would be vacuous: the library's invariant `expect`s and its arena indexing need one"
+    );
+}
+
+/// A `lib.rs` whose crate attributes deny `panic` and `output` outside tests,
+/// as rustfmt writes them: the first over several lines, the second on one.
+fn synthetic_lib_rs(panic: &[impl AsRef<str>], output: &[impl AsRef<str>]) -> String {
+    fn list(lints: &[impl AsRef<str>], separator: &str) -> String {
+        lints
+            .iter()
+            .map(|lint| format!("clippy::{}", lint.as_ref()))
+            .collect::<Vec<_>>()
+            .join(separator)
+    }
+    format!(
+        "//! A crate.\n\
+         #![cfg_attr(docsrs, feature(doc_cfg))]\n\
+         #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]\n\
+         #![cfg_attr(\n    not(test),\n    deny(\n        {}\n    )\n)]\n\
+         #![cfg_attr(not(test), deny({}))]\n\
+         \n\
+         pub mod model;\n",
+        list(panic, ",\n        "),
+        list(output, ", "),
+    )
+}
+
+/// `lints` without `lint`.
+fn without_lint<'a>(lints: &[&'a str], lint: &str) -> Vec<&'a str> {
+    lints.iter().copied().filter(|l| *l != lint).collect()
+}
+
+/// A source file with one exception of each accepted form, and text that is
+/// not an exception.
+const SYNTHETIC_EXCEPTIONS: &str = r#"//! A module.
+#![expect(clippy::indexing_slicing, reason = "invariant: a handle indexes the arena it was made for")]
+
+fn f(x: Option<u8>) -> u8 {
+    #[expect(clippy::expect_used, reason = "invariant: the plan found the element")]
+    let y = x.expect("the plan found the element (it did)");
+    y
+}
+
+#[expect(
+    clippy::too_many_lines,
+    clippy::string_slice,
+    reason = "invariant: the offset is a char boundary (checked above)"
+)]
+fn g() {}
+
+#[expect(clippy::too_many_lines, reason = "one arm per variant")]
+fn h() {}
+
+// #[allow(clippy::unwrap_used)]
+#[allow(clippy::panic_in_result_fn)]
+fn i() {}
+"#;
+
+/// `SYNTHETIC_EXCEPTIONS` with `extra` appended, as the one file of a crate.
+fn synthetic_sources(extra: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([(
+        "crates/sacm/src/a.rs".to_owned(),
+        format!("{SYNTHETIC_EXCEPTIONS}{extra}"),
+    )])
+}
+
+#[test]
+fn lib_qa_026_the_checks_report_a_removed_lint_or_reason() {
+    assert_panic_deny_controls();
+    assert_panic_exception_controls();
+}
+
+/// LIB-QA-026: each lint removed from the deny, and each form that is not a
+/// deny outside tests, is reported.
+fn assert_panic_deny_controls() {
+    let good = synthetic_lib_rs(&PANIC_LINTS, &OUTPUT_LINTS);
+    assert_eq!(
+        lint_deny_problems(&good, &PANIC_LINTS, "panic-lint-deny"),
+        Vec::<String>::new(),
+        "LIB-QA-026: a lib.rs that denies the eight lints outside tests has no problem"
+    );
+    for lint in PANIC_LINTS {
+        let mutated = synthetic_lib_rs(&without_lint(&PANIC_LINTS, lint), &OUTPUT_LINTS);
+        let problems = lint_deny_problems(&mutated, &PANIC_LINTS, "panic-lint-deny");
+        assert!(
+            problems.len() == 1
+                && only_code_naming(&problems, "panic-lint-deny", &format!("`clippy::{lint}`")),
+            "LIB-QA-026: removing `clippy::{lint}` from the deny must be reported once, naming \
+             it; found {problems:#?}"
+        );
+    }
+    for (what, mutated) in [
+        ("a `warn`", good.replace("    deny(\n", "    warn(\n")),
+        (
+            "a deny under `cfg_attr(test, ...)`",
+            good.replace("    not(test),\n", "    test,\n"),
+        ),
+        (
+            "a commented-out list",
+            good.replace("        clippy::", "        // clippy::"),
+        ),
+        (
+            "an item attribute",
+            good.replace("#![cfg_attr(\n", "#[cfg_attr(\n"),
+        ),
+        (
+            "longer lint names",
+            synthetic_lib_rs(&PANIC_LINTS.map(|lint| format!("{lint}_x")), &OUTPUT_LINTS),
+        ),
+    ] {
+        assert_ne!(
+            mutated, good,
+            "LIB-QA-026: the mutation \"{what}\" must change the text"
+        );
+        assert_eq!(
+            problem_codes(&lint_deny_problems(
+                &mutated,
+                &PANIC_LINTS,
+                "panic-lint-deny"
+            )),
+            vec!["panic-lint-deny".to_owned(); PANIC_LINTS.len()],
+            "LIB-QA-026: {what} instead of the deny must be reported for each of the eight lints"
+        );
+    }
+}
+
+/// LIB-QA-026: each exception that is an `allow`, or an `expect` that names
+/// no invariant, is reported at its line; the accepted forms are not.
+fn assert_panic_exception_controls() {
+    assert_eq!(
+        panic_lint_exception_problems(&synthetic_sources("")),
+        Vec::<String>::new(),
+        "LIB-QA-026: `expect`s that name their invariant, another lint, a comment and a method \
+         call `.expect(...)` are no problem"
+    );
+    let found: Vec<(String, &str, String)> = panic_lint_exceptions(&synthetic_sources(""))
+        .into_iter()
+        .map(|e| (e.at, e.level, e.lints.join(",")))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                "crates/sacm/src/a.rs:2".to_owned(),
+                "expect",
+                "clippy::indexing_slicing".to_owned()
+            ),
+            (
+                "crates/sacm/src/a.rs:5".to_owned(),
+                "expect",
+                "clippy::expect_used".to_owned()
+            ),
+            (
+                "crates/sacm/src/a.rs:10".to_owned(),
+                "expect",
+                "clippy::string_slice".to_owned()
+            ),
+        ],
+        "LIB-QA-026: the three exceptions of the synthetic file are found, at their lines"
+    );
+    let extra_line = SYNTHETIC_EXCEPTIONS.lines().count() + 1;
+    for lint in PANIC_LINTS {
+        for (what, extra, code) in [
+            (
+                "an `expect` without a reason",
+                format!("#[expect(clippy::{lint})]\nfn j() {{}}\n"),
+                "panic-lint-reason",
+            ),
+            (
+                "an `expect` whose reason names no invariant",
+                format!("#[expect(clippy::{lint}, reason = \"it cannot happen\")]\nfn j() {{}}\n"),
+                "panic-lint-reason",
+            ),
+            (
+                "an `expect` with an empty invariant",
+                format!("#[expect(clippy::{lint}, reason = \"invariant: \")]\nfn j() {{}}\n"),
+                "panic-lint-reason",
+            ),
+            (
+                "an inner `expect` over several lines, with another lint, without a reason",
+                format!(
+                    "mod m {{\n    #![expect(\n        clippy::too_many_lines,\n        \
+                     clippy::{lint}\n    )]\n}}\n"
+                ),
+                "panic-lint-reason",
+            ),
+            (
+                "an `allow`",
+                format!("#[allow(clippy::{lint})]\nfn j() {{}}\n"),
+                "panic-lint-allow",
+            ),
+            (
+                "an inner `allow` that names an invariant",
+                format!(
+                    "mod m {{\n    #![allow(clippy::{lint}, reason = \"invariant: it holds\")]\n}}\n"
+                ),
+                "panic-lint-allow",
+            ),
+            (
+                "an `allow` in a `cfg_attr`, over several lines",
+                format!(
+                    "#[cfg_attr(\n    feature = \"serde\",\n    allow(\n        dead_code,\n        \
+                     clippy::{lint}\n    )\n)]\nfn j() {{}}\n"
+                ),
+                "panic-lint-allow",
+            ),
+        ] {
+            let problems = panic_lint_exception_problems(&synthetic_sources(&extra));
+            assert!(
+                problems.len() == 1
+                    && only_code_naming(&problems, code, &format!("clippy::{lint}"))
+                    && problems[0].contains("crates/sacm/src/a.rs:")
+                    && (extra_line..extra_line + 3).any(|line| problems[0]
+                        .contains(&format!("crates/sacm/src/a.rs:{line}: "))),
+                "LIB-QA-026: {what} of `clippy::{lint}` must be reported once as [{code}], at \
+                 its file and line; found {problems:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn lib_qa_027_clippy_toml_disallows_the_added_platform_apis_with_reasons() {
+    let problems = added_platform_api_problems(&toml_table("clippy.toml"));
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-027: clippy.toml does not disallow the added platform APIs, each with a \
+         reason: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_027_sacm_denies_the_output_lints_outside_tests() {
+    let problems = lint_deny_problems(
+        &read("crates/sacm/src/lib.rs"),
+        &OUTPUT_LINTS,
+        "output-lint-deny",
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-027: sacm must deny each output lint in a `#![cfg_attr(not(test), deny(...))]`: \
+         {problems:#?}"
+    );
+}
+
+/// A `clippy.toml` that lists every added path with a reason, written as the
+/// real file writes its entries.
+fn synthetic_clippy_toml() -> toml::Table {
+    let arrays: Vec<String> = ADDED_DISALLOWED
+        .iter()
+        .map(|(key, paths)| {
+            let entries: Vec<String> = paths
+                .iter()
+                .map(|path| {
+                    format!(
+                        "    {{ path = \"{path}\", reason = \"not on wasm32-unknown-unknown\" }},\n"
+                    )
+                })
+                .collect();
+            format!("{key} = [\n{}]\n", entries.concat())
+        })
+        .collect();
+    format!("msrv = \"1.85\"\n{}", arrays.concat())
+        .parse()
+        .unwrap_or_else(|e| panic!("parse the synthetic clippy.toml: {e}"))
+}
+
+/// The entries of the `key` array of `clippy`.
+fn entries_mut<'a>(clippy: &'a mut toml::Table, key: &str) -> &'a mut Vec<toml::Value> {
+    clippy
+        .get_mut(key)
+        .and_then(toml::Value::as_array_mut)
+        .unwrap_or_else(|| panic!("the synthetic clippy.toml has `{key}`"))
+}
+
+#[test]
+fn lib_qa_027_the_checks_report_a_removed_path_or_lint() {
+    assert_added_api_controls();
+    assert_output_deny_controls();
+}
+
+/// LIB-QA-027: each added path that is removed, moved to the other array or
+/// left without a reason is reported.
+fn assert_added_api_controls() {
+    let good = synthetic_clippy_toml();
+    assert_eq!(
+        added_platform_api_problems(&good),
+        Vec::<String>::new(),
+        "LIB-QA-027: a clippy.toml that lists every added path with a reason has no problem"
+    );
+    for (key, paths) in ADDED_DISALLOWED {
+        let other = if key == "disallowed-methods" {
+            "disallowed-types"
+        } else {
+            "disallowed-methods"
+        };
+        for path in paths {
+            let is_path =
+                |entry: &toml::Value| entry.get("path").and_then(toml::Value::as_str) == Some(path);
+
+            let mut removed = good.clone();
+            entries_mut(&mut removed, key).retain(|entry| !is_path(entry));
+            let mut moved = removed.clone();
+            entries_mut(&mut moved, other).push(toml_value(&format!(
+                "{{ path = \"{path}\", reason = \"in the other array\" }}"
+            )));
+            for (what, mutated) in [("removed", removed), ("moved to the other array", moved)] {
+                let problems = added_platform_api_problems(&mutated);
+                assert!(
+                    problems.len() == 1
+                        && only_code_naming(&problems, "added-api-missing", &format!("`{path}`")),
+                    "LIB-QA-027: `{path}` {what} must be reported once, naming it; found \
+                     {problems:#?}"
+                );
+            }
+
+            for bad in [
+                format!("{{ path = \"{path}\", reason = \"\" }}"),
+                format!("{{ path = \"{path}\", reason = \"  \" }}"),
+                format!("{{ path = \"{path}\" }}"),
+            ] {
+                let mut mutated = good.clone();
+                for entry in entries_mut(&mut mutated, key) {
+                    if is_path(entry) {
+                        *entry = toml_value(&bad);
+                    }
+                }
+                let problems = added_platform_api_problems(&mutated);
+                assert!(
+                    problems.len() == 1
+                        && only_code_naming(&problems, "added-api-reason", &format!("`{path}`")),
+                    "LIB-QA-027: the entry {bad} must be reported once for its reason; found \
+                     {problems:#?}"
+                );
+            }
+        }
+        let mut mutated = good.clone();
+        mutated.remove(key);
+        assert_eq!(
+            problem_codes(&added_platform_api_problems(&mutated)),
+            vec!["added-api-missing".to_owned(); paths.len()],
+            "LIB-QA-027: a clippy.toml without `{key}` must be reported for each of its paths"
+        );
+    }
+}
+
+/// LIB-QA-027: each lint removed from the deny, and each form that is not a
+/// deny outside tests, is reported.
+fn assert_output_deny_controls() {
+    let good = synthetic_lib_rs(&PANIC_LINTS, &OUTPUT_LINTS);
+    assert_eq!(
+        lint_deny_problems(&good, &OUTPUT_LINTS, "output-lint-deny"),
+        Vec::<String>::new(),
+        "LIB-QA-027: a lib.rs that denies the four lints outside tests has no problem"
+    );
+    for lint in OUTPUT_LINTS {
+        let mutated = synthetic_lib_rs(&PANIC_LINTS, &without_lint(&OUTPUT_LINTS, lint));
+        let problems = lint_deny_problems(&mutated, &OUTPUT_LINTS, "output-lint-deny");
+        assert!(
+            problems.len() == 1
+                && only_code_naming(&problems, "output-lint-deny", &format!("`clippy::{lint}`")),
+            "LIB-QA-027: removing `clippy::{lint}` from the deny must be reported once, naming \
+             it; found {problems:#?}"
+        );
+    }
+    for (what, mutated) in [
+        (
+            "a `warn`",
+            good.replace("deny(clippy::print_stdout", "warn(clippy::print_stdout"),
+        ),
+        (
+            "a deny under `cfg_attr(test, ...)`",
+            good.replace(
+                "#![cfg_attr(not(test), deny(clippy::print_stdout",
+                "#![cfg_attr(test, deny(clippy::print_stdout",
+            ),
+        ),
+        (
+            "a commented-out attribute",
+            good.replace(
+                "#![cfg_attr(not(test), deny(clippy::print_stdout",
+                "// #![cfg_attr(not(test), deny(clippy::print_stdout",
+            ),
+        ),
+    ] {
+        assert_ne!(
+            mutated, good,
+            "LIB-QA-027: the mutation \"{what}\" must change the text"
+        );
+        assert_eq!(
+            problem_codes(&lint_deny_problems(
+                &mutated,
+                &OUTPUT_LINTS,
+                "output-lint-deny"
+            )),
+            vec!["output-lint-deny".to_owned(); OUTPUT_LINTS.len()],
+            "LIB-QA-027: {what} instead of the deny must be reported for each of the four lints"
+        );
+    }
+}

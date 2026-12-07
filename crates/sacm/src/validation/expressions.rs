@@ -1,6 +1,7 @@
 //! The rules about `ExpressionLangStrings` (formal/23-05-08 §8.4;
 //! SACM23-BASE-009, SACM23-VAL-009; ADR 0038 D5).
 
+use super::Findings;
 use crate::diagnostic::template::{
     EXPR_001_NAME_WITH_CONTENT, EXPR_001_VALUE_WITH_CONTENT, MULT_001_NAME_WITHOUT_EXPRESSION,
     MULT_001_VALUE_WITHOUT_EXPRESSION,
@@ -30,7 +31,7 @@ const CONTENT_ROW: &str = "SACM23-VAL-009";
 pub(super) fn expression_lang_strings(
     _: &Document,
     element: SacmElement<'_>,
-    found: &mut Vec<Diagnostic>,
+    found: &mut Findings,
 ) {
     if let Some(name) = element.name() {
         check(element, name, None, found);
@@ -51,50 +52,58 @@ fn check(
     element: SacmElement<'_>,
     value: &LangString,
     place: Option<(usize, TextRole)>,
-    found: &mut Vec<Diagnostic>,
+    found: &mut Findings,
 ) {
     if !value.is_expression_lang_string() {
         return;
     }
-    // What the message names first: the name, or the value by its position
-    // in its text; then the element.
-    let mut arguments = Vec::new();
-    if let Some((position, role)) = place {
-        arguments.push(Argument::count_of("position", position));
-        arguments.push(Argument::text("role", role.name()));
-    }
-    arguments.push(Argument::text("class", element.kind().name()));
-    arguments.push(Argument::text("id", element.id().as_str()));
-    let is_name = place.is_none();
     // An href counts as the expression being present, and is named as the
     // id is (ADR 0040 amendment 1, A4).
     let expression = value
         .expression()
         .map(ElementId::as_str)
         .or_else(|| value.expression_href().map(Href::as_str));
-    let diagnostic = match expression {
-        None => {
-            let template = if is_name {
-                &MULT_001_NAME_WITHOUT_EXPRESSION
-            } else {
-                &MULT_001_VALUE_WITHOUT_EXPRESSION
-            };
-            Diagnostic::emit(template, Severity::Error, MISSING_ROW, arguments)
-        }
+    // The expression to name beside a content that is not empty, or `None`
+    // for a missing expression; an expression alone is no finding.
+    let with_content = match expression {
+        None => None,
         Some(expression) if value.content().is_some_and(|content| !content.is_empty()) => {
-            let template = if is_name {
-                &EXPR_001_NAME_WITH_CONTENT
-            } else {
-                &EXPR_001_VALUE_WITH_CONTENT
-            };
-            arguments.push(Argument::text("expression", expression));
-            Diagnostic::emit(template, Severity::Warning, CONTENT_ROW, arguments)
+            Some(expression)
         }
         Some(_) => return,
     };
-    found.push(
+    found.add(|| {
+        // What the message names first: the name, or the value by its
+        // position in its text; then the element.
+        let mut arguments = Vec::new();
+        if let Some((position, role)) = place {
+            arguments.push(Argument::count_of("position", position));
+            arguments.push(Argument::text("role", role.name()));
+        }
+        arguments.push(Argument::text("class", element.kind().name()));
+        arguments.push(Argument::text("id", element.id().as_str()));
+        let is_name = place.is_none();
+        let diagnostic = match with_content {
+            None => {
+                let template = if is_name {
+                    &MULT_001_NAME_WITHOUT_EXPRESSION
+                } else {
+                    &MULT_001_VALUE_WITHOUT_EXPRESSION
+                };
+                Diagnostic::emit(template, Severity::Error, MISSING_ROW, arguments)
+            }
+            Some(expression) => {
+                let template = if is_name {
+                    &EXPR_001_NAME_WITH_CONTENT
+                } else {
+                    &EXPR_001_VALUE_WITH_CONTENT
+                };
+                arguments.push(Argument::text("expression", expression));
+                Diagnostic::emit(template, Severity::Warning, CONTENT_ROW, arguments)
+            }
+        };
         diagnostic
             .set_clause(Specification::Sacm23, "8.4")
-            .set_affected([element.id().clone()]),
-    );
+            .set_affected([element.id().clone()])
+    });
 }

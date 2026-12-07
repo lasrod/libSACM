@@ -172,6 +172,12 @@
       ]
     },
     {
+      "code": "SACM-SEC-004",
+      "severities": [
+        "error"
+      ]
+    },
+    {
       "code": "SACM-XMI-001",
       "severities": [
         "error"
@@ -1845,6 +1851,18 @@
         }
       ],
       "english": "the input has more XML nodes than the node limit of {max}"
+    },
+    {
+      "id": "SACM-SEC-004/findings-left-out",
+      "code": "SACM-SEC-004",
+      "carrier": "Diagnostic",
+      "arguments": [
+        {
+          "name": "max",
+          "kind": "count"
+        }
+      ],
+      "english": "validation stopped at its output limit of {max} bytes, so the document has findings that are not listed"
     },
     {
       "id": "SACM-XMI-001/emf-xmi-namespace-root",

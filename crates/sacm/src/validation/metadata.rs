@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
+use super::Findings;
 use crate::diagnostic::template::{ID_002_METADATA_ID_NOT_AN_NCNAME, REF_001_METADATA_DANGLING};
 use crate::diagnostic::{Argument, Diagnostic, Severity, Specification};
 use crate::model::{
@@ -193,11 +194,7 @@ pub(crate) fn tokens(value: &str) -> impl Iterator<Item = &str> {
 ///
 /// This is the rule's part for the metadata of `element`; the document's own
 /// is [`unwritten_of_document`], checked before the walk.
-pub(super) fn unwritten(
-    document: &Document,
-    element: SacmElement<'_>,
-    found: &mut Vec<Diagnostic>,
-) {
+pub(super) fn unwritten(document: &Document, element: SacmElement<'_>, found: &mut Findings) {
     for metadata in element.metadata_parts() {
         let _ = walk_fragments(metadata, &mut |item| {
             record(document, item, Some(element.id()), found);
@@ -208,7 +205,7 @@ pub(super) fn unwritten(
 
 /// SACM23-XMI-019, as [`unwritten`], for the XMI metadata the document holds
 /// itself (on `xmi:XMI`), which no element holds.
-pub(super) fn unwritten_of_document(document: &Document, found: &mut Vec<Diagnostic>) {
+pub(super) fn unwritten_of_document(document: &Document, found: &mut Findings) {
     if let Some(metadata) = document.document_metadata() {
         let _ = walk_document(metadata, &mut |item| {
             record(document, item, None, found);
@@ -219,12 +216,7 @@ pub(super) fn unwritten_of_document(document: &Document, found: &mut Vec<Diagnos
 
 /// The finding of `item`, metadata that `holder` holds, or the document for
 /// `None`, if it is one.
-fn record(
-    document: &Document,
-    item: Found<'_>,
-    holder: Option<&ElementId>,
-    found: &mut Vec<Diagnostic>,
-) {
+fn record(document: &Document, item: Found<'_>, holder: Option<&ElementId>, found: &mut Findings) {
     match item {
         Found::Id { carrier, value } => check_id(&carrier.written(), value, holder, found),
         Found::Reference { carrier, attribute } => {
@@ -235,15 +227,15 @@ fn record(
 
 /// The SACM-ID-002 Error of the `xmi:id` `value` of the element `element`, if
 /// its value, without the XML white space around it, is no `NCName`.
-fn check_id(element: &str, value: &str, holder: Option<&ElementId>, found: &mut Vec<Diagnostic>) {
+fn check_id(element: &str, value: &str, holder: Option<&ElementId>, found: &mut Findings) {
     if is_ncname(value.trim_matches(is_xml_space)) {
         return;
     }
-    let arguments = vec![
-        Argument::text("element", element),
-        Argument::text("xmi_id", value),
-    ];
-    found.push(
+    found.add(|| {
+        let arguments = vec![
+            Argument::text("element", element),
+            Argument::text("xmi_id", value),
+        ];
         Diagnostic::emit(
             &ID_002_METADATA_ID_NOT_AN_NCNAME,
             Severity::Error,
@@ -251,8 +243,8 @@ fn check_id(element: &str, value: &str, holder: Option<&ElementId>, found: &mut 
             arguments,
         )
         .set_clause(Specification::Xmi251, "7.6.1")
-        .set_affected(holder.cloned()),
-    );
+        .set_affected(holder.cloned())
+    });
 }
 
 /// The SACM-REF-001 Errors of the `IDREF` or `IDREFS` attribute `attr` of
@@ -263,7 +255,7 @@ fn check_references(
     attr: &Attr,
     element: &str,
     holder: Option<&ElementId>,
-    found: &mut Vec<Diagnostic>,
+    found: &mut Findings,
 ) {
     let attribute = attr.name.written();
     let mut reported = BTreeSet::new();
@@ -271,15 +263,15 @@ fn check_references(
         if document.is_id_in_use(token) || !reported.insert(token) {
             continue;
         }
-        let arguments = vec![
-            Argument::text("attribute", attribute.as_str()),
-            Argument::text("element", element),
-            Argument::text("target", token),
-        ];
-        found.push(
+        found.add(|| {
+            let arguments = vec![
+                Argument::text("attribute", attribute.as_str()),
+                Argument::text("element", element),
+                Argument::text("target", token),
+            ];
             Diagnostic::emit(&REF_001_METADATA_DANGLING, Severity::Error, ROW, arguments)
-                .set_affected(holder.cloned().into_iter().chain([ElementId::new(token)])),
-        );
+                .set_affected(holder.cloned().into_iter().chain([ElementId::new(token)]))
+        });
     }
 }
 

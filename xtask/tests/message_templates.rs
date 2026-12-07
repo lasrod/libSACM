@@ -117,8 +117,10 @@ const ROW_018: &str = "LIB-API-018";
 /// 0044 D4); slice 0079 adds `SACM-XMI-003/proxy-of-typed-root`, which
 /// gives 73 from the reader (LIB-COMPAT-020, ADR 0042 amendment 1); slice
 /// 0081 adds `SACM-XMI-011/emf-version-on-xmi-element` and
-/// `/emf-version-on-root`, which gives 75 (SACM23-XMI-032).
-const DIAGNOSTIC_TEMPLATES: usize = 113;
+/// `/emf-version-on-root`, which gives 75 (SACM23-XMI-032); slice 0110 adds
+/// `SACM-SEC-004/findings-left-out`, which gives 39 from validation
+/// (LIB-SEC-012).
+const DIAGNOSTIC_TEMPLATES: usize = 114;
 
 /// The row of the prose arguments (slice 0081).
 const ROW_DIAG_004: &str = "LIB-DIAG-004";

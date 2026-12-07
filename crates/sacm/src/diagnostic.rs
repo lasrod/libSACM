@@ -230,6 +230,22 @@ catalog! {
     /// - **Fix.** If the file is trusted, read it with higher limits.
     pub const LIMIT_EXCEEDED: Code = Code::from_static("SACM-SEC-003");
 
+    /// SACM-SEC-004: validation reached its output limit, so the document has
+    /// findings that are not listed.
+    ///
+    /// - **Set with**
+    ///   [`ValidateOptions::with_max_output_bytes`](crate::validation::ValidateOptions::with_max_output_bytes),
+    ///   64 MiB by default.
+    /// - **An Error,** with no clause, affected id or location. The findings
+    ///   made before it are listed, in the order validation walks the
+    ///   document.
+    /// - **A strict write** lists its schema errors under the default limit,
+    ///   so [`WriteError::Invalid`](crate::xmi::WriteError::Invalid) can end
+    ///   with it (LIB-SEC-012).
+    /// - **Fix.** Correct the findings listed and validate again, or validate
+    ///   a trusted document with a higher limit.
+    pub const VALIDATION_OUTPUT_LIMIT: Code = Code::from_static("SACM-SEC-004");
+
     /// SACM-XMI-001: an interchange root is not named as a SACM package kind,
     /// or the XMI element holds no root.
     ///
@@ -1514,6 +1530,9 @@ pub const CATALOG_JSON: &str = include_str!("diagnostic/catalog.json");
 /// A document with an Error diagnostic does not conform to SACM; Warning and
 /// Info diagnostics do not count.
 ///
+/// SACM-SEC-004 is an Error: a result that validation cut at its output
+/// limit does not show that the document conforms.
+///
 /// ```
 /// use sacm::diagnostic;
 /// use sacm::validation;
@@ -1697,12 +1716,14 @@ impl<'de> serde::Deserialize<'de> for Specification {
 /// - **Affected ids** are not shown.
 /// - **Ids in messages** are quoted with `{:?}`, as in `InsertError`'s
 ///   messages.
-/// - **Line breaks.** A message may contain them; `Display` escapes them so
-///   the output stays on one line: line feed and carriage return as `\n` and
-///   `\r`, and U+0085, U+2028 and U+2029 as `\u{85}`, `\u{2028}` and
-///   `\u{2029}`.
-/// - **Unchanged.** Every other character is written unchanged, and
-///   [`message`](Self::message) returns the text unchanged.
+/// - **Escaped.** Every character [`char::escape_debug`] escapes is written
+///   in that form, so the line stays one line and cannot forge terminal or
+///   log output: a line feed as `\n`, a tab as `\t`, ESC as `\u{1b}`, and so
+///   every control, format and separator character but the space.
+/// - **Unchanged.** `"`, `'` and `\`, which messages quote with, and every
+///   other character (LIB-SEC-014).
+/// - **Not the values.** [`message`](Self::message), the other accessors and
+///   the serialized form return the text as given.
 ///
 /// # Order
 ///
@@ -2133,6 +2154,9 @@ impl<'de> serde::Deserialize<'de> for Diagnostic {
 impl fmt::Display for Diagnostic {
     /// Writes the diagnostic on one line, as described on [`Diagnostic`].
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use fmt::Write as _;
+
+        let f = &mut Escaped(f);
         write!(
             f,
             "{} {} [{}",
@@ -2146,29 +2170,40 @@ impl fmt::Display for Diagnostic {
             write!(f, " at {location}")?;
         }
         f.write_str(": ")?;
-        write_escaping_line_breaks(f, &self.message)
+        f.write_str(&self.message)
     }
 }
 
-/// Writes `text` with its line breaks escaped, as described on [`Diagnostic`].
-fn write_escaping_line_breaks(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result {
-    let mut rest = text;
-    while let Some((index, c)) = rest
-        .char_indices()
-        .find(|&(_, c)| matches!(c, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
-    {
-        // `index` is a char boundary and `c` starts there, so both splits are
-        // in bounds.
-        let (before, from_break) = rest.split_at(index);
-        f.write_str(before)?;
-        if matches!(c, '\n' | '\r') {
-            write!(f, "{}", c.escape_default())?;
-        } else {
-            write!(f, "{}", c.escape_unicode())?;
+/// Writes text into a formatter by the one escaping rule of the `Display` of
+/// a diagnostic or refusal (LIB-SEC-014; ADR 0011 amendment 6).
+///
+/// - **Escaped.** Every character [`char::escape_debug`] escapes is written
+///   in that form: controls, a tab included, format characters, separators
+///   other than the space, and the like.
+/// - **Unchanged.** `"`, `'` and `\`, which messages quote with, and every
+///   other character.
+/// - **Idempotent.** An escape holds no character the rule escapes.
+pub(crate) struct Escaped<'a, 'f>(pub(crate) &'a mut fmt::Formatter<'f>);
+
+impl fmt::Write for Escaped<'_, '_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let mut rest = text;
+        while let Some((index, c)) = rest.char_indices().find(|&(_, c)| is_escaped(c)) {
+            // `index` is a char boundary and `c` starts there, so both splits
+            // are in bounds.
+            let (before, from_escaped) = rest.split_at(index);
+            self.0.write_str(before)?;
+            write!(self.0, "{}", c.escape_debug())?;
+            rest = from_escaped.get(c.len_utf8()..).unwrap_or_default();
         }
-        rest = from_break.get(c.len_utf8()..).unwrap_or_default();
+        self.0.write_str(rest)
     }
-    f.write_str(rest)
+}
+
+/// Whether [`Escaped`] writes `c` escaped: `escape_debug` escapes it, and it
+/// is none of the three characters messages quote with.
+fn is_escaped(c: char) -> bool {
+    !matches!(c, '"' | '\'' | '\\') && c.escape_debug().len() > 1
 }
 
 impl Ord for Diagnostic {

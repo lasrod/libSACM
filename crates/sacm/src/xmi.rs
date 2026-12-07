@@ -133,7 +133,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::diagnostic::template;
-use crate::diagnostic::{Argument, Code, Details, Diagnostic, SourceLocation};
+use crate::diagnostic::{Argument, Code, Details, Diagnostic, Escaped, SourceLocation};
 use crate::model::{Document, ElementId, ElementKind, ReferenceEnd};
 
 mod input;
@@ -1715,6 +1715,8 @@ const _: () = {
 ///   two, so the line stays short however many there are.
 /// - **Names from the input** are quoted with `{:?}`, so line breaks in them never
 ///   break the line.
+/// - **Escaped.** The whole line is written as a [`Diagnostic`]'s `Display` is:
+///   no control or format character is written raw (LIB-SEC-014).
 ///
 /// # Examples
 ///
@@ -2577,7 +2579,7 @@ fn literals_reason(property: &str) -> &'static str {
 
 /// Writes `locations` as `, at L1; L2; …`, the tail of the `Display` of a
 /// refusal that names several.
-fn write_locations(f: &mut fmt::Formatter<'_>, locations: &[SourceLocation]) -> fmt::Result {
+fn write_locations(f: &mut impl fmt::Write, locations: &[SourceLocation]) -> fmt::Result {
     for (index, location) in locations.iter().enumerate() {
         f.write_str(if index == 0 { ", at " } else { "; " })?;
         write!(f, "{location}")?;
@@ -2588,7 +2590,12 @@ fn write_locations(f: &mut fmt::Formatter<'_>, locations: &[SourceLocation]) -> 
 impl fmt::Display for ReadError {
     /// Writes the refusal on one line, as described on [`ReadError`]: each
     /// variant's fixed frame around what its template and arguments render.
+    ///
+    /// The line is escaped as a [`Diagnostic`]'s `Display` is (LIB-SEC-014).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use fmt::Write as _;
+
+        let f = &mut Escaped(f);
         let reason = match self {
             Self::Doctype { .. } => {
                 f.write_str(&template::render(&template::SEC_001_DOCTYPE, &[]))?;
@@ -2918,6 +2925,9 @@ impl std::error::Error for ReadError {}
 ///   which can be larger than its input.
 /// - **After edits** there is no such bound: the output grows with the
 ///   document's elements, their text and their depth.
+/// - **A refusal is bounded.** A strict write's [`WriteError::Invalid`] lists
+///   schema errors up to the validation limit, 64 MiB, and then ends with one
+///   SACM-SEC-004 Error (LIB-SEC-012).
 /// - **A raised depth limit.** The bound grows with D·B, so with D far above the
 ///   default it allows a very large output: indentation alone grows with the square
 ///   of the nesting depth.
@@ -3089,6 +3099,8 @@ impl WriteOptions {
 /// punctuation.
 ///
 /// - **Ids** are quoted with `{:?}`, so line breaks in them never break the line.
+/// - **Escaped.** The whole line is written as a [`Diagnostic`]'s `Display` is:
+///   no control or format character is written raw (LIB-SEC-014).
 /// - **[`Invalid`](Self::Invalid)** gives the number of schema errors, and the
 ///   code and first affected id of the first one, introduced by `the first is`
 ///   when there are several.
@@ -3153,8 +3165,12 @@ pub enum WriteError {
     /// | an `xmi:id`, of an element, a `name`, a `content`, a `key`, a `location` or a `value`, is no `NCName`, which an `xsd:ID` must be | SACM-ID-002 | XML Schema 1.0 Part 2 §3.3.8 |
     /// | a reference names no `xmi:id` the output writes, which an `xsd:IDREF` must | SACM-REF-001 | Part 1 §3.3.4; XMI 2.5.1 rule 4i |
     ///
-    /// - **`diagnostics`** holds every such Error, in [`Diagnostic`] order. Each
-    ///   carries its own code and the ids of the elements it affects.
+    /// - **`diagnostics`** holds every such Error, up to the validation limit,
+    ///   in [`Diagnostic`] order. Each carries its own code and the ids of the
+    ///   elements it affects.
+    /// - **Bounded.** The check stops once the Errors count 64 MiB, as
+    ///   [`validate`](crate::validation::validate) does; the list then ends with
+    ///   one SACM-SEC-004 Error, which `count` counts (LIB-SEC-012).
     /// - **No validation.** A reference to the `xmi:id` of a `name` is written,
     ///   though [`validation::validate`](crate::validation::validate) reports it.
     /// - **Fix** the ids and references, or write the document as it is held with
@@ -3402,6 +3418,9 @@ impl WriteError {
 
     /// The schema errors of [`Invalid`](Self::Invalid), in [`Diagnostic`]
     /// order; empty for every other variant.
+    ///
+    /// It holds every schema error, up to the validation limit: a list cut
+    /// there ends with one SACM-SEC-004 Error (LIB-SEC-012).
     #[must_use]
     pub fn diagnostics(&self) -> &[Diagnostic] {
         match self {
@@ -3416,7 +3435,12 @@ impl WriteError {
 impl fmt::Display for WriteError {
     /// Writes the refusal on one line, as described on [`WriteError`]: the
     /// message its template and arguments render.
+    ///
+    /// The line is escaped as a [`Diagnostic`]'s `Display` is (LIB-SEC-014).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use fmt::Write as _;
+
+        let f = &mut Escaped(f);
         match self.details() {
             Some(details) => f.write_str(&details.render()),
             None => f.write_str(&template::render(&template::XMI_001_NO_ROOT_TO_WRITE, &[])),

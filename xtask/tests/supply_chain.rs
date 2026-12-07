@@ -10,13 +10,22 @@
 //! - LIB-SEC-009: `docs/threat-model.md` covers each defence and the supply chain.
 //! - LIB-SEC-010: its `## OpenSSF Scorecard` table names real Scorecard checks,
 //!   with scores, and the two accepted gaps.
+//! - LIB-SEC-015: it names the M9 defences beyond the read and the accepted
+//!   risks (slice 0110).
+//! - LIB-SEC-016: each finding of a security review record has one
+//!   disposition, and `docs/security/README.md` lists each record with its
+//!   counts (slice 0110).
 //!
 //! The checks read the YAML line by line, as `repo_checks.rs` does. The
 //! LIB-QA-020 checks are also pinned by synthetic text; nothing on disk is changed.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
+const SECURITY_DIR: &str = "docs/security";
+const SECURITY_INDEX: &str = "docs/security/README.md";
+const MATRIX: &str = "docs/matrix/functionality-matrix.toml";
 const WORKFLOWS: &str = ".github/workflows";
 const DEPENDABOT: &str = ".github/dependabot.yml";
 const RELEASE: &str = ".github/workflows/release.yml";
@@ -1557,6 +1566,126 @@ fn lib_sec_009_the_threat_model_covers_each_defence_and_the_supply_chain() {
 }
 
 // ---------------------------------------------------------------------------
+// LIB-SEC-015: the threat model beyond the read
+// ---------------------------------------------------------------------------
+
+/// The rows of the M9 defences the threat model names.
+const M9_ROWS: [&str; 5] = [
+    "LIB-SEC-012",
+    "LIB-SEC-013",
+    "LIB-SEC-014",
+    "LIB-QA-026",
+    "LIB-QA-027",
+];
+
+/// The start of the table row that limits the read limits to the read.
+const READ_LIMITS_ROW: &str = "| Memory and time exhaustion by a read |";
+
+/// The start of the row it replaces, which read as if the limits bound
+/// validation and edits too.
+const UNQUALIFIED_LIMITS_ROW: &str = "| Memory and time exhaustion |";
+
+/// What the threat model's `text` lacks of the M9 defences and accepted
+/// risks: each row of [`M9_ROWS`], the code `SACM-SEC-004`, the target
+/// `wasm32-unknown-unknown`, and a table row for the read's limits that says
+/// they are the read's.
+fn m9_threat_model_problems(text: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for id in M9_ROWS {
+        require(
+            &mut problems,
+            names_id(text, id),
+            format!("{THREAT_MODEL} does not name {id}"),
+        );
+    }
+    for needle in ["SACM-SEC-004", "wasm32-unknown-unknown"] {
+        require(
+            &mut problems,
+            names_id(text, needle),
+            format!("{THREAT_MODEL} does not name `{needle}`"),
+        );
+    }
+    let starts = |start: &str| text.lines().any(|line| line.trim().starts_with(start));
+    require(
+        &mut problems,
+        starts(READ_LIMITS_ROW),
+        format!("{THREAT_MODEL} has no table row starting `{READ_LIMITS_ROW}`"),
+    );
+    require(
+        &mut problems,
+        !starts(UNQUALIFIED_LIMITS_ROW),
+        format!(
+            "{THREAT_MODEL} has a table row starting `{UNQUALIFIED_LIMITS_ROW}`: the limits \
+             bound a read only"
+        ),
+    );
+    problems
+}
+
+#[test]
+fn lib_sec_015_the_threat_model_names_the_m9_defences_and_accepted_risks() {
+    let threat_model = read_for(
+        "LIB-SEC-015",
+        THREAT_MODEL,
+        "it says what is bounded beyond the read and what is accepted",
+    );
+
+    // First the check itself, on synthetic text: nothing on disk is changed.
+    let good = format!(
+        "| Threat | Defence | Row |\n|---|---|---|\n{READ_LIMITS_ROW} Limits | LIB-SEC-003 |\n\
+         | Validation | SACM-SEC-004 | LIB-SEC-012 |\n| Edits | Linear | LIB-SEC-013 |\n\
+         | Text | Escaped | LIB-SEC-014 |\n| Panics | Denied | LIB-QA-026 |\n\n\
+         - **No I/O.** (LIB-QA-017, LIB-QA-027)\n- Hash seeds on `wasm32-unknown-unknown`.\n"
+    );
+    assert_eq!(
+        m9_threat_model_problems(&good),
+        Vec::<String>::new(),
+        "LIB-SEC-015: a page with each name and the read's row has no problem"
+    );
+    let mutations = [
+        ("LIB-SEC-012 |", "LIB-SEC-0120 |", "LIB-SEC-012"),
+        ("LIB-SEC-013", "LIB-SEC-003", "LIB-SEC-013"),
+        ("LIB-SEC-014", "", "LIB-SEC-014"),
+        ("LIB-QA-026", "LIB-QA-017", "LIB-QA-026"),
+        ("LIB-QA-027", "", "LIB-QA-027"),
+        ("SACM-SEC-004", "SACM-SEC-003", "SACM-SEC-004"),
+        ("wasm32-unknown-unknown", "wasm32", "wasm32-unknown-unknown"),
+        (
+            READ_LIMITS_ROW,
+            "| Memory exhaustion by a read |",
+            READ_LIMITS_ROW,
+        ),
+        (
+            READ_LIMITS_ROW,
+            UNQUALIFIED_LIMITS_ROW,
+            UNQUALIFIED_LIMITS_ROW,
+        ),
+    ];
+    for (from, to, marker) in mutations {
+        let mutated = good.replace(from, to);
+        assert_ne!(
+            mutated, good,
+            "LIB-SEC-015: the mutation `{from}` to `{to}` must change the good page"
+        );
+        let problems = m9_threat_model_problems(&mutated);
+        assert!(
+            problems.iter().any(|problem| problem.contains(marker)),
+            "LIB-SEC-015: `{from}` replaced by `{to}` must give a problem naming `{marker}`; \
+             found {problems:#?}"
+        );
+    }
+
+    let problems = m9_threat_model_problems(&threat_model);
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-015: {THREAT_MODEL} must name the defences beyond the read (LIB-SEC-012, \
+         LIB-SEC-013, LIB-SEC-014, LIB-QA-026, LIB-QA-027, SACM-SEC-004), the accepted risk on \
+         `wasm32-unknown-unknown`, and limit its read-limits row to the read. Found: \
+         {problems:#?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // LIB-SEC-010: the threat model's Scorecard section
 // ---------------------------------------------------------------------------
 
@@ -1794,4 +1923,587 @@ fn lib_sec_010_the_scorecard_check_reports_each_wrong_section() {
             "LIB-SEC-010: {what} must give a problem naming {markers:?}; found {problems:#?}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-SEC-016: security review records
+// ---------------------------------------------------------------------------
+
+/// The severities of a finding: the cell of a record's "Findings" table, and
+/// the word the index counts it under.
+const SEVERITIES: [(&str, &str); 4] = [
+    ("High", "high"),
+    ("Medium", "medium"),
+    ("Low", "low"),
+    ("Info", "informational"),
+];
+
+/// The "Row" cell of a disposition that is planned work.
+const NOT_YET_A_ROW: &str = "not yet a row";
+
+/// The review records, `(file name, text)`, sorted by name: every
+/// `docs/security/review-*.md`.
+fn review_records() -> Vec<(String, String)> {
+    let dir = repository_root().join(SECURITY_DIR);
+    let mut records: Vec<(String, String)> = fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("read {SECURITY_DIR}: {e}"))
+        .map(|entry| entry.unwrap_or_else(|e| panic!("read {SECURITY_DIR}: {e}")))
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| is_review_record(name))
+        .map(|name| {
+            let rel = format!("{SECURITY_DIR}/{name}");
+            let text = read_optional(&rel).unwrap_or_else(|| panic!("read {rel}: not found"));
+            (name, text)
+        })
+        .collect();
+    records.sort();
+    records
+}
+
+/// Whether `name` is the file name of a review record: `review-*.md`.
+fn is_review_record(name: &str) -> bool {
+    name.strip_prefix("review-")
+        .and_then(|rest| rest.strip_suffix(".md"))
+        .is_some_and(|date| !date.is_empty() && !date.contains('/'))
+}
+
+/// The ids of the matrix rows in the matrix's TOML `text`.
+fn matrix_row_ids(text: &str) -> BTreeSet<String> {
+    let matrix: toml::Table = text
+        .parse()
+        .unwrap_or_else(|e| panic!("parse {MATRIX}: {e}"));
+    matrix
+        .get("row")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row.get("id").and_then(toml::Value::as_str))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The rows below the header of the first table of the section `heading` of
+/// `record`, if the section has a table whose header starts with `first`.
+fn record_table(record: &str, heading: &str, first: &str) -> Option<Vec<Vec<String>>> {
+    let rows = table_rows(&markdown_section(record, heading)?);
+    let (header, rows) = rows.split_first()?;
+    (header.first().map(String::as_str) == Some(first)).then(|| rows.to_vec())
+}
+
+/// The findings of `record`: the id and the severity cell of each row of its
+/// "Findings" table, in order; `None` without that table.
+fn review_findings(record: &str) -> Option<Vec<(String, String)>> {
+    let rows = record_table(record, "## Findings", "Id")?;
+    Some(
+        rows.iter()
+            .map(|row| {
+                let cell = |at: usize| row.get(at).cloned().unwrap_or_default();
+                (cell(0), cell(1))
+            })
+            .collect(),
+    )
+}
+
+/// The findings a "Finding" cell names, each with its qualifier, if it has
+/// one: `F2, F7 (file names)` names `F2` whole and the `file names` of `F7`.
+/// A comma inside parentheses does not separate.
+fn disposed_findings(cell: &str) -> Vec<(String, Option<String>)> {
+    let mut items = Vec::new();
+    let mut item = String::new();
+    let mut depth = 0usize;
+    for c in cell.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                items.push(std::mem::take(&mut item));
+                continue;
+            }
+            _ => {}
+        }
+        item.push(c);
+    }
+    items.push(item);
+    items
+        .iter()
+        .map(|item| item.trim())
+        .filter(|item| !item.is_empty())
+        .map(|item| match item.split_once('(') {
+            Some((id, qualifier)) => (
+                id.trim().to_owned(),
+                Some(qualifier.trim().trim_end_matches(')').trim().to_owned()),
+            ),
+            None => (item.to_owned(), None),
+        })
+        .collect()
+}
+
+/// LIB-SEC-016: what is wrong with the review record `record`, named `name`,
+/// given the matrix's row ids.
+///
+/// - Each id of the "Findings" table, given once with a known severity, is in
+///   exactly one row of the "Dispositions" table; or it is split by
+///   qualifiers in parentheses over two rows or more, each qualifier once.
+/// - No disposition names an id that is not a finding.
+/// - Each disposition says what is done, and its "Row" cell is a matrix row
+///   id or `not yet a row`.
+fn review_record_problems(name: &str, record: &str, matrix: &BTreeSet<String>) -> Vec<String> {
+    let mut problems = Vec::new();
+    let Some(findings) = review_findings(record) else {
+        return vec![format!(
+            "{name} has no `## Findings` table whose header starts with `Id`"
+        )];
+    };
+    require(
+        &mut problems,
+        !findings.is_empty(),
+        format!("{name}: the `Findings` table has no row"),
+    );
+    let mut ids: Vec<&str> = Vec::new();
+    for (id, severity) in &findings {
+        require(
+            &mut problems,
+            !id.is_empty() && !ids.contains(&id.as_str()),
+            format!("{name}: the finding id `{id}` is empty or listed twice"),
+        );
+        ids.push(id);
+        require(
+            &mut problems,
+            SEVERITIES.iter().any(|(cell, _)| cell == severity),
+            format!("{name}: the severity `{severity}` of finding `{id}` is not known"),
+        );
+    }
+    let Some(dispositions) = record_table(record, "## Dispositions", "Finding") else {
+        problems.push(format!(
+            "{name} has no `## Dispositions` table whose header starts with `Finding`"
+        ));
+        return problems;
+    };
+    // Each finding id, with the qualifier of each disposition row naming it.
+    let mut disposed: BTreeMap<String, Vec<Option<String>>> = BTreeMap::new();
+    for row in &dispositions {
+        let cell = |at: usize| row.get(at).map_or("", String::as_str);
+        let named = disposed_findings(cell(0));
+        require(
+            &mut problems,
+            !named.is_empty(),
+            format!(
+                "{name}: a disposition names no finding: `{}`",
+                row.join(" | ")
+            ),
+        );
+        require(
+            &mut problems,
+            !cell(1).is_empty(),
+            format!(
+                "{name}: the disposition of `{}` does not say what is done",
+                cell(0)
+            ),
+        );
+        let matrix_row = cell(2);
+        require(
+            &mut problems,
+            matrix_row == NOT_YET_A_ROW || matrix.contains(matrix_row),
+            format!(
+                "{name}: the Row `{matrix_row}` of `{}` is neither a matrix row id nor \
+                 `{NOT_YET_A_ROW}`",
+                cell(0)
+            ),
+        );
+        for (id, qualifier) in named {
+            disposed.entry(id).or_default().push(qualifier);
+        }
+    }
+    for id in &ids {
+        let Some(named) = disposed.get(*id) else {
+            problems.push(format!("{name}: finding `{id}` has no disposition"));
+            continue;
+        };
+        let parts: BTreeSet<&str> = named.iter().flatten().map(String::as_str).collect();
+        let whole = named.iter().filter(|qualifier| qualifier.is_none()).count();
+        match (whole, named.len()) {
+            (1, 1) => {}
+            // Split by qualifiers: each part once, and more than one part.
+            (0, rows) if parts.len() == rows && rows > 1 => {}
+            (0, 1) => problems.push(format!(
+                "{name}: finding `{id}` has a disposition for a part only: `{}`",
+                parts.iter().copied().collect::<Vec<_>>().join(", ")
+            )),
+            _ => problems.push(format!(
+                "{name}: finding `{id}` has more than one disposition"
+            )),
+        }
+    }
+    for id in disposed.keys() {
+        require(
+            &mut problems,
+            ids.contains(&id.as_str()),
+            format!("{name}: a disposition names `{id}`, which is not a finding"),
+        );
+    }
+    problems
+}
+
+/// How many findings of `record` have each severity of [`SEVERITIES`], by the
+/// word the index uses, in that order.
+fn severity_counts(record: &str) -> Vec<(&'static str, usize)> {
+    let findings = review_findings(record).unwrap_or_default();
+    SEVERITIES
+        .iter()
+        .map(|(cell, word)| {
+            let count = findings
+                .iter()
+                .filter(|(_, severity)| severity == cell)
+                .count();
+            (*word, count)
+        })
+        .collect()
+}
+
+/// The counts a "Findings" cell of the index gives, by word: `1 high, 4
+/// medium` gives one `high` and four `medium`. `None` if an item is not a
+/// whole number and a word.
+fn index_counts(cell: &str) -> Option<BTreeMap<String, usize>> {
+    cell.split(',')
+        .map(|item| {
+            let (count, word) = item.trim().split_once(' ')?;
+            Some((word.trim().to_owned(), count.parse().ok()?))
+        })
+        .collect()
+}
+
+/// LIB-SEC-016: what is wrong with the index `index` (`docs/security/README.md`),
+/// given the review records `(file name, text)`.
+///
+/// - Its "Review records" table links each record, in one row.
+/// - The counts by severity in that row's "Findings" cell equal the record's
+///   "Findings" table; a severity without a finding may be left out.
+/// - It links no review record that does not exist.
+fn security_index_problems(index: &str, records: &[(String, String)]) -> Vec<String> {
+    let Some(rows) = record_table(index, "## Review records", "Date") else {
+        return vec![format!(
+            "{SECURITY_INDEX} has no `## Review records` table whose header starts with `Date`"
+        )];
+    };
+    let mut problems = Vec::new();
+    let links = |row: &[String]| link_destinations(&row.join(" "));
+    for (name, record) in records {
+        let listed: Vec<&Vec<String>> = rows
+            .iter()
+            .filter(|row| links(row).iter().any(|dest| dest == name))
+            .collect();
+        let [row] = listed.as_slice() else {
+            problems.push(format!(
+                "{SECURITY_INDEX} must link `{name}` in one row of `Review records`; found {}",
+                listed.len()
+            ));
+            continue;
+        };
+        let cell = row.get(2).map_or("", String::as_str);
+        let expected: BTreeMap<String, usize> = severity_counts(record)
+            .into_iter()
+            .filter(|(_, count)| *count > 0)
+            .map(|(word, count)| (word.to_owned(), count))
+            .collect();
+        let given = index_counts(cell).map(|counts| {
+            counts
+                .into_iter()
+                .filter(|(_, count)| *count > 0)
+                .collect::<BTreeMap<_, _>>()
+        });
+        require(
+            &mut problems,
+            given.as_ref() == Some(&expected),
+            format!(
+                "{SECURITY_INDEX}: the counts of `{name}` are `{cell}`, but its `Findings` \
+                 table has {expected:?}"
+            ),
+        );
+    }
+    for row in &rows {
+        for dest in links(row) {
+            require(
+                &mut problems,
+                !is_review_record(&dest) || records.iter().any(|(name, _)| *name == dest),
+                format!("{SECURITY_INDEX} links `{dest}`, which is no review record"),
+            );
+        }
+    }
+    problems
+}
+
+#[test]
+fn lib_sec_016_every_finding_of_a_review_record_has_one_disposition() {
+    let matrix = matrix_row_ids(&read_for(
+        "LIB-SEC-016",
+        MATRIX,
+        "a disposition names the row its fix is under",
+    ));
+    assert!(
+        matrix.contains("LIB-SEC-016"),
+        "LIB-SEC-016: setup: the matrix's row ids were not read: {} found",
+        matrix.len()
+    );
+    let records = review_records();
+    assert!(
+        !records.is_empty(),
+        "LIB-SEC-016: {SECURITY_DIR} must hold a review record `review-YYYY-MM-DD.md`"
+    );
+    let problems: Vec<String> = records
+        .iter()
+        .flat_map(|(name, record)| review_record_problems(name, record, &matrix))
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-016: each finding of a review record must be in exactly one row of its \
+         `Dispositions` table (or split by qualifiers in parentheses), no disposition may name \
+         another id, and each `Row` is a matrix row id or `{NOT_YET_A_ROW}`. Found: \
+         {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_sec_016_the_index_lists_every_review_record_with_its_counts() {
+    let index = read_for(
+        "LIB-SEC-016",
+        SECURITY_INDEX,
+        "it is the index of security evidence",
+    );
+    let records = review_records();
+    assert!(
+        !records.is_empty(),
+        "LIB-SEC-016: {SECURITY_DIR} must hold a review record `review-YYYY-MM-DD.md`"
+    );
+    let problems = security_index_problems(&index, &records);
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-016: {SECURITY_INDEX} must link each review record in one row of `Review \
+         records`, with the counts by severity of the record's `Findings` table. Found: \
+         {problems:#?}"
+    );
+    let docs = read_for(
+        "LIB-SEC-016",
+        "docs/README.md",
+        "it links the security evidence",
+    );
+    let linked = link_destinations(&docs)
+        .iter()
+        .any(|dest| dest == "security/" || dest == "security/README.md");
+    assert!(
+        linked,
+        "LIB-SEC-016: docs/README.md must link `security/`, the index of security evidence"
+    );
+}
+
+/// The file name of the synthetic review record.
+const RECORD_NAME: &str = "review-2026-01-02.md";
+/// The "Findings" section of the synthetic review record.
+const RECORD_FINDINGS: &str = "## Findings\n\n\
+    | Id | Severity | Area | Finding | Confirmed |\n|---|---|---|---|---|\n\
+    | F1 | High | Library | Unbounded output | Run: 131 MB |\n\
+    | F2 | Medium | Library | Slow edit | Run: 84 s |\n\
+    | F2b | Medium | Library | Slow delete | Run: 126 s |\n\
+    | F3 | Low | CLI | Reads before the limit | By reading |\n\
+    | F7 | Low | Library, CLI | Raw control characters | Run |\n\
+    | F13 | Info | Hooks | Unlisted agent types | By reading |\n";
+/// Its "Dispositions" section: ids that share a row, and one id split by
+/// qualifiers over two rows.
+const RECORD_DISPOSITIONS: &str = "## Dispositions\n\n\
+    | Finding | Disposition | Row | Slice |\n|---|---|---|---|\n\
+    | F1 | Fix: an output limit | LIB-SEC-012 | 0110 |\n\
+    | F2, F2b | Fix: linear release | LIB-SEC-013 | 0110 |\n\
+    | F7 (library) | Fix: `Display` escapes | LIB-SEC-014 | 0110 |\n\
+    | F3, F7 (file names) | Planned: the CLI slice | not yet a row | planned |\n\
+    | F13 | Planned: decide later | not yet a row | planned |\n";
+/// An index that links the synthetic record with its counts.
+const RECORD_INDEX: &str = "# Security evidence\n\n## Review records\n\n\
+    | Date | Scope | Findings | Record |\n|---|---|---|---|\n\
+    | 2026-01-02 | Library, CLI | 1 high, 2 medium, 2 low, 1 informational | \
+    [review-2026-01-02.md](review-2026-01-02.md) |\n\n## How evidence is kept\n";
+/// The synthetic record as the one review record.
+fn synthetic_records(record: &str) -> Vec<(String, String)> {
+    vec![(RECORD_NAME.to_owned(), record.to_owned())]
+}
+
+#[test]
+fn lib_sec_016_the_checks_report_a_missing_disposition_or_row() {
+    let matrix: BTreeSet<String> = ["LIB-SEC-012", "LIB-SEC-013", "LIB-SEC-014"]
+        .map(str::to_owned)
+        .into();
+    let good = format!(
+        "# Security review
+
+{RECORD_FINDINGS}
+## Settings
+
+{RECORD_DISPOSITIONS}"
+    );
+    assert_eq!(
+        review_record_problems(RECORD_NAME, &good, &matrix),
+        Vec::<String>::new(),
+        "LIB-SEC-016: a record whose findings each have one disposition, ids sharing a row and          one id split by qualifiers among them, has no problem"
+    );
+    assert_eq!(
+        security_index_problems(RECORD_INDEX, &synthetic_records(&good)),
+        Vec::<String>::new(),
+        "LIB-SEC-016: an index that links the record with its counts has no problem"
+    );
+    assert_record_controls(&good, &matrix);
+    assert_index_controls(&good);
+}
+
+/// LIB-SEC-016: each defect of the record `good` gives its problem.
+fn assert_record_controls(good: &str, matrix: &BTreeSet<String>) {
+    // Each defect of a record, and the one problem it must give.
+    let record_mutations: [(&str, String, &[&str]); 9] = [
+        (
+            "a finding without a disposition",
+            good.replace("| F2, F2b |", "| F2 |"),
+            &["`F2b`", "has no disposition"],
+        ),
+        (
+            "a finding named in two rows",
+            good.replace("| F13 | Planned", "| F13, F1 | Planned"),
+            &["`F1`", "more than one disposition"],
+        ),
+        (
+            "a finding named whole and by a part",
+            good.replace("| F3, F7 (file names) |", "| F3, F7 |"),
+            &["`F7`", "more than one disposition"],
+        ),
+        (
+            "a finding of which one part only is named",
+            good.replace("| F3, F7 (file names) |", "| F3 |"),
+            &["`F7`", "a part only", "library"],
+        ),
+        (
+            "a disposition of an id that is no finding",
+            good.replace("| F13 | Planned", "| F13, F99 | Planned"),
+            &["`F99`", "not a finding"],
+        ),
+        (
+            "a Row that is no matrix row",
+            good.replace("| LIB-SEC-012 |", "| LIB-SEC-999 |"),
+            &["`LIB-SEC-999`", "`F1`", "matrix row"],
+        ),
+        (
+            "an empty Row",
+            good.replace("| not yet a row | planned |\n| F13", "| | planned |\n| F13"),
+            &["``", "`F3, F7 (file names)`", "matrix row"],
+        ),
+        (
+            "a finding listed twice",
+            good.replace("| F3 | Low | CLI |", "| F1 | Low | CLI |"),
+            &["`F1`", "listed twice"],
+        ),
+        (
+            "a severity that is not known",
+            good.replace("| F13 | Info |", "| F13 | Minor |"),
+            &["`Minor`", "`F13`", "not known"],
+        ),
+    ];
+    for (what, record, markers) in record_mutations {
+        assert_ne!(
+            record, good,
+            "LIB-SEC-016: the mutation \"{what}\" must change the good record"
+        );
+        let problems = review_record_problems(RECORD_NAME, &record, matrix);
+        assert!(
+            problems
+                .iter()
+                .any(|problem| markers.iter().all(|marker| problem.contains(marker))),
+            "LIB-SEC-016: {what} must give a problem naming {markers:?}; found {problems:#?}"
+        );
+    }
+    // The exact defects of the row's acceptance give exactly one problem.
+    for (from, to) in [
+        ("| F2, F2b |", "| F2 |"),
+        ("| F13 | Planned", "| F13, F1 | Planned"),
+        ("| F13 | Planned", "| F13, F99 | Planned"),
+        ("| LIB-SEC-012 |", "| LIB-SEC-999 |"),
+    ] {
+        let problems = review_record_problems(RECORD_NAME, &good.replace(from, to), matrix);
+        assert_eq!(
+            problems.len(),
+            1,
+            "LIB-SEC-016: `{from}` replaced by `{to}` is one defect, reported once; found \
+             {problems:#?}"
+        );
+    }
+    for (what, record, marker) in [
+        (
+            "no Findings table",
+            good.replace("## Findings", "## Found"),
+            "no `## Findings` table",
+        ),
+        (
+            "no Dispositions table",
+            good.replace("## Dispositions", "## Done"),
+            "no `## Dispositions` table",
+        ),
+    ] {
+        let problems = review_record_problems(RECORD_NAME, &record, matrix);
+        assert!(
+            problems.iter().any(|problem| problem.contains(marker)),
+            "LIB-SEC-016: a record with {what} must give a problem naming `{marker}`; found \
+             {problems:#?}"
+        );
+    }
+}
+
+/// LIB-SEC-016: each defect of the index, or of the record `good` it lists,
+/// gives its problem.
+fn assert_index_controls(good: &str) {
+    let index_mutations: [(&str, String, String, &[&str]); 5] = [
+        (
+            "a wrong count",
+            RECORD_INDEX.replace("2 low", "3 low"),
+            good.to_owned(),
+            &["counts", RECORD_NAME, "3 low"],
+        ),
+        (
+            "a count left out",
+            RECORD_INDEX.replace("1 high, ", ""),
+            good.to_owned(),
+            &["counts", RECORD_NAME],
+        ),
+        (
+            "a finding added to the record only",
+            RECORD_INDEX.to_owned(),
+            good.replace("| F13 | Info |", "| F13 | Low |"),
+            &["counts", RECORD_NAME],
+        ),
+        (
+            "a record that is not linked",
+            RECORD_INDEX.replace("(review-2026-01-02.md)", "(review-2026-01-03.md)"),
+            good.to_owned(),
+            &["must link", RECORD_NAME, "found 0"],
+        ),
+        (
+            "a link to a record that does not exist",
+            RECORD_INDEX.replace("(review-2026-01-02.md)", "(review-2026-01-03.md)"),
+            good.to_owned(),
+            &["`review-2026-01-03.md`", "no review record"],
+        ),
+    ];
+    for (what, index, record, markers) in index_mutations {
+        assert!(
+            index != RECORD_INDEX || record != good,
+            "LIB-SEC-016: the mutation \"{what}\" must change the index or the record"
+        );
+        let problems = security_index_problems(&index, &synthetic_records(&record));
+        assert!(
+            problems
+                .iter()
+                .any(|problem| markers.iter().all(|marker| problem.contains(marker))),
+            "LIB-SEC-016: {what} must give a problem naming {markers:?}; found {problems:#?}"
+        );
+    }
+    let problems = security_index_problems("# Security evidence\n", &synthetic_records(good));
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("no `## Review records` table")),
+        "LIB-SEC-016: an index without the table must be reported; found {problems:#?}"
+    );
 }

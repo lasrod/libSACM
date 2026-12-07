@@ -1054,6 +1054,12 @@ fn escape_into(out: &mut String, value: &str) {
 /// Writes `value` with each byte that `escape` replaces replaced, and each run of bytes
 /// between them pushed whole (LIB-PERF-004). `escape` replaces only ASCII bytes, which never
 /// occur inside a multi-byte UTF-8 sequence, so each run is whole characters.
+#[expect(
+    clippy::string_slice,
+    reason = "invariant: `escape` replaces only ASCII bytes (both callers match ASCII literals), \
+              so each run starts at 0 or after an ASCII byte and ends at one or at the end: \
+              character boundaries"
+)]
 fn escape_runs_into(out: &mut String, value: &str, escape: impl Fn(u8) -> Option<&'static str>) {
     let mut run = 0;
     for (at, byte) in value.bytes().enumerate() {

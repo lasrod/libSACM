@@ -1,5 +1,6 @@
 //! Rules about what an `ArgumentPackage` holds (formal/23-05-08 §11.4).
 
+use super::Findings;
 use crate::diagnostic::template::PKG_001_MIXED_CONTENT;
 use crate::diagnostic::{Argument, Diagnostic, Severity, Specification};
 use crate::model::{Document, ElementKind, SacmElement};
@@ -15,7 +16,7 @@ use crate::model::{Document, ElementKind, SacmElement};
 pub(super) fn argument_package_homogeneity(
     _: &Document,
     package: SacmElement<'_>,
-    found: &mut Vec<Diagnostic>,
+    found: &mut Findings,
 ) {
     if package.kind() != ElementKind::ArgumentPackage {
         return;
@@ -27,15 +28,15 @@ pub(super) fn argument_package_homogeneity(
     for child in
         content(package).filter(|child| !child.kind().is_kind_of(ElementKind::ArgumentPackage))
     {
-        let arguments = vec![
-            Argument::text("class", package.kind().name()),
-            Argument::text("id", package.id().as_str()),
-            Argument::text("nested_class", nested.kind().name()),
-            Argument::text("nested_id", nested.id().as_str()),
-            Argument::text("child_class", child.kind().name()),
-            Argument::text("child_id", child.id().as_str()),
-        ];
-        found.push(
+        found.add(|| {
+            let arguments = vec![
+                Argument::text("class", package.kind().name()),
+                Argument::text("id", package.id().as_str()),
+                Argument::text("nested_class", nested.kind().name()),
+                Argument::text("nested_id", nested.id().as_str()),
+                Argument::text("child_class", child.kind().name()),
+                Argument::text("child_id", child.id().as_str()),
+            ];
             Diagnostic::emit(
                 &PKG_001_MIXED_CONTENT,
                 Severity::Error,
@@ -43,8 +44,8 @@ pub(super) fn argument_package_homogeneity(
                 arguments,
             )
             .set_clause(Specification::Sacm23, "11.4")
-            .set_affected([package.id().clone(), child.id().clone()]),
-        );
+            .set_affected([package.id().clone(), child.id().clone()])
+        });
     }
 }
 

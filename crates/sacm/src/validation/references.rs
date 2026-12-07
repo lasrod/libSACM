@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use super::Findings;
 use crate::diagnostic::template::{
     ABS_001_ABSTRACT_HOLDER, ABS_001_FORM_NOT_ABSTRACT, ABS_001_FORM_OF_ANOTHER_KIND,
     CITE_001_NOT_A_CITATION, CITE_002_CITED_NOT_AN_ASSERTION, CITE_002_NO_CITED_ELEMENT,
@@ -44,7 +45,7 @@ fn end_of(element: SacmElement<'_>, end: ReferenceEnd, target: &ElementId) -> Ve
 pub(super) fn dangling_references(
     document: &Document,
     element: SacmElement<'_>,
-    found: &mut Vec<Diagnostic>,
+    found: &mut Findings,
 ) {
     if !element.holds_references() {
         return;
@@ -60,9 +61,9 @@ pub(super) fn dangling_references(
                 continue;
             }
             if document.is_preserved_id(target.as_str()) {
-                let mut arguments = end_of(element, end, target);
-                arguments.push(Argument::text("type", declared_type(element, end).name()));
-                found.push(
+                found.add(|| {
+                    let mut arguments = end_of(element, end, target);
+                    arguments.push(Argument::text("type", declared_type(element, end).name()));
                     Diagnostic::emit(
                         &REF_003_PRESERVED_TARGET,
                         Severity::Warning,
@@ -70,11 +71,11 @@ pub(super) fn dangling_references(
                         arguments,
                     )
                     .set_clause(Specification::Sacm23, end.clause_on(element.kind()))
-                    .set_affected([element.id().clone(), target.clone()]),
-                );
+                    .set_affected([element.id().clone(), target.clone()])
+                });
                 continue;
             }
-            found.push(dangling(element, end, target));
+            found.add(|| dangling(element, end, target));
         }
     }
 }
@@ -89,7 +90,7 @@ pub(super) fn dangling_references(
 pub(super) fn unwritten_references(
     document: &Document,
     element: SacmElement<'_>,
-    found: &mut Vec<Diagnostic>,
+    found: &mut Findings,
 ) {
     if !element.holds_references() {
         return;
@@ -101,7 +102,7 @@ pub(super) fn unwritten_references(
             if document.is_id_in_use(target.as_str()) || !first_time(&mut reported, target) {
                 continue;
             }
-            found.push(dangling(element, end, target));
+            found.add(|| dangling(element, end, target));
         }
     }
 }
@@ -120,7 +121,7 @@ pub(super) fn first_time<'a>(reported: &mut Option<HashSet<&'a str>>, id: &'a El
 /// the ends its kind has, so the first declaration is only a fallback.
 fn declared_type(element: SacmElement<'_>, end: ReferenceEnd) -> DeclaredType {
     end.target_on(element.kind())
-        .unwrap_or(end.declarations()[0].1)
+        .unwrap_or(end.first_declaration().1)
 }
 
 /// The SACM-REF-001 Error for the id `target` of the end `end` of
@@ -148,7 +149,7 @@ fn dangling(element: SacmElement<'_>, end: ReferenceEnd, target: &ElementId) -> 
 pub(super) fn wrongly_typed_references(
     document: &Document,
     element: SacmElement<'_>,
-    found: &mut Vec<Diagnostic>,
+    found: &mut Findings,
 ) {
     if !element.holds_references() {
         return;
@@ -165,10 +166,10 @@ pub(super) fn wrongly_typed_references(
             if declared.admits(target.kind()) || !first_time(&mut reported, id) {
                 continue;
             }
-            let mut arguments = end_of(element, end, id);
-            arguments.push(Argument::text("target_class", target.kind().name()));
-            arguments.push(Argument::text("type", declared.name()));
-            found.push(
+            found.add(|| {
+                let mut arguments = end_of(element, end, id);
+                arguments.push(Argument::text("target_class", target.kind().name()));
+                arguments.push(Argument::text("type", declared.name()));
                 Diagnostic::emit(
                     &REF_002_WRONG_TYPE,
                     Severity::Error,
@@ -176,8 +177,8 @@ pub(super) fn wrongly_typed_references(
                     arguments,
                 )
                 .set_clause(Specification::Sacm23, end.clause_on(element.kind()))
-                .set_affected([element.id().clone(), id.clone()]),
-            );
+                .set_affected([element.id().clone(), id.clone()])
+            });
         }
     }
 }
@@ -188,16 +189,16 @@ pub(super) fn wrongly_typed_references(
 /// `isCitation` true alone is no finding: §8.2 states only that direction
 /// (ADR 0026). The target need not resolve: an id or a cross-document
 /// `href` is a `citedElement` (ADR 0040 D6).
-pub(super) fn citation(_: &Document, element: SacmElement<'_>, found: &mut Vec<Diagnostic>) {
+pub(super) fn citation(_: &Document, element: SacmElement<'_>, found: &mut Findings) {
     let Some(cited) = value_of(element, ReferenceEnd::CitedElement) else {
         return;
     };
     if element.is_citation() {
         return;
     }
-    let mut arguments = named(element).to_vec();
-    arguments.push(Argument::text("target", cited));
-    found.push(
+    found.add(|| {
+        let mut arguments = named(element).to_vec();
+        arguments.push(Argument::text("target", cited));
         Diagnostic::emit(
             &CITE_001_NOT_A_CITATION,
             Severity::Error,
@@ -205,8 +206,8 @@ pub(super) fn citation(_: &Document, element: SacmElement<'_>, found: &mut Vec<D
             arguments,
         )
         .set_clause(Specification::Sacm23, "8.2")
-        .set_affected([element.id().clone()]),
-    );
+        .set_affected([element.id().clone()])
+    });
 }
 
 /// SACM23-VAL-019: an Assertion declared `asCited` should be a citation of
@@ -219,23 +220,27 @@ pub(super) fn citation(_: &Document, element: SacmElement<'_>, found: &mut Vec<D
 /// `citedElement` that names no element is left to SACM-REF-001, and one
 /// given as a cross-document `href` is present, its target not checked (ADR
 /// 0040 D6).
-pub(super) fn as_cited(document: &Document, element: SacmElement<'_>, found: &mut Vec<Diagnostic>) {
+pub(super) fn as_cited(document: &Document, element: SacmElement<'_>, found: &mut Findings) {
     if element.assertion_declaration() != Some(AssertionDeclaration::AsCited) {
         return;
     }
     if !element.is_citation() {
-        found.push(as_cited_finding(
-            &CITE_002_NOT_A_CITATION,
-            named(element).to_vec(),
-            [element.id().clone()],
-        ));
+        found.add(|| {
+            as_cited_finding(
+                &CITE_002_NOT_A_CITATION,
+                named(element).to_vec(),
+                [element.id().clone()],
+            )
+        });
     }
     if element.cited_element().is_none() && element.hrefs(ReferenceEnd::CitedElement).is_empty() {
-        found.push(as_cited_finding(
-            &CITE_002_NO_CITED_ELEMENT,
-            named(element).to_vec(),
-            [element.id().clone()],
-        ));
+        found.add(|| {
+            as_cited_finding(
+                &CITE_002_NO_CITED_ELEMENT,
+                named(element).to_vec(),
+                [element.id().clone()],
+            )
+        });
         return;
     }
     let Some(cited) = element.cited_element() else {
@@ -245,14 +250,16 @@ pub(super) fn as_cited(document: &Document, element: SacmElement<'_>, found: &mu
         return;
     };
     if !target.kind().is_a(AbstractClass::Assertion) {
-        let mut arguments = named(element).to_vec();
-        arguments.push(Argument::text("target", cited.as_str()));
-        arguments.push(Argument::text("target_class", target.kind().name()));
-        found.push(as_cited_finding(
-            &CITE_002_CITED_NOT_AN_ASSERTION,
-            arguments,
-            pair(element, cited),
-        ));
+        found.add(|| {
+            let mut arguments = named(element).to_vec();
+            arguments.push(Argument::text("target", cited.as_str()));
+            arguments.push(Argument::text("target_class", target.kind().name()));
+            as_cited_finding(
+                &CITE_002_CITED_NOT_AN_ASSERTION,
+                arguments,
+                pair(element, cited),
+            )
+        });
     }
 }
 
@@ -280,23 +287,21 @@ fn as_cited_finding(
 ///   element, then the target. A target that names no element gives neither
 ///   (SACM-REF-001 reports it), and so does a cross-document `href`, though
 ///   it is an `abstractForm` for the Error (ADR 0040 D6).
-pub(super) fn abstract_form(
-    document: &Document,
-    element: SacmElement<'_>,
-    found: &mut Vec<Diagnostic>,
-) {
+pub(super) fn abstract_form(document: &Document, element: SacmElement<'_>, found: &mut Findings) {
     let Some(given) = value_of(element, ReferenceEnd::AbstractForm) else {
         return;
     };
-    let [class, id] = named(element);
     if element.is_abstract() {
-        let arguments = vec![class.clone(), id.clone(), Argument::text("target", given)];
-        found.push(finding(
-            &ABS_001_ABSTRACT_HOLDER,
-            Severity::Error,
-            arguments,
-            [element.id().clone()],
-        ));
+        found.add(|| {
+            let [class, id] = named(element);
+            let arguments = vec![class, id, Argument::text("target", given)];
+            finding(
+                &ABS_001_ABSTRACT_HOLDER,
+                Severity::Error,
+                arguments,
+                [element.id().clone()],
+            )
+        });
     }
     let Some(form) = element.abstract_form() else {
         return;
@@ -306,27 +311,33 @@ pub(super) fn abstract_form(
         return;
     };
     if !target.is_abstract() {
-        let arguments = vec![target_text(), class.clone(), id.clone()];
-        found.push(finding(
-            &ABS_001_FORM_NOT_ABSTRACT,
-            Severity::Warning,
-            arguments,
-            pair(element, form),
-        ));
+        found.add(|| {
+            let [class, id] = named(element);
+            let arguments = vec![target_text(), class, id];
+            finding(
+                &ABS_001_FORM_NOT_ABSTRACT,
+                Severity::Warning,
+                arguments,
+                pair(element, form),
+            )
+        });
     }
     if target.kind() != element.kind() {
-        let arguments = vec![
-            target_text(),
-            class,
-            id,
-            Argument::text("target_class", target.kind().name()),
-        ];
-        found.push(finding(
-            &ABS_001_FORM_OF_ANOTHER_KIND,
-            Severity::Warning,
-            arguments,
-            pair(element, form),
-        ));
+        found.add(|| {
+            let [class, id] = named(element);
+            let arguments = vec![
+                target_text(),
+                class,
+                id,
+                Argument::text("target_class", target.kind().name()),
+            ];
+            finding(
+                &ABS_001_FORM_OF_ANOTHER_KIND,
+                Severity::Warning,
+                arguments,
+                pair(element, form),
+            )
+        });
     }
 }
 

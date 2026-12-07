@@ -1,5 +1,6 @@
 //! Rules about implementation constraints (formal/23-05-08 §8.6).
 
+use super::Findings;
 use crate::diagnostic::template::{
     ABS_001_IMPLEMENTATION_CONSTRAINT, ABS_001_IMPLEMENTATION_CONSTRAINTS,
 };
@@ -14,7 +15,7 @@ use crate::model::{AbstractClass, Document, SacmElement};
 pub(super) fn implementation_constraints(
     _: &Document,
     element: SacmElement<'_>,
-    found: &mut Vec<Diagnostic>,
+    found: &mut Findings,
 ) {
     if !element.kind().is_a(AbstractClass::ModelElement) || element.is_abstract() {
         return;
@@ -23,19 +24,19 @@ pub(super) fn implementation_constraints(
     if count == 0 {
         return;
     }
-    let mut arguments = vec![
-        Argument::text("class", element.kind().name()),
-        Argument::text("id", element.id().as_str()),
-    ];
-    let template = if count == 1 {
-        &ABS_001_IMPLEMENTATION_CONSTRAINT
-    } else {
-        arguments.push(Argument::count_of("count", count));
-        &ABS_001_IMPLEMENTATION_CONSTRAINTS
-    };
-    found.push(
+    found.add(|| {
+        let mut arguments = vec![
+            Argument::text("class", element.kind().name()),
+            Argument::text("id", element.id().as_str()),
+        ];
+        let template = if count == 1 {
+            &ABS_001_IMPLEMENTATION_CONSTRAINT
+        } else {
+            arguments.push(Argument::count_of("count", count));
+            &ABS_001_IMPLEMENTATION_CONSTRAINTS
+        };
         Diagnostic::emit(template, Severity::Error, "SACM23-VAL-021", arguments)
             .set_clause(Specification::Sacm23, "8.6")
-            .set_affected([element.id().clone()]),
-    );
+            .set_affected([element.id().clone()])
+    });
 }

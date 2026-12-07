@@ -2,8 +2,10 @@
 //! amendment 3, sections Templates, R8, R9, R11, Records and Order).
 //!
 //! One input per diagnostic template of `docs/sacm/diagnostics.md`'s
-//! `## Message templates` table, 113 in all: 38 that `validate` gives and 75
-//! that a tolerant or a strict read, or a strict write, gives (slice 0081
+//! `## Message templates` table, 114 in all: 39 that `validate` gives and 75
+//! that a tolerant or a strict read, or a strict write, gives (slice 0110
+//! adds `SACM-SEC-004/findings-left-out`, which `validate_with` gives under
+//! a limit its findings reach, LIB-SEC-012; slice 0081
 //! adds `SACM-XMI-011/emf-version-on-xmi-element` and `/emf-version-on-root`,
 //! SACM23-XMI-032; slice 0075b
 //! adds `SACM-XMI-003/subclass-type-kept`, which a tolerant read with a
@@ -47,7 +49,7 @@ use std::fmt::Write as _;
 
 use sacm::diagnostic::{Code, Diagnostic, Severity, Specification};
 use sacm::model::{Document, ElementId};
-use sacm::validation;
+use sacm::validation::{self, ValidateOptions};
 use sacm::xmi::{self, Mode, ReadOptions, WriteOptions};
 
 const ROW: &str = "LIB-API-018";
@@ -76,11 +78,12 @@ const NS: &str = concat!(
 /// (LIB-COMPAT-002; ADR 0044), and slice 0075b one for a declared subclass
 /// (LIB-COMPAT-017; ADR 0044 D4), and slice 0079 one for a proxy of a root
 /// that keeps a type attribute (LIB-COMPAT-020; ADR 0042 amendment 1), and
-/// slice 0081 two for a `version` in EMF's XMI namespace (SACM23-XMI-032).
-const DIAGNOSTIC_TEMPLATES: usize = 113;
+/// slice 0081 two for a `version` in EMF's XMI namespace (SACM23-XMI-032),
+/// and slice 0110 one to validation for its output limit (LIB-SEC-012).
+const DIAGNOSTIC_TEMPLATES: usize = 114;
 
 /// The number of them that `validate` gives.
-const VALIDATION_TEMPLATES: usize = 38;
+const VALIDATION_TEMPLATES: usize = 39;
 
 // --- The markers of the design, expanded --------------------------------------------
 
@@ -185,6 +188,9 @@ enum Step {
     Strict(String),
     /// `validate` of the document a tolerant read of the input returns.
     Validate(String),
+    /// `validate_with`, under this limit on its output, of the document a
+    /// tolerant read of the input returns (LIB-SEC-012).
+    ValidateLimited(String, u64),
     /// The `Invalid` refusal of a strict write of the document a tolerant read
     /// of the input returns.
     Write(String),
@@ -371,8 +377,8 @@ const SPELLED_TYPE: &str = "<artifactElement xmi:type=\"sacm:Artifact\" xmi:id=\
 /// A Claim with two descriptions (acceptance 2): exactly one finding.
 const CLM_132: &str = "<sacm:ArgumentPackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" xmi:id=\"p\"><name content=\"P\"/>\n  <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"CLM_132\"><name content=\"C\"/><description xmi:id=\"d1\"/><description xmi:id=\"d2\"/></argumentElement>\n</sacm:ArgumentPackage>";
 
-/// The 38 templates `validate` gives, in the design's order, with the eight
-/// of slice 0068 beside their codes.
+/// The 39 templates `validate` gives, in the design's order, with the eight
+/// of slice 0068 beside their codes, and last the one of its output limit.
 #[expect(
     clippy::too_many_lines,
     reason = "one table, one row per template, reads best whole"
@@ -1005,6 +1011,24 @@ fn validation_cases() -> Vec<Case> {
             ],
             "{class} {id:?} is declared asCited but its citedElement {target:?} is of the kind {target_class}, which is no Assertion: an asCited Assertion takes its declaration from the Assertion it cites (§11.8)",
             "Claim \"c1\" is declared asCited but its citedElement \"r1\" is of the kind ArgumentReasoning, which is no Assertion: an asCited Assertion takes its declaration from the Assertion it cites (§11.8)",
+        ),
+        // --- SACM-SEC-004 --------------------------------------------------------------
+        // The finding of the nameless Claim reaches a limit of 1, so the
+        // finding of the nameless Claim after it is left out.
+        case(
+            "SACM-SEC-004/findings-left-out",
+            Step::ValidateLimited(
+                package(&format!(
+                    "{}{}",
+                    bare_claim("c1", "", ""),
+                    bare_claim("c2", "", "")
+                )),
+                1,
+            ),
+            (ERROR, "LIB-SEC-012", None),
+            &[("max", n(1))],
+            "validation stopped at its output limit of {max} bytes, so the document has findings that are not listed",
+            "validation stopped at its output limit of 1 bytes, so the document has findings that are not listed",
         ),
     ]
 }
@@ -2471,6 +2495,10 @@ fn diagnostics(case: &Case) -> Vec<Diagnostic> {
         },
         Step::Strict(input) => read(input, Mode::Strict),
         Step::Validate(input) => validation::validate(&tolerant_document(template, input)),
+        Step::ValidateLimited(input, max) => validation::validate_with(
+            &tolerant_document(template, input),
+            &ValidateOptions::default().with_max_output_bytes(*max),
+        ),
         Step::Write(input) => {
             let document = tolerant_document(template, input);
             match xmi::write(&document, &WriteOptions::default()) {
@@ -2630,7 +2658,7 @@ fn lib_api_018_each_diagnostic_template_input_gives_its_message() {
     assert!(
         validation
             .iter()
-            .all(|case| matches!(case.step, Step::Validate(_))),
+            .all(|case| matches!(case.step, Step::Validate(_) | Step::ValidateLimited(..))),
         "{ROW}: every validation template's input is a validate"
     );
     let mut cases = validation;

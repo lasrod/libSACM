@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use super::Findings;
 use crate::diagnostic::template::ID_003_DUPLICATE_GID;
 use crate::diagnostic::{Argument, Diagnostic, Severity, Specification};
 use crate::model::SacmElement;
@@ -31,22 +32,22 @@ impl<'a> DuplicateGid<'a> {
         }
     }
 
-    /// Pushes one finding per gid two or more of the collected elements hold.
-    pub(super) fn report(self, found: &mut Vec<Diagnostic>) {
+    /// Adds one finding per gid two or more of the collected elements hold.
+    pub(super) fn report(self, found: &mut Findings) {
         for (gid, elements) in self.holders {
             if elements.len() < 2 {
                 continue;
             }
-            let listed: Vec<String> = elements
-                .iter()
-                .map(|element| format!("{} {:?}", element.kind().name(), element.id().as_str()))
-                .collect();
-            let arguments = vec![
-                Argument::count_of("count", elements.len()),
-                Argument::text("gid", gid),
-                Argument::text("elements", listed.join(", ")),
-            ];
-            found.push(
+            found.add(|| {
+                let listed: Vec<String> = elements
+                    .iter()
+                    .map(|element| format!("{} {:?}", element.kind().name(), element.id().as_str()))
+                    .collect();
+                let arguments = vec![
+                    Argument::count_of("count", elements.len()),
+                    Argument::text("gid", gid),
+                    Argument::text("elements", listed.join(", ")),
+                ];
                 Diagnostic::emit(
                     &ID_003_DUPLICATE_GID,
                     Severity::Error,
@@ -54,8 +55,8 @@ impl<'a> DuplicateGid<'a> {
                     arguments,
                 )
                 .set_clause(Specification::Sacm23, "8.2")
-                .set_affected(elements.iter().map(|element| element.id().clone())),
-            );
+                .set_affected(elements.iter().map(|element| element.id().clone()))
+            });
         }
     }
 }

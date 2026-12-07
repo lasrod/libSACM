@@ -740,3 +740,113 @@ fn lib_diag_005_a_diagnostic_record_with_an_empty_requirement_id_is_refused() {
         "LIB-DIAG-005: an empty requirement_id is refused before the types are: {refusal}"
     );
 }
+
+// --- LIB-SEC-012: the validation output limit's diagnostic -----------------------------
+
+/// The SACM-SEC-004 diagnostic of the default limit, as a compact record.
+const LIMIT_MARKER: &str = r#"{"code":"SACM-SEC-004","severity":"error","requirement_id":"LIB-SEC-012","clause":null,"specification":null,"affected":[],"location":null,"message":"validation stopped at its output limit of 67108864 bytes, so the document has findings that are not listed","template":"SACM-SEC-004/findings-left-out","arguments":{"max":67108864}}"#;
+
+/// The diagnostic that says validation stopped at its output limit
+/// serializes as the record of the design, and that record reads back `==`.
+#[test]
+fn lib_sec_012_the_limit_diagnostic_serializes_and_reads_back() {
+    const ROW: &str = "LIB-SEC-012";
+    // A real one: a nameless Claim validated under a limit of 0, which
+    // leaves its one finding out.
+    let input = format!(
+        "<sacm:ArgumentPackage{NS} xmi:id=\"p\"><name content=\"p\"/>\
+         <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c1\"/></sacm:ArgumentPackage>"
+    );
+    let document = match xmi::read(input.as_bytes(), &ReadOptions::default()) {
+        Ok(output) => output.into_document(),
+        Err(error) => panic!("{ROW}: setup: {input} does not read: {error}"),
+    };
+    let options = validation::ValidateOptions::default().with_max_output_bytes(0);
+    let found = validation::validate_with(&document, &options);
+    let [marker] = found.as_slice() else {
+        panic!("{ROW}: a limit of 0 gives {found:?}, not the limit's diagnostic alone");
+    };
+    assert_eq!(
+        (marker.code(), marker.severity(), marker.requirement_id()),
+        (
+            Code::VALIDATION_OUTPUT_LIMIT,
+            Severity::Error,
+            "LIB-SEC-012"
+        ),
+        "{ROW}: the limit's diagnostic"
+    );
+    let written = match serde_json::to_string(marker) {
+        Ok(text) => text,
+        Err(error) => panic!("{ROW}: {marker:?} does not serialize: {error}"),
+    };
+    let of_zero = LIMIT_MARKER.replace("67108864", "0");
+    assert_eq!(
+        written, of_zero,
+        "{ROW}: the diagnostic of a limit of 0 serializes as the record"
+    );
+    let back: Diagnostic = match serde_json::from_str(&written) {
+        Ok(read) => read,
+        Err(error) => panic!("{ROW}: {written} does not read back: {error}"),
+    };
+    assert_eq!(
+        &back, marker,
+        "{ROW}: the record reads back == to the diagnostic"
+    );
+
+    // The record of the default limit, as the design gives it.
+    let read: Diagnostic = match serde_json::from_str(LIMIT_MARKER) {
+        Ok(read) => read,
+        Err(error) => panic!("{ROW}: {LIMIT_MARKER} does not read: {error}"),
+    };
+    assert_eq!(
+        (
+            read.code(),
+            read.severity(),
+            read.requirement_id(),
+            read.clause(),
+            read.specification(),
+            read.location(),
+            read.affected().len(),
+        ),
+        (
+            Code::VALIDATION_OUTPUT_LIMIT,
+            Severity::Error,
+            "LIB-SEC-012",
+            None,
+            None,
+            None,
+            0
+        ),
+        "{ROW}: the fields of the record read"
+    );
+    assert_eq!(
+        (read.template(), named(&read)),
+        (
+            "SACM-SEC-004/findings-left-out",
+            vec![("max", ArgumentValue::Count(67_108_864))]
+        ),
+        "{ROW}: the template and arguments of the record read"
+    );
+    assert_eq!(
+        read.to_string(),
+        "error SACM-SEC-004 [LIB-SEC-012]: validation stopped at its output limit of 67108864 \
+         bytes, so the document has findings that are not listed",
+        "{ROW}: the Display of the record read"
+    );
+    assert_eq!(
+        serde_json::to_string(&read).ok().as_deref(),
+        Some(LIMIT_MARKER),
+        "{ROW}: the record read serializes as it was written"
+    );
+    assert!(
+        sacm::diagnostic::has_errors(std::slice::from_ref(&read)),
+        "{ROW}: the limit's diagnostic is an Error"
+    );
+    // The control: the template takes a count, so a text is refused (R8).
+    let text = LIMIT_MARKER.replacen(r#""max":67108864"#, r#""max":"67108864""#, 1);
+    assert_ne!(text, LIMIT_MARKER, "{ROW}: setup: no max argument");
+    assert!(
+        serde_json::from_str::<Diagnostic>(&text).is_err(),
+        "{ROW}: a record whose max is a text is read"
+    );
+}

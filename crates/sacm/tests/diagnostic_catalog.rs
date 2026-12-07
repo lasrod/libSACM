@@ -81,6 +81,8 @@ const CONSTANTS: &[(&str, Code)] = &[
     ("INTERFACE_PLACEMENT", Code::INTERFACE_PLACEMENT),
     // The code of slice 0075a (LIB-COMPAT-002).
     ("XMI_FRAGMENT_PATH", Code::XMI_FRAGMENT_PATH),
+    // The code of slice 0110 (LIB-SEC-012).
+    ("VALIDATION_OUTPUT_LIMIT", Code::VALIDATION_OUTPUT_LIMIT),
 ];
 
 /// The constants slice 0072 adds, by name, with their texts: SACM-SEC-003
@@ -111,7 +113,8 @@ fn all_live() -> Vec<String> {
 /// SACM-XMI-016, SACM-XML-002, SACM-XML-003 and SACM-SEC-002 of slice 0063
 /// (LIB-API-017); and SACM-PKG-002 (SACM23-VAL-023) of slice 0068; and
 /// SACM-SEC-003 (LIB-SEC-003) and SACM-XMI-008 (LIB-COMPAT-004) of slice
-/// 0072; and SACM-XMI-017 (LIB-COMPAT-002) of slice 0075a.
+/// 0072; and SACM-XMI-017 (LIB-COMPAT-002) of slice 0075a; and SACM-SEC-004
+/// (LIB-SEC-012) of slice 0110.
 const LIVE: &[&str] = &[
     "SACM-ABS-001",
     "SACM-CITE-001",
@@ -140,6 +143,7 @@ const LIVE: &[&str] = &[
     "SACM-SEC-001",
     "SACM-SEC-002",
     "SACM-SEC-003",
+    "SACM-SEC-004",
     "SACM-XMI-001",
     "SACM-XMI-002",
     "SACM-XMI-003",

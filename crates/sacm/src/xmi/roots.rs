@@ -4690,8 +4690,9 @@ fn hold(
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); read.len()];
     let mut roots = Vec::new();
     for (index, element) in read.iter().enumerate() {
-        match element.parent_order.and_then(index_of) {
-            Some(parent) => children[parent].push(index),
+        let parent = element.parent_order.and_then(index_of);
+        match parent.and_then(|parent| children.get_mut(parent)) {
+            Some(held) => held.push(index),
             None => roots.push(index),
         }
     }
