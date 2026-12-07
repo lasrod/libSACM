@@ -39,3 +39,10 @@ page says otherwise, every repository link names a path that exists.
 - 2026-12-08 open questions put to the maintainer: a time frame for updating a dependency
   with an advisory (the designer recommends 14 days), and whether to accept having no
   per-value length limit. Until answered, the page lists both as gaps.
+- 2026-12-08 the maintainer's answers to the batched questions:
+  - the gate line `cargo clippy -p sacm -- -D warnings` goes into `CLAUDE.md`, the builder
+    and verifier agent files and the rust-library-craft skill (the LIB-QA-030 follow-up);
+  - an advisory is handled within 14 days, in `SECURITY.md`: V15.1.1 and V15.2.1 become
+    Met, so the page has 81 met and 7 gaps;
+  - no per-value length limit, accepted in the threat model, "Out of scope": the gap
+    stays listed, with an accepted plan.
