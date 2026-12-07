@@ -96,3 +96,10 @@ resolution.
 
 The other figures did not change beyond noise: write and validate, whose code this slice does
 not change, moved by up to about 9% either way between builds and runs.
+
+Since 0.6.0 (slice 0109, LIB-API-030): `Document::metadata_named_elements` gives the elements
+holding an id XMI metadata names, without walking the document; a document with no such
+metadata gets an empty set at no cost. A delete can be refused as `MetadataReference` only if
+it removes one of them, so a tool can test membership instead of calling `edit::check` per
+element (about 3.5 µs each, lasrod/libSACM#151). Not benchmarked: the cost follows the
+metadata, not the document, which `lib_api_030_the_lookup_walks_no_elements` asserts.

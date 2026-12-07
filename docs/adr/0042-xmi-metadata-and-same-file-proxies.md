@@ -145,3 +145,13 @@ only the dropped `xmi:uuid` used is not copied.
 
 *Amendment 4 status: accepted (the lead, 2026-11-28).*
 
+
+## Amendment 5 (2026-12-07): the elements metadata names (LIB-API-030)
+
+D5 gains: `Document::metadata_named_elements` lists the elements that hold an id a metadata
+IDREF names, by the walk a strict save and LIB-EDIT-026 use. It is conservative and never
+walks the elements. Rejected: a per-id bool (a new index to keep in step with every edit)
+and raw ids (a caller cannot enumerate the ids of names, texts, preserved content and
+metadata).
+
+*Amendment 5 status: accepted (the lead, 2026-12-07; additive, the designer's recommendation).*

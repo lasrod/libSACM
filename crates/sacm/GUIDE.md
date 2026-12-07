@@ -123,6 +123,10 @@ assert_eq!(below, [("c1", 1), ("c1_d1", 2), ("c2", 1), ("i1", 1)]);
   of a description, note or tagged value is a `MultiLangString`.
 - **Tagged values by key.** `tagged_value("status")` finds an element's tagged value with
   that key; [Edit one language's value](#edit-one-languages-value) uses it.
+- **Id lookups.** `is_id_referenced(id)` tells whether a reference, preserved content or
+  XMI metadata names an id; `is_id_free(id)` whether it is neither in use nor named, as a
+  generated id is. `metadata_named_elements()` gives the elements holding an id XMI
+  metadata names: a delete can be refused as `MetadataReference` only if it removes one.
 
 ## Validate and read diagnostics
 

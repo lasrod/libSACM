@@ -95,7 +95,7 @@ mod gid;
 mod homogeneity;
 mod ids;
 mod metadata;
-pub(crate) use metadata::{Found, tokens, walk_document, walk_fragments};
+pub(crate) use metadata::{Found, tokens, walk_document, walk_fragments, walk_held};
 mod modularity;
 mod multi_lang;
 mod names;

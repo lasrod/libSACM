@@ -143,6 +143,38 @@ pub(crate) fn walk_fragments<'a, B>(
     ControlFlow::Continue(())
 }
 
+/// Walks all the XMI metadata that can name an id: the document's own, as
+/// [`walk_document`] does, then that of each element of `holders`, in their
+/// order, as `metadata_of` gives it (`None` skips the element) and
+/// [`walk_fragments`] walks it. `visit` gets the element that holds the
+/// metadata, or `None` for the document. Stops at the first `Break`.
+///
+/// The one walk behind the edit checks (LIB-EDIT-026) and
+/// [`Document::metadata_named_elements`] (LIB-API-030), so the two read the
+/// same tokens.
+pub(crate) fn walk_held<'d, B, I>(
+    document: &'d Document,
+    holders: impl IntoIterator<Item = SacmElement<'d>>,
+    metadata_of: impl Fn(SacmElement<'d>) -> Option<I>,
+    visit: &mut impl FnMut(Option<&'d ElementId>, Found<'d>) -> ControlFlow<B>,
+) -> ControlFlow<B>
+where
+    I: IntoIterator<Item = &'d Preserved>,
+{
+    if let Some(metadata) = document.document_metadata() {
+        walk_document(metadata, &mut |item| visit(None, item))?;
+    }
+    for element in holders {
+        let Some(parts) = metadata_of(element) else {
+            continue;
+        };
+        for metadata in parts {
+            walk_fragments(metadata, &mut |item| visit(Some(element.id()), item))?;
+        }
+    }
+    ControlFlow::Continue(())
+}
+
 /// The tokens of the value of an `IDREF` or `IDREFS` attribute, split on XML
 /// white space, in order.
 pub(crate) fn tokens(value: &str) -> impl Iterator<Item = &str> {
@@ -454,7 +486,7 @@ mod tests {
         for token in super::tokens(&attribute.value) {
             *walked += 1;
             let held = part.references.iter().any(|id| id.as_str() == token);
-            let referenced = document.is_referenced(token);
+            let referenced = document.is_id_referenced(token);
             if !held || !referenced {
                 wrong.push(format!(
                     "{what}: {} {}=\"{}\": the token {token:?} is held by the part: {held}, \

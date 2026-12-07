@@ -20,7 +20,7 @@ use crate::model::{
     CapturedElement, Document, ElementId, LangString, Preserved, ReferenceEnd, SacmElement, Text,
     TextRole,
 };
-use crate::validation::{Found, tokens, walk_document, walk_fragments};
+use crate::validation::{Found, tokens, walk_fragments, walk_held};
 
 /// Refuses `plan` if it removes an `xmi:id` that a remaining reference end
 /// or XMI metadata names, or, for a copy, brings in metadata naming no id of
@@ -241,7 +241,7 @@ fn first_metadata<'d>(
     freed: &BTreeSet<&str>,
     metadata_of: impl Fn(SacmElement<'d>) -> Option<Vec<&'d Preserved>>,
 ) -> Result<(), EditError> {
-    let named = |holder: Option<&ElementId>, item: Found<'_>| match item {
+    let mut named = |holder: Option<&ElementId>, item: Found<'_>| match item {
         Found::Reference { carrier, attribute } => {
             match tokens(&attribute.value).find(|token| freed.contains(token)) {
                 Some(token) => ControlFlow::Break(EditError::MetadataReference {
@@ -255,21 +255,10 @@ fn first_metadata<'d>(
         }
         Found::Id { .. } => ControlFlow::Continue(()),
     };
-    if let Some(metadata) = document.document_metadata() {
-        if let ControlFlow::Break(error) = walk_document(metadata, &mut |item| named(None, item)) {
-            return Err(error);
-        }
+    // The walk `Document::metadata_named_elements` reads too (LIB-API-030).
+    let holders = document.metadata_fragment_holders();
+    match walk_held(document, holders, metadata_of, &mut named) {
+        ControlFlow::Break(error) => Err(error),
+        ControlFlow::Continue(()) => Ok(()),
     }
-    for element in document.metadata_fragment_holders() {
-        let Some(parts) = metadata_of(element) else {
-            continue;
-        };
-        for metadata in parts {
-            let walked = walk_fragments(metadata, &mut |item| named(Some(element.id()), item));
-            if let ControlFlow::Break(error) = walked {
-                return Err(error);
-            }
-        }
-    }
-    Ok(())
 }

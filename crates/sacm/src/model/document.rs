@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::convert::Infallible;
 use std::fmt;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use super::containment::{Role, role};
@@ -14,6 +15,7 @@ use super::{
     MultiLangString, Preserved, Proxy, ReferenceEnd, Revision, Subclass, declared_bindings,
     scope_with,
 };
+use crate::validation::{Found, tokens, walk_held};
 
 /// A SACM 2.3 document: one interchange unit (what one SACM XMI file holds), owning its root
 /// packages and every element under them.
@@ -1693,6 +1695,8 @@ impl Document {
     /// - **Not in use.** An id only a reference names. Nothing inside a Difference's `target`
     ///   is an id (SACM23-XMI-031).
     /// - **Not [`contains`](Self::contains),** which is true only for an element's id.
+    /// - **Not [`is_id_free`](Self::is_id_free).** A create accepts an id that is only
+    ///   referenced; ask `is_id_free` to avoid one.
     ///
     /// # Examples
     ///
@@ -1720,6 +1724,167 @@ impl Document {
                 .other_ids
                 .get(id)
                 .is_some_and(|used| used.owner.is_some() || used.document)
+    }
+
+    /// Whether something in the document may name `id`: a reference end, preserved content
+    /// or XMI metadata. These are the ids a generated id skips.
+    ///
+    /// - **In use or not.** True for an element that is referenced, and for an id only a
+    ///   dangling reference names (ADR 0026).
+    /// - **Preserved content and metadata count by name.** An `xmi:idref`, an `href="#id"`,
+    ///   and an attribute named after a reference end, such as `target`.
+    /// - **Not inside a Difference's `target`** (SACM23-XMI-031).
+    /// - **Cost.** One lookup.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sacm::xmi::{self, ReadOptions};
+    ///
+    /// let input = br#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301"
+    ///     xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmi:id="p">
+    ///   <name content="P"/>
+    ///   <argumentElement xmi:type="sacm:Claim" xmi:id="c1" isCitation="true" citedElement="ghost">
+    ///     <name content="C1"/>
+    ///   </argumentElement>
+    ///   <argumentElement xmi:type="sacm:AssertedInference" xmi:id="i1" target="c1">
+    ///     <name content="I1"/>
+    ///   </argumentElement>
+    /// </sacm:ArgumentPackage>"#;
+    /// let doc = xmi::read(input, &ReadOptions::default())?.into_document();
+    /// assert!(doc.is_id_referenced("c1")); // i1's target
+    /// assert!(doc.is_id_referenced("ghost")); // named, though no element has it
+    /// assert!(!doc.is_id_referenced("i1"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn is_id_referenced<Q: AsRef<str> + ?Sized>(&self, id: &Q) -> bool {
+        self.other_ids
+            .get(id.as_ref())
+            .is_some_and(|used| used.references > 0)
+    }
+
+    /// Whether `id` is free: not in use and not referenced. These are the ids a generated id
+    /// may take and a copy keeps.
+    ///
+    /// - **Exactly** `!is_id_in_use(id) && !is_id_referenced(id)`
+    ///   ([`is_id_in_use`](Self::is_id_in_use), [`is_id_referenced`](Self::is_id_referenced)).
+    /// - **A create also needs an `NCName`.** This does not check the id's form.
+    /// - **A create is more permissive.** Its `with_id` accepts an id that is referenced but
+    ///   not in use: the new element becomes what the reference names (ADR 0026). Ask this
+    ///   first to avoid that.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sacm::xmi::{self, ReadOptions};
+    ///
+    /// let input = br#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301"
+    ///     xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmi:id="p">
+    ///   <name xmi:id="p_name" content="P"/>
+    ///   <argumentElement xmi:type="sacm:Claim" xmi:id="c1" isCitation="true" citedElement="ghost">
+    ///     <name content="C1"/>
+    ///   </argumentElement>
+    /// </sacm:ArgumentPackage>"#;
+    /// let doc = xmi::read(input, &ReadOptions::default())?.into_document();
+    /// assert!(!doc.is_id_free("c1")); // an element has it
+    /// assert!(!doc.is_id_free("p_name")); // the xmi:id of a name
+    /// assert!(!doc.is_id_free("ghost")); // a reference names it
+    /// assert!(doc.is_id_free("c2"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn is_id_free<Q: AsRef<str> + ?Sized>(&self, id: &Q) -> bool {
+        !self.is_id_in_use(id) && !self.is_id_referenced(id)
+    }
+
+    /// The elements that hold an id XMI metadata names.
+    ///
+    /// Ask it before offering a delete or a text edit that XMI metadata could block.
+    ///
+    /// - **Deletes.** A delete is refused as
+    ///   [`EditError::MetadataReference`](crate::edit::EditError::MetadataReference) only if
+    ///   it removes an element in this set: the element it names, an element below it, or
+    ///   a relationship removed with it.
+    /// - **Text edits.** `SetContent`, `SetKey`, `SetLocation` and `SetTaggedValue` are
+    ///   refused so only if the element they edit is in this set.
+    /// - **Conservative.** It lists an element even when the metadata naming it would go
+    ///   with the same edit, so for a listed element ask
+    ///   [`edit::check`](crate::edit::check).
+    /// - **Holds.** The element's own id, or the `xmi:id` of its name, `content`, `key`,
+    ///   `location`, a value, its preserved content or its XMI metadata.
+    /// - **Names.** An `xmi:idref`, or a `target`, `container`, `addition` or `replacement`
+    ///   on the element XMI.xsd types it on: the tokens a strict write checks
+    ///   (SACM23-XMI-019). Narrower than [`is_id_referenced`](Self::is_id_referenced).
+    /// - **No element.** A token that names no id, or an id the document's own metadata
+    ///   holds, adds nothing.
+    /// - **Cost.** Follows the XMI metadata that holds child elements, plus the attributes
+    ///   of `xmi:XMI`; not the number of elements. Without such metadata the set is empty
+    ///   and nothing is allocated.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sacm::edit::{self, DeleteElement};
+    /// use sacm::xmi::{self, ReadOptions};
+    ///
+    /// let input = br#"<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001"
+    ///     xmlns:sacm="http://www.omg.org/spec/SACM/20220301">
+    ///   <xmi:Difference container="c1"/>
+    ///   <xmi:Add addition="claim_1"/>
+    ///   <sacm:ArgumentPackage xmi:id="p">
+    ///     <name content="P"/>
+    ///     <argumentElement xmi:type="sacm:Claim" xmi:id="c1"><name content="C1"/></argumentElement>
+    ///     <argumentElement xmi:type="sacm:Claim" xmi:id="c4"><name content="C4"/></argumentElement>
+    ///   </sacm:ArgumentPackage>
+    /// </xmi:XMI>"#;
+    /// let doc = xmi::read(input, &ReadOptions::default())?.into_document();
+    /// let named = doc.metadata_named_elements();
+    /// // Offer a removal for elements metadata does not name; ask `check` for the rest.
+    /// for id in ["c1", "c4"] {
+    ///     let free_to_delete =
+    ///         !named.contains(id) || edit::check(&doc, &DeleteElement::new(id).into()).is_ok();
+    ///     assert_eq!(free_to_delete, id == "c4");
+    /// }
+    /// // Choosing an id yourself: take one nothing names.
+    /// assert!(!doc.is_id_free("claim_1") && doc.is_id_referenced("claim_1"));
+    /// assert!(doc.is_id_free("claim_2"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn metadata_named_elements(&self) -> BTreeSet<ElementId> {
+        let mut named = BTreeSet::new();
+        // The holders in no particular order: the set orders itself.
+        let holders = self.fragment_holders.iter().map(|&node| self.view(node));
+        let _ = walk_held(
+            self,
+            holders,
+            |element| Some(element.metadata_parts()),
+            &mut |_, item| {
+                if let Found::Reference { attribute, .. } = item {
+                    for token in tokens(&attribute.value) {
+                        if let Some(holder) = self.id_holder(token) {
+                            if !named.contains(holder) {
+                                named.insert(holder.clone());
+                            }
+                        }
+                    }
+                }
+                ControlFlow::<Infallible>::Continue(())
+            },
+        );
+        named
+    }
+
+    /// The id of the element that holds `id`: the element with that id, or else the one
+    /// that holds it as the `xmi:id` of its name, a text, a value, its preserved content or
+    /// its XMI metadata. `None` for an id no element holds.
+    fn id_holder(&self, id: &str) -> Option<&ElementId> {
+        let node = match self.index.get(id) {
+            Some(&node) => node,
+            None => self.other_ids.get(id)?.owner?,
+        };
+        self.nodes.get(node).map(|held| &held.id)
     }
 
     /// Whether the element `owner` holds, as preserved content, the
@@ -1783,7 +1948,8 @@ impl Document {
     /// - **Outside every element.** On or under the `xmi:XMI` element, such as a vendor
     ///   attribute or an XMI-namespace element XMI does not define there (ADR 0035 D3).
     /// - **Not XMI metadata.** `xmi:uuid` or `xmi:Documentation`, say, is none
-    ///   (SACM23-XMI-019).
+    ///   (SACM23-XMI-019). [`metadata_named_elements`](Self::metadata_named_elements) lists
+    ///   the elements metadata names.
     /// - **Strict write.** A strict [`xmi::write`](crate::xmi::write) refuses a document that
     ///   holds some
     ///   ([`WriteError::PreservedContent`](crate::xmi::WriteError::PreservedContent)).
@@ -1871,13 +2037,6 @@ impl Document {
         Ok(())
     }
 
-    /// Whether some reference, of any element and end, holds `id`.
-    pub(crate) fn is_referenced(&self, id: &str) -> bool {
-        self.other_ids
-            .get(id)
-            .is_some_and(|used| used.references > 0)
-    }
-
     /// The id the next generated element of `kind` gets, with its `n`:
     /// `<snake_case kind>_<n>` for the smallest `n` above the kind's counter
     /// whose id is not in use (ADR 0019) and that no reference holds, so
@@ -1899,7 +2058,7 @@ impl Document {
         // candidate needs no check, and the loop is bounded.
         let taken = self.nodes.live() + self.other_ids.len();
         for _ in 0..taken {
-            if !self.is_id_in_use(id.as_str()) && !self.is_referenced(id.as_str()) {
+            if self.is_id_free(&id) {
                 break;
             }
             n = n.wrapping_add(1);
@@ -2444,13 +2603,6 @@ impl Document {
         }
     }
 
-    /// Whether `id` is free in the document's id space: no element, part or
-    /// preserved content holds it, and no reference, typed or preserved,
-    /// names it (ADR 0036 D2).
-    pub(crate) fn is_free(&self, id: &str) -> bool {
-        !self.is_id_in_use(id) && !self.is_referenced(id)
-    }
-
     /// The next generated id of `kind` above `after` (the kind's counter
     /// for `None`), with its `n`, that is free and not in `avoid`.
     pub(crate) fn generated_id_avoiding(
@@ -2467,7 +2619,7 @@ impl Document {
         // of the first `taken + 1` is free, and the loop is bounded.
         let taken = self.nodes.live() + self.other_ids.len() + avoid.len();
         for _ in 0..taken {
-            if self.is_free(id.as_str()) && !avoid.contains(&id) {
+            if self.is_id_free(&id) && !avoid.contains(&id) {
                 break;
             }
             n = n.wrapping_add(1);
@@ -5660,7 +5812,7 @@ mod tests {
             assert!(refused.is_err(), "{owner} {targets:?}");
         }
         assert_eq!(document.get("p").and_then(SacmElement::cited_element), None);
-        assert!(!document.is_referenced("q"));
+        assert!(!document.is_id_referenced("q"));
     }
 
     #[test]
@@ -5776,10 +5928,10 @@ mod tests {
             document.get("c").map(SacmElement::meta_claims),
             Some(ids(&["claim_1", "q", "claim_1"]).as_slice())
         );
-        assert!(document.is_referenced("claim_1"));
+        assert!(document.is_id_referenced("claim_1"));
         // Replacing the list releases each use, repeats included.
         assert_eq!(document.set_references(&claim, end, ids(&["q"])), Ok(()));
-        assert!(!document.is_referenced("claim_1") && document.is_referenced("q"));
+        assert!(!document.is_id_referenced("claim_1") && document.is_id_referenced("q"));
     }
 
     #[test]
@@ -5802,7 +5954,7 @@ mod tests {
             references.clone(),
         );
         assert!(refused.is_err());
-        assert!(!document.contains("i") && !document.is_referenced("q"));
+        assert!(!document.contains("i") && !document.is_id_referenced("q"));
         let inserted = document.insert_with_references(
             Some(&p),
             ElementKind::AssertedInference,
@@ -5821,7 +5973,7 @@ mod tests {
                 true
             ))
         );
-        assert!(document.is_referenced("q"));
+        assert!(document.is_id_referenced("q"));
     }
 
     #[test]
@@ -5848,8 +6000,8 @@ mod tests {
         });
         assert_eq!(held, Some([Some("claim_1"), Some("claim_1")]));
         // A referenced id is not in use, but no id is generated for it.
-        assert!(document.is_referenced("claim_1") && !document.is_id_in_use("claim_1"));
-        assert!(document.is_referenced("p") && document.is_id_in_use("p"));
+        assert!(document.is_id_referenced("claim_1") && !document.is_id_in_use("claim_1"));
+        assert!(document.is_id_referenced("p") && document.is_id_in_use("p"));
         assert_eq!(
             document.next_generated_id(ElementKind::Claim),
             (ElementId::new("claim_2"), 2)
@@ -5859,12 +6011,12 @@ mod tests {
             document.set_references(&p, ReferenceEnd::AbstractForm, Vec::new()),
             Ok(())
         );
-        assert!(document.is_referenced("claim_1"));
+        assert!(document.is_id_referenced("claim_1"));
         assert_eq!(
             document.set_references(&p, ReferenceEnd::CitedElement, one("other")),
             Ok(())
         );
-        assert!(!document.is_referenced("claim_1") && document.is_referenced("other"));
+        assert!(!document.is_id_referenced("claim_1") && document.is_id_referenced("other"));
         assert_eq!(
             document.next_generated_id(ElementKind::Claim),
             (ElementId::new("claim_1"), 1)
@@ -5876,7 +6028,7 @@ mod tests {
             document.set_references(&p, ReferenceEnd::CitedElement, Vec::new()),
             Ok(())
         );
-        assert!(document.is_id_in_use("other") && !document.is_referenced("other"));
+        assert!(document.is_id_in_use("other") && !document.is_id_referenced("other"));
     }
 
     #[test]
@@ -5931,8 +6083,8 @@ mod tests {
         for freed in ["c1", "n1", "c1_name", "n1_content", "n1_value"] {
             assert!(!document.is_id_in_use(freed), "{freed}");
         }
-        assert!(!document.is_referenced("c1") && !document.is_referenced("c3"));
-        assert!(document.is_referenced("ghost") && document.is_referenced("c2"));
+        assert!(!document.is_id_referenced("c1") && !document.is_id_referenced("c3"));
+        assert!(document.is_id_referenced("ghost") && document.is_id_referenced("c2"));
         let kept = document
             .get("c2")
             .map(|c2| c2.references(ReferenceEnd::MetaClaim).to_vec());
