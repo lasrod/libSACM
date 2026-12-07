@@ -30,6 +30,9 @@
 //!   sections in order, says libSACM is not qualified, names the schemes,
 //!   links each evidence file with no broken relative link, keeps the
 //!   four-line rule, and README.md and docs/README.md link it (LIB-DOC-016).
+//! - **The security evidence pages.** `docs/security/owasp.md` (LIB-SEC-019)
+//!   and `docs/security/openssf-best-practices.md` (LIB-SEC-020) keep the
+//!   four-line rule, and every relative link in them resolves.
 //!
 //! The paragraph classifier is a function over a document's lines; its rules
 //! are pinned by synthetic snippets. Nothing on disk is changed.
@@ -3212,4 +3215,42 @@ fn lib_doc_016_the_readme_and_the_docs_map_link_the_page() {
         "LIB-DOC-016: README.md and docs/README.md must link {QUALIFIED_TOOLCHAIN}; missing in \
          {missing:?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-SEC-019, LIB-SEC-020: the security evidence pages
+// ---------------------------------------------------------------------------
+
+/// The OWASP mapping (LIB-SEC-019).
+const OWASP_PAGE: &str = "docs/security/owasp.md";
+
+/// The `OpenSSF` Best Practices answers (LIB-SEC-020).
+const OPENSSF_PAGE: &str = "docs/security/openssf-best-practices.md";
+
+/// Asserts that the evidence page `page` of `row` exists, keeps the four-line
+/// rule, and has no relative link that names no file of the repository.
+fn assert_evidence_page_style(row: &str, page: &str) {
+    let problems = short_prose_problems(page);
+    assert!(
+        problems.is_empty(),
+        "{row}: {page} must exist, hold more than 10 lines, and no prose paragraph or list item \
+         in it may run over {MAX_LINES} display lines of {DISPLAY_WIDTH} characters \
+         (docs/style.md). Found: {problems:#?}"
+    );
+    let broken = broken_relative_links(page, &read(page));
+    assert!(
+        broken.is_empty(),
+        "{row}: each relative link of {page} must name a file or directory of the repository; \
+         broken {broken:#?}"
+    );
+}
+
+#[test]
+fn lib_sec_019_the_owasp_page_keeps_the_four_line_rule() {
+    assert_evidence_page_style("LIB-SEC-019", OWASP_PAGE);
+}
+
+#[test]
+fn lib_sec_020_the_openssf_page_keeps_the_four_line_rule() {
+    assert_evidence_page_style("LIB-SEC-020", OPENSSF_PAGE);
 }

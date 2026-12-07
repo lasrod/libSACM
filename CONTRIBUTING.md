@@ -3,6 +3,13 @@
 libSACM reads and writes other people's safety and security arguments, so correctness
 comes first, then clarity.
 
+## How to contribute
+
+- **Bugs and requests:** open an [issue](https://github.com/lasrod/libSACM/issues).
+- **Changes:** send a pull request against `main`. It is merged when the gate below
+  passes and the maintainer accepts it.
+- **Vulnerabilities:** report them privately, as [SECURITY.md](SECURITY.md) says.
+
 ## Before you start
 
 - **Discuss larger changes first.** For anything beyond a small fix, open an issue.
