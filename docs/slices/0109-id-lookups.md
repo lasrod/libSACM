@@ -1,8 +1,8 @@
 ---
 slice: 0109
 name: id-lookups
-state: in-progress
-step: verification
+state: done
+step: closed
 rows: [LIB-API-029, LIB-API-030]
 mode: pr
 ---
@@ -67,3 +67,4 @@ impl Document {
   `lib_api_030_a_text_edit_is_refused_only_for_an_element_in_the_set` and
   `lib_api_030_metadata_of_a_name_or_a_text_names_an_element_too`; the verifier's wording in
   the rustdoc, CHANGELOG and both rows. No behaviour changed.
+- 2026-12-07 re-verification: PASS on both rows at acf7175. Rows `verified`.
