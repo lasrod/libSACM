@@ -1,8 +1,8 @@
 ---
 slice: 0114
 name: security-docs
-state: in-progress
-step: verification
+state: done
+step: closed
 rows: [LIB-SEC-019, LIB-SEC-020, LIB-SEC-021, LIB-QA-035]
 mode: pr
 ---
