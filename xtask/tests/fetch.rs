@@ -1,8 +1,9 @@
 //! Acceptance tests for hash-pinned fetching of the SACM 2.3 sources
 //! (LIB-TOOL-002), XMI 2.5.1 (LIB-TOOL-020), its XMI.xsd (LIB-TOOL-021),
 //! XML Schema Part 2 (LIB-TOOL-022), XML Schema Part 1 (LIB-TOOL-024), the
-//! W3C XML Conformance Test Suite (LIB-SEC-006) and the redirects and HTTP
-//! errors of the download (LIB-TOOL-012).
+//! W3C XML Conformance Test Suite (LIB-SEC-006), the redirects and HTTP
+//! errors of the download (LIB-TOOL-012), and the limits curl is given and
+//! the suite extracted anew on every fetch (LIB-TOOL-025).
 //!
 //! `fetch_into` and `fetch_suite` are driven with fake downloaders (and fake
 //! extractors), so no test touches the network. `curl_download` is driven
@@ -322,6 +323,13 @@ fn lib_tool_002_outcomes_follow_artifact_order() {
 // it is missing: they fail and say so, because a skipped test would leave
 // `curl_download` untested without anyone noticing.
 
+/// The limits of production, with `file://` URLs allowed instead of HTTPS:
+/// `cargo xtask fetch-spec` allows HTTPS only (LIB-TOOL-025).
+const FILE_LIMITS: CurlLimits = CurlLimits {
+    protocols: "=file",
+    ..FETCH_LIMITS
+};
+
 /// A `file://` URL for the absolute path `path`. Bytes other than unreserved
 /// characters, `/` and `:` are percent-encoded; Windows separators become `/`.
 fn file_url(path: &Path) -> String {
@@ -354,7 +362,7 @@ fn lib_tool_002_curl_download_writes_the_bytes_at_the_url_to_the_output_path() {
     let out = dir.file("out.bin");
     let url = file_url(&source);
 
-    let result = curl_download(&url, &out);
+    let result = curl_download_within(&FILE_LIMITS, &url, &out);
 
     assert_eq!(
         result,
@@ -376,7 +384,7 @@ fn lib_tool_002_curl_download_reports_a_failed_transfer_as_an_error() {
     let url = file_url(&dir.file("missing.bin"));
     let out = dir.file("out.bin");
 
-    let result = curl_download(&url, &out);
+    let result = curl_download_within(&FILE_LIMITS, &url, &out);
 
     // `curl <exit status>`: `exit status: 37` on Unix, `exit code: 37` on
     // Windows. "could not run curl" would mean curl is missing, not that it
@@ -860,47 +868,6 @@ fn lib_sec_006_fetch_suite_downloader_error_deletes_the_partial_file_and_does_no
 }
 
 #[test]
-fn lib_sec_006_fetch_suite_changes_nothing_when_the_archive_and_the_suite_are_present() {
-    let dir = TempDir::new("lib-sec-006-present");
-    let dest = present_suite(&dir, true);
-    let (mut downloads, mut extracts) = (0_usize, 0_usize);
-
-    let result = fetch_suite_from(
-        &dest,
-        &SUITE,
-        &mut |_url: &str, _out: &Path| {
-            downloads += 1;
-            Err("must not be called".to_owned())
-        },
-        &mut |_archive: &Path, _into: &Path| {
-            extracts += 1;
-            Err("must not be called".to_owned())
-        },
-    );
-
-    assert_eq!(
-        result,
-        Ok(Outcome::AlreadyPresent),
-        "LIB-SEC-006: a matching archive and an extracted suite are AlreadyPresent"
-    );
-    assert_eq!(
-        (downloads, extracts),
-        (0, 0),
-        "LIB-SEC-006: nothing is downloaded or extracted"
-    );
-    assert_eq!(
-        fs::read(dest.join(SUITE.file_name)).ok().as_deref(),
-        Some(ABC),
-        "LIB-SEC-006: the archive is untouched"
-    );
-    assert_eq!(
-        fs::read(dest.join("xmlconf/xmlconf.xml")).ok().as_deref(),
-        Some(&b"<TESTSUITE/>"[..]),
-        "LIB-SEC-006: the extracted suite is untouched"
-    );
-}
-
-#[test]
 fn lib_sec_006_fetch_suite_re_extracts_when_the_master_catalog_is_missing() {
     // No xmlconf/ at all, and an xmlconf/ without xmlconf.xml.
     for partial_suite in [false, true] {
@@ -928,9 +895,9 @@ fn lib_sec_006_fetch_suite_re_extracts_when_the_master_catalog_is_missing() {
 
         assert_eq!(
             result,
-            Ok(Outcome::Fetched),
-            "LIB-SEC-006: re-extracting a present archive is Fetched (partial suite: \
-             {partial_suite})"
+            Ok(Outcome::AlreadyPresent),
+            "LIB-SEC-006: re-extracting a present archive is AlreadyPresent, the archive's \
+             outcome: nothing was downloaded (partial suite: {partial_suite})"
         );
         assert_eq!(
             downloads, 0,
@@ -1070,8 +1037,8 @@ fn lib_sec_006_fetch_suite_propagates_an_extractor_error() {
 #[test]
 fn lib_sec_006_fetch_suite_retries_after_a_partly_failed_extraction() {
     // An extraction that writes xmlconf/xmlconf.xml and then fails must not
-    // leave the marker behind: the next call would take the half-extracted
-    // suite for a complete one and return AlreadyPresent.
+    // leave a half-extracted suite to be read as a complete one: the next
+    // call extracts again.
     let dir = TempDir::new("lib-sec-006-partial-extract");
     let dest = suite_dest(&dir);
     let mut download = |_url: &str, out: &Path| -> Result<(), String> {
@@ -1107,9 +1074,9 @@ fn lib_sec_006_fetch_suite_retries_after_a_partly_failed_extraction() {
     );
     assert_eq!(
         (second, extracts),
-        (Ok(Outcome::Fetched), 1),
-        "LIB-SEC-006: after a failed extraction the next call extracts again and is Fetched, \
-         not AlreadyPresent"
+        (Ok(Outcome::AlreadyPresent), 1),
+        "LIB-SEC-006: after a failed extraction the next call extracts again; its outcome is \
+         the archive's, AlreadyPresent, since nothing is downloaded"
     );
     assert_eq!(
         fs::read(dest.join("xmlconf/xmlconf.xml")).ok().as_deref(),
@@ -1442,6 +1409,19 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+/// The limits of production, with `http://` URLs allowed instead of HTTPS,
+/// for the local server: `cargo xtask fetch-spec` allows HTTPS only
+/// (LIB-TOOL-025).
+const HTTP_LIMITS: CurlLimits = CurlLimits {
+    protocols: "=http",
+    ..FETCH_LIMITS
+};
+
+/// [`curl_download_within`] the [`HTTP_LIMITS`].
+fn http_download(url: &str, out: &Path) -> Result<(), String> {
+    curl_download_within(&HTTP_LIMITS, url, out)
+}
+
 /// The body the server answers `/file` with.
 const PINNED_BYTES: &[u8] = b"the pinned bytes\n";
 
@@ -1564,7 +1544,7 @@ fn lib_tool_012_curl_download_follows_a_redirect() {
     let out = dir.file("out.bin");
     let server = Server::start(2);
 
-    let result = curl_download(&server.url("/moved"), &out);
+    let result = http_download(&server.url("/moved"), &out);
     let paths = server.paths();
 
     assert_eq!(
@@ -1591,7 +1571,7 @@ fn lib_tool_012_curl_download_fails_on_an_http_error_status() {
 
     for (path, status) in [("/missing", 404), ("/broken", 500)] {
         let out = dir.file(&format!("out{status}.bin"));
-        let result = curl_download(&server.url(path), &out);
+        let result = http_download(&server.url(path), &out);
         let Err(message) = result else {
             panic!("LIB-TOOL-012: a download answered with {status} must fail, got Ok");
         };
@@ -1621,7 +1601,7 @@ fn lib_tool_012_curl_download_fails_when_a_redirect_ends_in_an_error() {
     let out = dir.file("out.bin");
     let server = Server::start(2);
 
-    let result = curl_download(&server.url("/moved-to-missing"), &out);
+    let result = http_download(&server.url("/moved-to-missing"), &out);
     let paths = server.paths();
 
     assert_eq!(
@@ -1661,7 +1641,7 @@ fn lib_tool_012_fetch_into_with_curl_keeps_no_error_page() {
     let pin = sha256_hex(PINNED_BYTES);
 
     let missing = served_artifact("missing.bin", server.url("/missing"), pin.clone());
-    let refused = fetch_into(dir.path(), &[missing], &mut curl_download);
+    let refused = fetch_into(dir.path(), &[missing], &mut http_download);
     assert!(
         refused.is_err(),
         "LIB-TOOL-012: fetch_into of a 404 fails, got {refused:?}"
@@ -1673,7 +1653,7 @@ fn lib_tool_012_fetch_into_with_curl_keeps_no_error_page() {
     );
 
     let moved = served_artifact("moved.bin", server.url("/moved"), pin);
-    let fetched = fetch_into(dir.path(), &[moved], &mut curl_download);
+    let fetched = fetch_into(dir.path(), &[moved], &mut http_download);
     assert_eq!(
         fetched,
         Ok(vec![Outcome::Fetched]),
@@ -1694,4 +1674,480 @@ fn lib_tool_012_fetch_into_with_curl_keeps_no_error_page() {
         ["/missing", "/moved", "/file"],
         "LIB-TOOL-012: the server was asked for the 404, then the redirect and its target"
     );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-TOOL-025: curl's limits, and the suite extracted anew
+// ---------------------------------------------------------------------------
+//
+// The limits are exercised with the real `curl`: the protocol on a `file://`
+// URL and on the local HTTP server, the size on `file://` URLs, and the time
+// on a local server that accepts a connection and never answers it. The
+// suite's policy is driven with a fake downloader and a fake extractor, as
+// the LIB-SEC-006 tests are.
+
+use std::ffi::OsString;
+use std::io::Read as _;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use xtask::fetch::{CurlLimits, FETCH_LIMITS, curl_arguments, curl_download_within};
+
+/// curl's exit status in the error of a failed download, `curl exit status:
+/// <n>` on Unix and `curl exit code: <n>` on Windows; `None` for any other
+/// message, such as the one for a curl that could not be run.
+fn curl_exit_status(message: &str) -> Option<i32> {
+    message
+        .strip_prefix("curl exit ")?
+        .rsplit(": ")
+        .next()?
+        .parse()
+        .ok()
+}
+
+#[test]
+fn lib_tool_025_curl_arguments_are_the_limits_then_the_transfer() {
+    assert_eq!(
+        FETCH_LIMITS,
+        CurlLimits {
+            protocols: "=https",
+            max_bytes: 67_108_864,
+            max_seconds: 300,
+        },
+        "LIB-TOOL-025: every download is limited to HTTPS, 64 MiB and five minutes"
+    );
+    assert_eq!(
+        FETCH_LIMITS.max_bytes,
+        64 * 1024 * 1024,
+        "LIB-TOOL-025: the size limit is 64 MiB"
+    );
+
+    let url = "https://example.invalid/a?b=c";
+    let out = Path::new("third_party").join("a file.part");
+    let expected: Vec<OsString> = [
+        "--proto",
+        "=https",
+        "--max-filesize",
+        "67108864",
+        "--max-time",
+        "300",
+        "--location",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--output",
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .chain([out.clone().into_os_string(), OsString::from(url)])
+    .collect();
+    assert_eq!(
+        curl_arguments(&FETCH_LIMITS, url, &out),
+        expected,
+        "LIB-TOOL-025: curl is given the three limits, then `--location --fail --silent \
+         --show-error`, then `--output`, the output path and the URL: thirteen arguments"
+    );
+
+    // The limits are the ones given, not the constants.
+    let other = CurlLimits {
+        protocols: "=file",
+        max_bytes: 16,
+        max_seconds: 1,
+    };
+    let arguments = curl_arguments(&other, "file:///tmp/a", Path::new("a.part"));
+    let limits: Vec<OsString> = [
+        "--proto",
+        "=file",
+        "--max-filesize",
+        "16",
+        "--max-time",
+        "1",
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .collect();
+    assert_eq!(
+        (arguments.len(), arguments.get(..6)),
+        (13, Some(limits.as_slice())),
+        "LIB-TOOL-025: the first six arguments are the limits curl_arguments was given"
+    );
+    assert_eq!(
+        arguments.get(11..),
+        Some([OsString::from("a.part"), OsString::from("file:///tmp/a")].as_slice()),
+        "LIB-TOOL-025: the last two arguments are the output path and the URL"
+    );
+}
+
+/// Ask `server` for `/probe` and wait for its answer, if it still listens.
+/// A server started for one request stops with this one, unless it has
+/// already answered another.
+fn probe(server: &Server) {
+    let address = server.base.trim_start_matches("http://");
+    let Ok(mut stream) = TcpStream::connect(address) else {
+        return;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.write_all(b"GET /probe HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    let mut answer = Vec::new();
+    let _ = stream.read_to_end(&mut answer);
+}
+
+#[test]
+fn lib_tool_025_curl_download_refuses_a_url_that_is_not_https() {
+    let dir = TempDir::new("lib-tool-025-protocol");
+
+    // A `file://` URL of a file that is there.
+    let source = dir.file("source.bin");
+    fs::write(&source, PINNED_BYTES).expect("LIB-TOOL-025: write the source file");
+    let out = dir.file("from-file.bin");
+    let url = file_url(&source);
+    let Err(message) = curl_download(&url, &out) else {
+        panic!("LIB-TOOL-025: curl_download({url:?}) must fail: fetch-spec allows HTTPS only");
+    };
+    assert_eq!(
+        (message.starts_with("curl exit"), curl_exit_status(&message)),
+        (true, Some(1)),
+        "LIB-TOOL-025: a `file://` URL is refused by curl with its status 1, an unsupported \
+         protocol (not \"could not run curl\", which means curl is missing), got {message:?}"
+    );
+    assert!(
+        nothing_saved(&out),
+        "LIB-TOOL-025: nothing is saved for a `file://` URL"
+    );
+
+    // An `http://` URL of a server that would answer it.
+    let server = Server::start(1);
+    let out = dir.file("from-http.bin");
+    let url = server.url("/file");
+    let result = curl_download(&url, &out);
+    probe(&server);
+    let paths = server.paths();
+    let Err(message) = result else {
+        panic!(
+            "LIB-TOOL-025: curl_download({url:?}) must fail: fetch-spec allows HTTPS only \
+             (the server was asked for {paths:?})"
+        );
+    };
+    assert_eq!(
+        (message.starts_with("curl exit"), curl_exit_status(&message)),
+        (true, Some(1)),
+        "LIB-TOOL-025: an `http://` URL is refused by curl with its status 1, an unsupported \
+         protocol, got {message:?}"
+    );
+    assert_eq!(
+        paths,
+        ["/probe"],
+        "LIB-TOOL-025: curl never asked the server; its one request is this test's probe"
+    );
+    assert!(
+        nothing_saved(&out),
+        "LIB-TOOL-025: nothing is saved for an `http://` URL"
+    );
+}
+
+#[test]
+fn lib_tool_025_a_file_over_the_size_limit_is_refused() {
+    let dir = TempDir::new("lib-tool-025-size");
+    let limits = CurlLimits {
+        protocols: "=file",
+        max_bytes: 16,
+        ..FETCH_LIMITS
+    };
+
+    // A file of exactly the limit is saved.
+    let at_limit = b"0123456789abcdef";
+    let source = dir.file("sixteen.bin");
+    fs::write(&source, at_limit).expect("LIB-TOOL-025: write the 16-byte file");
+    let out = dir.file("sixteen.out");
+    let url = file_url(&source);
+    assert_eq!(
+        curl_download_within(&limits, &url, &out),
+        Ok(()),
+        "LIB-TOOL-025: a file of 16 bytes is within a limit of 16 bytes ({url:?})"
+    );
+    assert_eq!(
+        fs::read(&out).ok().as_deref(),
+        Some(&at_limit[..]),
+        "LIB-TOOL-025: the 16 bytes are saved"
+    );
+
+    // One byte more is refused.
+    let source = dir.file("seventeen.bin");
+    fs::write(&source, b"0123456789abcdefg").expect("LIB-TOOL-025: write the 17-byte file");
+    let out = dir.file("seventeen.out");
+    let url = file_url(&source);
+    let Err(message) = curl_download_within(&limits, &url, &out) else {
+        panic!("LIB-TOOL-025: a file of 17 bytes is over a limit of 16 bytes, got Ok ({url:?})");
+    };
+    assert_eq!(
+        curl_exit_status(&message),
+        Some(63),
+        "LIB-TOOL-025: a file over the limit fails with curl's status 63, the maximum file \
+         size exceeded, got {message:?}"
+    );
+}
+
+/// A local server that accepts connections and never answers them. It
+/// holds each connection until it is stopped, or for [`SILENCE`] at most.
+struct SilentServer {
+    base: String,
+    stop: Arc<AtomicBool>,
+    handle: JoinHandle<usize>,
+}
+
+/// How long a [`SilentServer`] holds its connections when it is not stopped.
+const SILENCE: Duration = Duration::from_secs(15);
+
+impl SilentServer {
+    fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .unwrap_or_else(|e| panic!("LIB-TOOL-025: bind 127.0.0.1:0: {e}"));
+        let address = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("LIB-TOOL-025: the server's address: {e}"));
+        listener
+            .set_nonblocking(true)
+            .unwrap_or_else(|e| panic!("LIB-TOOL-025: a non-blocking listener: {e}"));
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let handle = thread::spawn(move || {
+            let deadline = Instant::now() + SILENCE;
+            let mut held: Vec<TcpStream> = Vec::new();
+            while !stopped.load(Ordering::SeqCst) && Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((stream, _)) => held.push(stream),
+                    Err(_) => thread::sleep(Duration::from_millis(10)),
+                }
+            }
+            held.len()
+        });
+        Self {
+            base: format!("http://{address}"),
+            stop,
+            handle,
+        }
+    }
+
+    /// The URL of `path` on this server.
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.base)
+    }
+
+    /// Stop the server, and return the number of connections it accepted.
+    fn connections(self) -> usize {
+        self.stop.store(true, Ordering::SeqCst);
+        self.handle
+            .join()
+            .unwrap_or_else(|_| panic!("LIB-TOOL-025: the server thread panicked"))
+    }
+}
+
+#[test]
+fn lib_tool_025_a_transfer_over_the_time_limit_is_refused() {
+    let dir = TempDir::new("lib-tool-025-time");
+    let out = dir.file("out.bin");
+    let server = SilentServer::start();
+    let limits = CurlLimits {
+        protocols: "=http",
+        max_seconds: 1,
+        ..FETCH_LIMITS
+    };
+    let url = server.url("/file");
+
+    let started = Instant::now();
+    let result = curl_download_within(&limits, &url, &out);
+    let elapsed = started.elapsed();
+    let connections = server.connections();
+
+    let Err(message) = result else {
+        panic!("LIB-TOOL-025: a transfer that is never answered must fail, got Ok ({url:?})");
+    };
+    assert_eq!(
+        curl_exit_status(&message),
+        Some(28),
+        "LIB-TOOL-025: a transfer over the time limit fails with curl's status 28, a \
+         timeout, got {message:?}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(10),
+        "LIB-TOOL-025: with a limit of 1 s curl gives up within 10 s, not after {elapsed:?}"
+    );
+    assert_eq!(
+        connections, 1,
+        "LIB-TOOL-025: curl reached the server once, and waited for its answer"
+    );
+    assert!(
+        nothing_saved(&out),
+        "LIB-TOOL-025: nothing is saved for a transfer that timed out"
+    );
+}
+
+#[test]
+fn lib_tool_025_the_suite_is_extracted_again_when_the_archive_is_present() {
+    let dir = TempDir::new("lib-tool-025-again");
+    let dest = present_suite(&dir, true);
+    let suite = dest.join("xmlconf");
+    // A suite that is not the archive's: a changed catalog and an extra file.
+    fs::write(suite.join("xmlconf.xml"), b"<TESTSUITE>changed</TESTSUITE>")
+        .expect("LIB-TOOL-025: change the catalog");
+    fs::create_dir_all(suite.join("extra")).expect("LIB-TOOL-025: plant a directory");
+    fs::write(suite.join("extra").join("planted.xml"), b"<planted/>")
+        .expect("LIB-TOOL-025: plant a file");
+    let mut downloads = 0_usize;
+    let mut extracts: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut removed_before_extract = false;
+
+    let result = fetch_suite_from(
+        &dest,
+        &SUITE,
+        &mut |_url: &str, _out: &Path| {
+            downloads += 1;
+            Err("must not be called".to_owned())
+        },
+        &mut |archive: &Path, into: &Path| {
+            extracts.push((archive.to_path_buf(), into.to_path_buf()));
+            removed_before_extract = entries_of(into) == [SUITE.file_name];
+            plant_master(into)
+        },
+    );
+
+    assert_eq!(
+        downloads, 0,
+        "LIB-TOOL-025: a present archive with the pinned hash is not downloaded again"
+    );
+    assert_eq!(
+        extracts,
+        [(dest.join(SUITE.file_name), dest.clone())],
+        "LIB-TOOL-025: the extractor runs once, on the archive, although xmlconf/xmlconf.xml \
+         was there: the directory is not trusted by a marker"
+    );
+    assert!(
+        removed_before_extract,
+        "LIB-TOOL-025: xmlconf/ is removed before the archive is extracted"
+    );
+    assert_eq!(
+        entries_of(&suite),
+        ["xmlconf.xml"],
+        "LIB-TOOL-025: the extra file is gone; the suite holds what the extractor wrote"
+    );
+    assert_eq!(
+        fs::read(suite.join("xmlconf.xml")).ok().as_deref(),
+        Some(&b"<TESTSUITE/>"[..]),
+        "LIB-TOOL-025: the catalog is the extractor's, not the changed one"
+    );
+    assert_eq!(
+        result,
+        Ok(Outcome::AlreadyPresent),
+        "LIB-TOOL-025: the outcome is the archive's: nothing was downloaded"
+    );
+    assert_eq!(
+        fs::read(dest.join(SUITE.file_name)).ok().as_deref(),
+        Some(ABC),
+        "LIB-TOOL-025: the archive is untouched"
+    );
+}
+
+#[test]
+fn lib_tool_025_a_suite_directory_that_cannot_be_removed_is_an_error() {
+    // A file named xmlconf is not a suite directory, and cannot be removed
+    // as one: the fetch stops there, whether the archive was present or is
+    // just downloaded.
+    for present in [true, false] {
+        let dir = TempDir::new("lib-tool-025-not-removed");
+        let dest = if present {
+            present_suite(&dir, false)
+        } else {
+            let dest = suite_dest(&dir);
+            fs::create_dir_all(&dest).expect("LIB-TOOL-025: create the destination");
+            dest
+        };
+        let planted = dest.join("xmlconf");
+        fs::write(&planted, b"not a directory").expect("LIB-TOOL-025: plant a file");
+        let mut extracts = 0_usize;
+
+        let result = fetch_suite_from(
+            &dest,
+            &SUITE,
+            &mut |_url: &str, out: &Path| fs::write(out, ABC).map_err(|e| e.to_string()),
+            &mut |_archive: &Path, _into: &Path| {
+                extracts += 1;
+                Ok(())
+            },
+        );
+
+        let Err(message) = result else {
+            panic!(
+                "LIB-TOOL-025: an xmlconf that cannot be removed is an error, got {result:?} \
+                 (archive present: {present})"
+            );
+        };
+        let start = format!("remove {}: ", planted.display());
+        assert!(
+            message.starts_with(&start),
+            "LIB-TOOL-025: the error is `remove <path>: <error>`, starting {start:?}, got \
+             {message:?} (archive present: {present})"
+        );
+        assert_eq!(
+            extracts, 0,
+            "LIB-TOOL-025: nothing is extracted beside an xmlconf that was not removed \
+             (archive present: {present})"
+        );
+        assert_eq!(
+            fs::read(&planted).ok().as_deref(),
+            Some(&b"not a directory"[..]),
+            "LIB-TOOL-025: the file is left as it was (archive present: {present})"
+        );
+        assert_eq!(
+            fs::read(dest.join(SUITE.file_name)).ok().as_deref(),
+            Some(ABC),
+            "LIB-TOOL-025: the verified archive stays in place (archive present: {present})"
+        );
+    }
+}
+
+#[test]
+fn lib_tool_025_a_failed_extraction_leaves_no_suite_directory() {
+    // The archive just downloaded, or present beside an earlier suite; an
+    // extractor that writes into xmlconf/ before it fails, or writes nothing.
+    for (present, writes) in [(false, true), (false, false), (true, true), (true, false)] {
+        let dir = TempDir::new("lib-tool-025-failed-extract");
+        let dest = if present {
+            present_suite(&dir, true)
+        } else {
+            suite_dest(&dir)
+        };
+
+        let result = fetch_suite_from(
+            &dest,
+            &SUITE,
+            &mut |_url: &str, out: &Path| fs::write(out, ABC).map_err(|e| e.to_string()),
+            &mut |_archive: &Path, into: &Path| {
+                if writes {
+                    plant_master(into)?;
+                    let part = into.join("xmlconf").join("sun");
+                    fs::create_dir_all(&part).map_err(|e| e.to_string())?;
+                    fs::write(part.join("half.xml"), b"<half").map_err(|e| e.to_string())?;
+                }
+                Err("tar exit status: 2".to_owned())
+            },
+        );
+
+        assert_eq!(
+            result,
+            Err("tar exit status: 2".to_owned()),
+            "LIB-TOOL-025: the error is the extractor's (archive present: {present}, the \
+             extractor wrote: {writes})"
+        );
+        assert!(
+            !dest.join("xmlconf").exists(),
+            "LIB-TOOL-025: a failed extraction leaves no xmlconf/ (archive present: {present}, \
+             the extractor wrote: {writes}); the destination holds {:?}",
+            entries_of(&dest)
+        );
+        assert_eq!(
+            fs::read(dest.join(SUITE.file_name)).ok().as_deref(),
+            Some(ABC),
+            "LIB-TOOL-025: the verified archive stays in place"
+        );
+    }
 }

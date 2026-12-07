@@ -26,7 +26,13 @@
 //! network; [`fetch_each`] adds one line of output per artifact. [`cmd_fetch`],
 //! [`cmd_fetch_suite`] and [`cmd_fetch_corpus`] run them with
 //! [`curl_download`] and [`tar_extract`].
+//!
+//! Every download is limited ([`FETCH_LIMITS`]): HTTPS only, also for
+//! redirects, a largest file and a longest transfer. The suite's directory is
+//! never trusted for being there: each fetch removes it and extracts the
+//! verified archive again (LIB-TOOL-025).
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -110,9 +116,29 @@ pub const XMLCONF: Artifact = Artifact {
 /// the repository root. The directory is git-ignored.
 pub const XMLCONF_DEST: &str = "third_party/xmlconf";
 
-/// The file whose presence under the suite's destination shows that the
-/// archive has been extracted: the suite's master catalog.
-const XMLCONF_MARKER: &str = "xmlconf/xmlconf.xml";
+/// The one directory of the suite's archive, under the suite's destination.
+/// It is removed and extracted again on every fetch (LIB-TOOL-025).
+const XMLCONF_ROOT: &str = "xmlconf";
+
+/// What `curl` may do for one download (LIB-TOOL-025).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CurlLimits {
+    /// curl's `--proto` value: the protocols allowed for the URL and for
+    /// every redirect.
+    pub protocols: &'static str,
+    /// curl's `--max-filesize`: the largest file, in bytes.
+    pub max_bytes: u64,
+    /// curl's `--max-time`: the longest transfer, in seconds.
+    pub max_seconds: u32,
+}
+
+/// The limits of every download of `fetch-spec` and `fetch-corpus`: HTTPS
+/// only, 64 MiB and five minutes for each file.
+pub const FETCH_LIMITS: CurlLimits = CurlLimits {
+    protocols: "=https",
+    max_bytes: 67_108_864,
+    max_seconds: 300,
+};
 
 /// Where `cargo xtask fetch-corpus` puts [`CORPUS`], relative to the
 /// repository root. The directory is git-ignored.
@@ -218,11 +244,12 @@ pub const CORPUS: &[Artifact] = &[
 /// What [`fetch_into`] did for one artifact, or [`fetch_suite`] for the suite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
-    /// The file was already present with the pinned hash, and for the suite
-    /// already extracted; nothing was downloaded or extracted.
+    /// The file was already present with the pinned hash; nothing was
+    /// downloaded. For the suite this is the archive: the suite is extracted
+    /// from it again all the same.
     AlreadyPresent,
-    /// The file was downloaded, its hash verified, and moved into place; for
-    /// the suite, the archive was downloaded or the suite extracted again.
+    /// The file was downloaded, its hash verified, and moved into place. For
+    /// the suite this is the archive, which was then extracted.
     Fetched,
 }
 
@@ -326,19 +353,22 @@ fn download_verified(
 /// Make the W3C XML Conformance Test Suite present and extracted in `dest`.
 ///
 /// The archive [`XMLCONF`] is fetched by [`fetch_into`], with the same hash
-/// and partial-file policy. Only once its hash matches is
-/// `extract(dest/<archive>, dest)` called, and then only when the archive was
-/// just downloaded or `dest/xmlconf/xmlconf.xml` is missing. With both the
-/// archive and that file present, nothing is downloaded or extracted
-/// ([`Outcome::AlreadyPresent`]); otherwise the result is
-/// [`Outcome::Fetched`].
+/// and partial-file policy. Once the archive has its pinned hash, present or
+/// just downloaded, `dest/xmlconf` is removed if it exists and
+/// `extract(dest/<archive>, dest)` is called: an extracted suite is never
+/// trusted for being there (LIB-TOOL-025). The result is the archive's:
+/// [`Outcome::AlreadyPresent`] when nothing was downloaded,
+/// [`Outcome::Fetched`] otherwise.
 ///
 /// # Errors
 ///
-/// Returns the error of [`fetch_into`], in which case `extract` is not called,
-/// or the error of `extract`. After a failed extraction the verified archive
-/// stays in place and `dest/xmlconf/xmlconf.xml` is removed (best effort),
-/// even if the extraction wrote it, so the next call extracts again.
+/// Returns the error of [`fetch_into`], in which case nothing is removed and
+/// `extract` is not called; `remove <path>: <error>` when `dest/xmlconf`
+/// cannot be removed (it is a file, for one), in which case `extract` is not
+/// called either; or the
+/// error of `extract`. After a failed extraction the verified archive stays
+/// in place and `dest/xmlconf` is removed (best effort), whatever the
+/// extraction wrote into it.
 pub fn fetch_suite(
     dest: &Path,
     download: &mut dyn FnMut(&str, &Path) -> Result<(), String>,
@@ -350,11 +380,12 @@ pub fn fetch_suite(
 /// [`fetch_suite`] for another pinned `artifact`, so that the policy can be
 /// exercised offline with an archive of known bytes.
 ///
-/// The policy is the same: `artifact` is fetched by [`fetch_into`], and only
-/// once its hash matches is `extract(dest/<file_name>, dest)` called, when
-/// the archive was just downloaded or `dest/xmlconf/xmlconf.xml` is missing.
-/// That file shows the extraction for every artifact. With both present the
-/// result is [`Outcome::AlreadyPresent`]; otherwise [`Outcome::Fetched`].
+/// The policy is the same: `artifact` is fetched by [`fetch_into`]; once its
+/// hash matches, `dest/xmlconf` is removed if it exists and
+/// `extract(dest/<file_name>, dest)` is called. `xmlconf` is the directory
+/// removed for every artifact. The result is the archive's:
+/// [`Outcome::AlreadyPresent`] when nothing was downloaded,
+/// [`Outcome::Fetched`] otherwise.
 ///
 /// # Errors
 ///
@@ -366,18 +397,27 @@ pub fn fetch_suite_from(
     extract: &mut dyn FnMut(&Path, &Path) -> Result<(), String>,
 ) -> Result<Outcome, String> {
     let outcomes = fetch_into(dest, std::slice::from_ref(artifact), download)?;
-    let extracted = dest.join(XMLCONF_MARKER).is_file();
-    if outcomes == [Outcome::AlreadyPresent] && extracted {
-        return Ok(Outcome::AlreadyPresent);
-    }
+    let root = dest.join(XMLCONF_ROOT);
+    remove_directory(&root).map_err(|e| format!("remove {}: {e}", root.display()))?;
     if let Err(error) = extract(&dest.join(artifact.file_name), dest) {
-        // An extraction that wrote the marker and then failed must not pass
-        // for a complete one next time. Best effort: the error reported is
-        // the extraction's.
-        let _ = fs::remove_file(dest.join(XMLCONF_MARKER));
+        // A half-extracted suite must not be read as the suite. Best effort:
+        // the error reported is the extraction's.
+        let _ = remove_directory(&root);
         return Err(error);
     }
-    Ok(Outcome::Fetched)
+    Ok(match outcomes.as_slice() {
+        [Outcome::AlreadyPresent] => Outcome::AlreadyPresent,
+        _ => Outcome::Fetched,
+    })
+}
+
+/// Remove the directory `path` with all it holds. A `path` that does not
+/// exist is not an error; one that is a file is, and the file is left.
+fn remove_directory(path: &Path) -> std::io::Result<()> {
+    match fs::remove_dir_all(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
 }
 
 /// Extract the gzip-compressed tar `archive` into `dir` with the system
@@ -425,24 +465,78 @@ pub fn extract_with(program: &str, archive: &Path, dir: &Path) -> Result<(), Str
     }
 }
 
-/// Download `url` to `out` with the `curl` command-line tool, following
-/// redirects and failing on HTTP errors.
+/// The arguments [`curl_download_within`] gives `curl`, in order: the three
+/// limits (`--proto`, `--max-filesize`, `--max-time`, each with its value),
+/// then `--location --fail --silent --show-error`, then `--output`, `out`
+/// and `url`.
 ///
-/// # Errors
+/// ```
+/// use std::path::Path;
+/// use xtask::fetch::{FETCH_LIMITS, curl_arguments};
 ///
-/// Returns a message when `curl` cannot be run or exits unsuccessfully. `out`
-/// may then hold a partial file; [`fetch_into`] removes it.
-pub fn curl_download(url: &str, out: &Path) -> Result<(), String> {
-    let status = Command::new("curl")
-        .args([
+/// let arguments = curl_arguments(&FETCH_LIMITS, "https://example.org/a.txt", Path::new("a.txt"));
+/// assert_eq!(arguments.len(), 13);
+/// assert_eq!(arguments[..2], ["--proto", "=https"]);
+/// assert_eq!(arguments[11..], ["a.txt", "https://example.org/a.txt"]);
+/// ```
+#[must_use]
+pub fn curl_arguments(limits: &CurlLimits, url: &str, out: &Path) -> Vec<OsString> {
+    let mut arguments: Vec<OsString> = vec![
+        "--proto".into(),
+        limits.protocols.into(),
+        "--max-filesize".into(),
+        limits.max_bytes.to_string().into(),
+        "--max-time".into(),
+        limits.max_seconds.to_string().into(),
+    ];
+    arguments.extend(
+        [
             "--location",
             "--fail",
             "--silent",
             "--show-error",
             "--output",
-        ])
-        .arg(out)
-        .arg(url)
+        ]
+        .map(OsString::from),
+    );
+    arguments.push(out.into());
+    arguments.push(url.into());
+    arguments
+}
+
+/// Download `url` to `out` with the `curl` command-line tool, within
+/// [`FETCH_LIMITS`], following redirects and failing on HTTP errors.
+///
+/// # Errors
+///
+/// As [`curl_download_within`]. A URL that is not HTTPS, and a redirect to
+/// one, is refused by `curl`.
+pub fn curl_download(url: &str, out: &Path) -> Result<(), String> {
+    curl_download_within(&FETCH_LIMITS, url, out)
+}
+
+/// Download `url` to `out` with the `curl` command-line tool, within
+/// `limits`, following redirects and failing on HTTP errors. `curl` is run
+/// with [`curl_arguments`].
+///
+/// ```no_run
+/// use xtask::fetch::{CurlLimits, FETCH_LIMITS, curl_download_within};
+///
+/// let small = CurlLimits { max_bytes: 1024, ..FETCH_LIMITS };
+/// curl_download_within(&small, "https://example.org/a.txt", std::path::Path::new("a.txt"))?;
+/// # Ok::<(), String>(())
+/// ```
+///
+/// # Errors
+///
+/// Returns a message starting `could not run curl` when `curl` cannot be
+/// run, or `curl <exit status>` when it exits unsuccessfully: for a protocol
+/// that `limits` does not allow, a file over the size limit, a transfer over
+/// the time limit, or a failed transfer. `out` may then hold a partial file;
+/// [`fetch_into`] removes it.
+pub fn curl_download_within(limits: &CurlLimits, url: &str, out: &Path) -> Result<(), String> {
+    let status = Command::new("curl")
+        .args(curl_arguments(limits, url, out))
         .status()
         .map_err(|e| format!("could not run curl (is it installed?): {e}"))?;
     if status.success() {

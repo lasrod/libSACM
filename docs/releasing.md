@@ -66,6 +66,10 @@ sacm = { path = "crates/sacm", version = "X.Y.Z" }
 
 Then run `cargo update -w` to update `Cargo.lock`.
 
+In `.github/workflows/release.yml`, set `RUSTUP_TOOLCHAIN` to the current stable version,
+as `rustup check` names it (`"X.Y.Z"`, in quotes). The release packages and publishes with
+that toolchain alone (LIB-QA-034).
+
 **Check:** `cargo test -p xtask --test release` passes. It checks that the two versions agree.
 
 ### 2. Date the CHANGELOG
@@ -140,11 +144,14 @@ git push origin vX.Y.Z
 
 The tag starts `release.yml`. Its `release checks` job refuses a tag that is not
 `v<workspace version>`, not annotated and signed with a key GitHub verifies, or not on
-`main`; it runs the dry run and writes the SBOMs and the release notes. Then
+`main`; it runs the dry run and writes the SBOMs and the release notes. It also packages
+both crates and records the SHA-256 of each `.crate` (LIB-QA-033). Then
 `publish to crates.io` waits: open the run, *Review deployments*, approve `release`.
 
 It publishes `sacm`, then `sacm-cli`, with a 30-minute token from crates.io's trusted
-publishing; no token is stored in the repository or its settings.
+publishing; no token is stored in the repository or its settings. It uploads a crate only
+if it packages it to the bytes `release checks` recorded, and it refuses a version that is
+on crates.io with other bytes.
 
 **Check:** both versions are on crates.io, and the `sacm` docs build on docs.rs.
 
@@ -153,10 +160,19 @@ publishing; no token is stored in the repository or its settings.
 The `GitHub release` job creates the release `vX.Y.Z`, titled "sacm X.Y.Z", with the
 CHANGELOG section as its notes and five assets: `sacm-X.Y.Z.crate`, `sacm-cli-X.Y.Z.crate`,
 their CycloneDX SBOMs `sacm-X.Y.Z.cdx.json` and `sacm-cli-X.Y.Z.cdx.json`, and the
-provenance bundle `sacm-X.Y.Z.sigstore.json`.
+provenance bundle `sacm-X.Y.Z.sigstore.json`. Before it signs anything, it compares the
+notes, the SBOMs and each `.crate` from crates.io with what `release checks` recorded. It
+also signs an attestation that binds each SBOM to its `.crate`; those are in GitHub's
+attestation store, not among the assets.
 
-**Check:** `gh attestation verify sacm-X.Y.Z.crate --repo lasrod/libSACM` passes for the
-crate downloaded from <https://static.crates.io/crates/sacm/sacm-X.Y.Z.crate>.
+**Check:** both commands pass for the crate downloaded from
+<https://static.crates.io/crates/sacm/sacm-X.Y.Z.crate>, the first for its provenance, the
+second for its SBOM:
+
+```sh
+gh attestation verify sacm-X.Y.Z.crate --repo lasrod/libSACM
+gh attestation verify sacm-X.Y.Z.crate --repo lasrod/libSACM --predicate-type https://cyclonedx.org/bom
+```
 
 ## When something fails
 
@@ -164,8 +180,13 @@ crate downloaded from <https://static.crates.io/crates/sacm/sacm-X.Y.Z.crate>.
   the failed step. To move a pushed tag, delete it with `git push --delete origin vX.Y.Z`
   and `git tag -d vX.Y.Z`.
 - **`publish to crates.io` fails half-way:** use *Re-run failed jobs*. A version already
-  on crates.io is skipped. If `sacm-cli`'s sources had to change, release the next patch
-  version of both crates.
+  on crates.io with the bytes `release checks` recorded is skipped. If `sacm-cli`'s sources
+  had to change, release the next patch version of both crates.
+- **A version is on crates.io with another SHA-256:** stop, and do not approve again.
+  Someone published that version from other sources: treat it as a security incident.
+- **`publish to crates.io` packages a crate differently:** nothing was published for that
+  crate. The two jobs did not use the same toolchain: fix the `RUSTUP_TOOLCHAIN` pin, then
+  release from a new tag.
 - **`GitHub release` fails:** delete any draft (`gh release delete vX.Y.Z --yes`, which
   keeps the tag), then use *Re-run failed jobs*.
 - **A mistake in a published version:** never re-publish it. Fix it on `main` and
@@ -183,4 +204,8 @@ crate downloaded from <https://static.crates.io/crates/sacm/sacm-X.Y.Z.crate>.
 
   Afterwards, revoke the token, run `cargo logout`, and turn *Trusted Publishing only* back
   on. A release made this way has no SBOMs and no provenance, so `gh attestation verify`
-  fails for its crates: say so at the top of its notes.
+  fails for its crates: say so at the top of its notes. A crate published by hand from the
+  tag's commit with the pinned toolchain has the bytes the workflow packages, so a later
+  run of the workflow from the tag, with no release made by hand, completes the release
+  with its attestations. Publish from a git checkout of the tag: without `.git`, cargo
+  leaves `.cargo_vcs_info.json` out and the bytes differ.

@@ -8687,3 +8687,523 @@ fn assert_gate_block_controls() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// LIB-QA-033: the publish script refuses what the workflow did not package
+// (slice 0113)
+// ---------------------------------------------------------------------------
+//
+// The `run:` script of `release.yml`'s publish step is run with bash, as a
+// GitHub runner runs it, under shell functions that stand in for `curl`,
+// `jq`, `cargo` and `sha256sum`. Nothing is packaged, published or fetched.
+
+/// The publish step of `release.yml` as designed (slice 0113): the baseline
+/// of the control.
+const PUBLISH_DESIGNED: &str = r#"jobs:
+  publish:
+    name: publish to crates.io
+    steps:
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: Publish sacm, then sacm-cli (LIB-QA-021, LIB-QA-033)
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          SACM_SHA256: ${{ needs.check.outputs.sacm_sha256 }}
+          SACM_CLI_SHA256: ${{ needs.check.outputs.sacm_cli_sha256 }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          for crate in sacm sacm-cli; do
+            case "$crate" in sacm) made=$SACM_SHA256 ;; *) made=$SACM_CLI_SHA256 ;; esac
+            [ "${#made}" = 64 ] || fail "the release checks job gave no SHA-256 for $crate"
+            there=$(curl -sSf "https://index.crates.io/sa/cm/$crate" | jq -r --arg v "$VERSION" 'select(.vers == $v) | .cksum') || fail "the crates.io index of $crate cannot be read: nothing is published"
+            if [ -z "$there" ]; then
+              cargo package -p "$crate" --locked --no-verify
+              here=$(sha256sum "target/package/$crate-$VERSION.crate" | cut -d ' ' -f 1)
+              [ "$here" = "$made" ] || fail "this job packages $crate $VERSION as $here, the release checks job as $made: not published"
+              cargo publish -p "$crate" --locked --no-verify
+            elif [ "$there" = "$made" ]; then
+              echo "$crate $VERSION is already on crates.io, as this workflow packages it: not published again"
+            else
+              fail "$crate $VERSION is on crates.io with SHA-256 $there, but this workflow packages $made: it was not published from this commit"
+            fi
+          done
+"#;
+
+/// Shell functions that stand in for the tools of the publish step. They
+/// read their answers from the directory `$STUB_DIR` and write each `curl`
+/// and `cargo` call to `$STUB_DIR/calls`.
+///
+/// - `curl` answers an index URL with the lines of `index-<crate>`, each
+///   `<version> <SHA-256>`, or fails with status 22 when `$STUB_INDEX` is
+///   `unreadable`.
+/// - `jq` stands in for the one filter of the script: it prints the SHA-256
+///   of the version given with `--arg v`, and fails for another filter.
+/// - `cargo package -p <crate>` writes `target/package/<crate>-$VERSION.crate`
+///   with the text of `packaged-<crate>`; every other `cargo` call does nothing.
+/// - `sha256sum <file>` prints the text of the file as its SHA-256.
+const PUBLISH_STUBS: &str = r#"curl() {
+  echo "curl $*" >> "$STUB_DIR/calls"
+  local arg url=""
+  for arg in "$@"; do url=$arg; done
+  if [ "$STUB_INDEX" = unreadable ]; then
+    echo "curl: (22) The requested URL returned error: 503" >&2
+    return 22
+  fi
+  case "$url" in
+    https://index.crates.io/sa/cm/sacm | https://index.crates.io/sa/cm/sacm-cli)
+      cat "$STUB_DIR/index-${url##*/}" ;;
+    *)
+      echo "stub curl: unexpected URL: $url" >&2
+      return 3 ;;
+  esac
+}
+jq() {
+  local version="" filter=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -r) ;;
+      --arg) version=$3; shift 2 ;;
+      *) filter=$1 ;;
+    esac
+    shift
+  done
+  if [ "$filter" != 'select(.vers == $v) | .cksum' ]; then
+    echo "stub jq: unsupported filter: $filter" >&2
+    return 97
+  fi
+  local vers cksum
+  while read -r vers cksum; do
+    if [ "$vers" = "$version" ]; then echo "$cksum"; fi
+  done
+  return 0
+}
+cargo() {
+  echo "cargo $*" >> "$STUB_DIR/calls"
+  if [ "$1" = package ]; then
+    local arg name="" previous=""
+    for arg in "$@"; do
+      if [ "$previous" = -p ]; then name=$arg; fi
+      previous=$arg
+    done
+    mkdir -p target/package
+    cat "$STUB_DIR/packaged-$name" > "target/package/$name-$VERSION.crate"
+  fi
+}
+sha256sum() {
+  local digest
+  digest=$(cat "$1") || return 1
+  echo "$digest  $1"
+}
+"#;
+
+/// The version the publish cases release.
+const PUBLISH_VERSION: &str = "1.2.3";
+
+/// How a publish case must end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PublishExit {
+    /// Exit status 0, and no `::error::` line.
+    Done,
+    /// Exit status 1, with an `::error::` line.
+    Refused,
+}
+
+/// One case of the publish script. A SHA-256 is given by one hex digit,
+/// which stands for that digit 64 times; the crates are `sacm`, `sacm-cli`.
+struct PublishCase {
+    what: &'static str,
+    /// The SHA-256 of this version on the crates.io index; `None` when the
+    /// index holds only an earlier version.
+    there: [Option<char>; 2],
+    /// Whether the index cannot be read.
+    unreadable: bool,
+    /// The SHA-256 the `check` job gave; `None` for an empty output.
+    made: [Option<char>; 2],
+    /// The SHA-256 of what this job's `cargo package` writes.
+    packaged: [char; 2],
+    exit: PublishExit,
+    /// The `cargo` calls, in order.
+    cargo: &'static [&'static str],
+    /// The SHA-256s that one `::error::` line names.
+    names: &'static [char],
+}
+
+/// The seven cases of LIB-QA-033's publish step.
+const PUBLISH_CASES: [PublishCase; 7] = [
+    PublishCase {
+        what: "neither version on the index",
+        there: [None, None],
+        unreadable: false,
+        made: [Some('a'), Some('b')],
+        packaged: ['a', 'b'],
+        exit: PublishExit::Done,
+        cargo: &[
+            "cargo package -p sacm --locked --no-verify",
+            "cargo publish -p sacm --locked --no-verify",
+            "cargo package -p sacm-cli --locked --no-verify",
+            "cargo publish -p sacm-cli --locked --no-verify",
+        ],
+        names: &[],
+    },
+    PublishCase {
+        what: "both versions on the index with the digests of `release checks`",
+        there: [Some('a'), Some('b')],
+        unreadable: false,
+        made: [Some('a'), Some('b')],
+        packaged: ['a', 'b'],
+        exit: PublishExit::Done,
+        cargo: &[],
+        names: &[],
+    },
+    PublishCase {
+        what: "sacm on the index with another digest",
+        there: [Some('c'), None],
+        unreadable: false,
+        made: [Some('a'), Some('b')],
+        packaged: ['a', 'b'],
+        exit: PublishExit::Refused,
+        cargo: &[],
+        names: &['c', 'a'],
+    },
+    PublishCase {
+        what: "this job packages sacm differently",
+        there: [None, None],
+        unreadable: false,
+        made: [Some('a'), Some('b')],
+        packaged: ['d', 'b'],
+        exit: PublishExit::Refused,
+        cargo: &["cargo package -p sacm --locked --no-verify"],
+        names: &[],
+    },
+    PublishCase {
+        what: "an empty digest from `release checks`",
+        there: [None, None],
+        unreadable: false,
+        made: [None, Some('b')],
+        packaged: ['a', 'b'],
+        exit: PublishExit::Refused,
+        cargo: &[],
+        names: &[],
+    },
+    PublishCase {
+        what: "the index cannot be read",
+        there: [None, None],
+        unreadable: true,
+        made: [Some('a'), Some('b')],
+        packaged: ['a', 'b'],
+        exit: PublishExit::Refused,
+        cargo: &[],
+        names: &[],
+    },
+    PublishCase {
+        what: "sacm on the index and sacm-cli not",
+        there: [Some('a'), None],
+        unreadable: false,
+        made: [Some('a'), Some('b')],
+        packaged: ['a', 'b'],
+        exit: PublishExit::Done,
+        cargo: &[
+            "cargo package -p sacm-cli --locked --no-verify",
+            "cargo publish -p sacm-cli --locked --no-verify",
+        ],
+        names: &[],
+    },
+];
+
+/// The SHA-256 that the hex digit `digit` stands for.
+fn publish_digest(digit: char) -> String {
+    digit.to_string().repeat(64)
+}
+
+/// The `run: |` script of the step of `release.yml`'s `publish` job that has
+/// `CARGO_REGISTRY_TOKEN`, dedented, or `None` when there is none.
+fn publish_script(release: &str) -> Option<String> {
+    let jobs = workflow_jobs(release);
+    let step = job_steps(job(&jobs, "publish")).into_iter().find(|step| {
+        step.iter()
+            .any(|line| step_line(line).starts_with("CARGO_REGISTRY_TOKEN:"))
+    })?;
+    let start = step.iter().position(|line| step_line(line) == "run: |")?;
+    let depth = indent(step[start]);
+    let body: Vec<&str> = step[start + 1..]
+        .iter()
+        .copied()
+        .take_while(|line| line.trim().is_empty() || indent(line) > depth)
+        .collect();
+    let margin = body
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| indent(line))
+        .min()?;
+    let mut script = String::new();
+    for line in body {
+        script.push_str(line.get(margin..).unwrap_or(""));
+        script.push('\n');
+    }
+    Some(script)
+}
+
+/// A fresh directory under the system temp directory, removed on drop.
+struct PublishScratch(PathBuf);
+
+impl PublishScratch {
+    fn new() -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let root = std::env::temp_dir().join(format!(
+            "xtask-lib-qa-033-publish-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root)
+            .unwrap_or_else(|e| panic!("LIB-QA-033: create {}: {e}", root.display()));
+        Self(root)
+    }
+
+    /// Writes `text` to the file `name` of the directory `dir`.
+    fn write(dir: &Path, name: &str, text: &str) {
+        let path = dir.join(name);
+        fs::write(&path, text)
+            .unwrap_or_else(|e| panic!("LIB-QA-033: write {}: {e}", path.display()));
+    }
+}
+
+impl Drop for PublishScratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Runs the publish `script` for `case` in the fresh directory `name` of
+/// `scratch`, and returns what is wrong with how it ended; empty when the
+/// case ends as it must.
+fn publish_case_problems(
+    bash: &Path,
+    scratch: &PublishScratch,
+    name: &str,
+    script: &str,
+    case: &PublishCase,
+) -> Vec<String> {
+    let dir = scratch.0.join(name);
+    fs::create_dir_all(&dir)
+        .unwrap_or_else(|e| panic!("LIB-QA-033: create {}: {e}", dir.display()));
+    for (at, crate_name) in ["sacm", "sacm-cli"].into_iter().enumerate() {
+        // An earlier version is always there, with a digest of its own.
+        let earlier = format!("1.2.2 {}\n", publish_digest('e'));
+        let index = match case.there[at] {
+            Some(digit) => format!("{earlier}{PUBLISH_VERSION} {}\n", publish_digest(digit)),
+            None => earlier,
+        };
+        PublishScratch::write(&dir, &format!("index-{crate_name}"), &index);
+        PublishScratch::write(
+            &dir,
+            &format!("packaged-{crate_name}"),
+            &publish_digest(case.packaged[at]),
+        );
+    }
+    PublishScratch::write(&dir, "script.sh", &format!("{PUBLISH_STUBS}\n{script}"));
+    let made = |at: usize| case.made[at].map(publish_digest).unwrap_or_default();
+    // GitHub's runners run a `run:` script with `bash --noprofile --norc -eo pipefail`.
+    let output = Command::new(bash)
+        .args(["--noprofile", "--norc", "-eo", "pipefail"])
+        .arg(posix(&dir.join("script.sh")))
+        .current_dir(&dir)
+        .env("STUB_DIR", posix(&dir))
+        .env(
+            "STUB_INDEX",
+            if case.unreadable { "unreadable" } else { "ok" },
+        )
+        .env("VERSION", PUBLISH_VERSION)
+        .env("SACM_SHA256", made(0))
+        .env("SACM_CLI_SHA256", made(1))
+        .env("CARGO_REGISTRY_TOKEN", "token")
+        .output()
+        .unwrap_or_else(|e| panic!("LIB-QA-033: run {}: {e}", bash.display()));
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let calls = fs::read_to_string(dir.join("calls")).unwrap_or_default();
+    let cargo: Vec<&str> = calls
+        .lines()
+        .filter(|line| line.starts_with("cargo "))
+        .collect();
+    let errors: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.starts_with("::error::"))
+        .collect();
+
+    let what = case.what;
+    let code = output.status.code();
+    let mut problems = Vec::new();
+    let exit_ok = match case.exit {
+        PublishExit::Done => code == Some(0),
+        PublishExit::Refused => code == Some(1),
+    };
+    if !exit_ok {
+        problems.push(format!(
+            "{what}: the script must end as {:?}, but its exit status is {code:?}",
+            case.exit
+        ));
+    }
+    if cargo != case.cargo {
+        problems.push(format!(
+            "{what}: the `cargo` calls must be {:?}, but are {cargo:?}",
+            case.cargo
+        ));
+    }
+    let digests: Vec<String> = case.names.iter().copied().map(publish_digest).collect();
+    let errors_ok = match case.exit {
+        PublishExit::Done => errors.is_empty(),
+        PublishExit::Refused => errors
+            .iter()
+            .any(|line| digests.iter().all(|digest| line.contains(digest.as_str()))),
+    };
+    if !errors_ok {
+        problems.push(format!(
+            "{what}: for {:?} the `::error::` lines must name {digests:?}, but are {errors:?}",
+            case.exit
+        ));
+    }
+    if !problems.is_empty() {
+        problems.push(format!("{what}: stdout {stdout:?}, stderr {stderr:?}"));
+    }
+    problems
+}
+
+/// The bash to run the publish script with, or `None` to skip because bash
+/// is missing on this machine. On CI, where it always exists, a missing
+/// bash fails the test instead.
+fn publish_script_runner() -> Option<PathBuf> {
+    let bash = find_bash();
+    if bash.is_none() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "LIB-QA-033: bash is not available on CI"
+        );
+        publish_cases_skipped();
+    }
+    bash
+}
+
+/// Says that the publish cases are skipped because bash is not available.
+#[expect(
+    clippy::print_stderr,
+    reason = "a skipped LIB-QA-033 check must be seen in the test output"
+)]
+fn publish_cases_skipped() {
+    eprintln!(
+        "LIB-QA-033: the publish script cases: skipped: bash is not available on this machine"
+    );
+}
+
+/// Weakened forms of the designed publish script: what is weakened, the
+/// text replaced and its replacement, and the case of [`PUBLISH_CASES`]
+/// that must then end wrongly.
+const PUBLISH_WEAKENED: [(&str, &str, &str, usize); 6] = [
+    (
+        "sacm-cli published before sacm",
+        "for crate in sacm sacm-cli; do",
+        "for crate in sacm-cli sacm; do",
+        0,
+    ),
+    (
+        "a version on the index published again",
+        r#"if [ -z "$there" ]; then"#,
+        "if true; then",
+        1,
+    ),
+    (
+        "a version on the index skipped whatever its digest",
+        r#"elif [ "$there" = "$made" ]; then"#,
+        "elif true; then",
+        2,
+    ),
+    (
+        "an upload without the comparison of this job's packaging",
+        r#"[ "$here" = "$made" ] || fail"#,
+        "true || fail",
+        3,
+    ),
+    (
+        "no refusal of an empty digest",
+        r#"[ "${#made}" = 64 ] || fail"#,
+        "true || fail",
+        4,
+    ),
+    (
+        "an unreadable index read as an index without the version",
+        "'select(.vers == $v) | .cksum')",
+        "'select(.vers == $v) | .cksum' || true)",
+        5,
+    ),
+];
+
+#[test]
+fn lib_qa_033_the_publish_script_refuses_what_this_workflow_did_not_package() {
+    let Some(bash) = publish_script_runner() else {
+        return;
+    };
+    let scratch = PublishScratch::new();
+
+    // First the cases themselves, on the designed script: it passes each,
+    // and each weakened form of it ends one case wrongly.
+    let Some(designed) = publish_script(PUBLISH_DESIGNED) else {
+        panic!("LIB-QA-033: the designed publish job has no publish script");
+    };
+    for (n, case) in PUBLISH_CASES.iter().enumerate() {
+        assert_eq!(
+            publish_case_problems(&bash, &scratch, &format!("designed-{n}"), &designed, case),
+            Vec::<String>::new(),
+            "LIB-QA-033: the designed publish script, {}",
+            case.what
+        );
+    }
+    for (n, (what, from, to, case)) in PUBLISH_WEAKENED.iter().enumerate() {
+        assert_eq!(
+            designed.matches(from).count(),
+            1,
+            "LIB-QA-033: the mutation target `{from}` must occur exactly once"
+        );
+        let weakened = designed.replacen(from, to, 1);
+        let case = &PUBLISH_CASES[*case];
+        let problems =
+            publish_case_problems(&bash, &scratch, &format!("weakened-{n}"), &weakened, case);
+        assert!(
+            !problems.is_empty(),
+            "LIB-QA-033: a publish script with {what} must end the case \"{}\" wrongly",
+            case.what
+        );
+    }
+
+    // Then the publish step of release.yml.
+    let release = read(".github/workflows/release.yml").replace("\r\n", "\n");
+    let Some(script) = publish_script(&release) else {
+        panic!(
+            "LIB-QA-033: release.yml's `publish` job has no step with `CARGO_REGISTRY_TOKEN` \
+             and a `run: |` script"
+        );
+    };
+    assert_eq!(
+        script, designed,
+        "LIB-QA-033: release.yml's publish script must be the designed one, which the weakened \
+         forms above are made from"
+    );
+    let mut problems = Vec::new();
+    for (n, case) in PUBLISH_CASES.iter().enumerate() {
+        problems.extend(publish_case_problems(
+            &bash,
+            &scratch,
+            &format!("release-{n}"),
+            &script,
+            case,
+        ));
+    }
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-033: release.yml's publish step must publish only what `release checks` \
+         packaged: skip a version on crates.io with its SHA-256, stop for another SHA-256, \
+         for an empty one, for an index it cannot read and for a package it makes \
+         differently. Found: {problems:#?}"
+    );
+}
