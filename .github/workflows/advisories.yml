@@ -1,0 +1,31 @@
+name: advisories
+
+# LIB-QA-032: daily, and on demand, cargo-deny checks the workspace's lockfile and the
+# fuzz crate's against the RustSec advisories (and for yanked crates), so an advisory
+# published between pull requests is seen within a day. A failed run notifies the
+# maintainer; the fix is a dependency update through a pull request.
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    name: advisories (${{ matrix.manifest }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        manifest: [Cargo.toml, fuzz/Cargo.toml]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: ${{ matrix.manifest }}
+          command: check advisories

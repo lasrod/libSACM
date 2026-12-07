@@ -28,6 +28,7 @@ CI runs this on every pull request, and `main` requires it:
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo clippy -p sacm -- -D warnings
 cargo +1.85 check -p sacm --all-features --all-targets
 cargo test --workspace --all-features
 cargo test -p xtask
@@ -35,6 +36,15 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 cargo xtask matrix check
 cargo deny check
 python -m unittest discover -s .claude/hooks -p "test_*.py"
+```
+
+CodeQL (`codeql.yml`) and `zizmor` (a job of `ci.yml`) also run on every pull request, and
+`main` requires both. zizmor fails on any finding in the workflows or `dependabot.yml`: fix
+it, or ignore it inline with `# zizmor: ignore[<audit>] <reason>`. To run it locally:
+
+```sh
+cargo install zizmor --locked --version 1.33.1
+zizmor .
 ```
 
 ## Semver checks

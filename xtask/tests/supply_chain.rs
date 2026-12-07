@@ -15,6 +15,14 @@
 //! - LIB-SEC-016: each finding of a security review record has one
 //!   disposition, and `docs/security/README.md` lists each record with its
 //!   counts (slice 0110).
+//! - LIB-QA-028: `codeql.yml` analyses the code with the extended security
+//!   queries (slice 0112).
+//! - LIB-QA-029: `ci.yml`'s `zizmor` job fails on any finding, and every
+//!   zizmor ignore gives its reason.
+//! - LIB-QA-031: no checkout keeps the token, and no `run:` script expands a
+//!   workflow expression.
+//! - LIB-QA-032: `advisories.yml` checks both lockfiles daily, and every
+//!   Dependabot update waits seven days.
 //!
 //! The checks read the YAML line by line, as `repo_checks.rs` does. The
 //! LIB-QA-020 checks are also pinned by synthetic text; nothing on disk is changed.
@@ -2505,5 +2513,1793 @@ fn assert_index_controls(good: &str) {
             .iter()
             .any(|problem| problem.contains("no `## Review records` table")),
         "LIB-SEC-016: an index without the table must be reported; found {problems:#?}"
+    );
+}
+
+// ===========================================================================
+// Slice 0112: CI and SAST (LIB-QA-028, LIB-QA-029, LIB-QA-031, LIB-QA-032)
+// ===========================================================================
+
+const CI: &str = ".github/workflows/ci.yml";
+const CODEQL: &str = ".github/workflows/codeql.yml";
+const ADVISORIES: &str = ".github/workflows/advisories.yml";
+
+/// The start of the threat model's table row for the static analysers.
+const STATIC_ANALYSIS_ROW: &str = "| Static analysis |";
+
+/// `text` with its one occurrence of `from` replaced by `to`. Panics when
+/// `from` does not occur exactly once, so a mutation is never a no-op.
+fn swap(text: &str, from: &str, to: &str) -> String {
+    assert_eq!(
+        text.matches(from).count(),
+        1,
+        "mutation target `{from}` must occur exactly once"
+    );
+    text.replacen(from, to, 1)
+}
+
+/// Asserts that `check` reports each mutation `(what, text, marker)` of
+/// `good` exactly once, with a problem that holds `marker`.
+fn assert_each_reported(
+    row: &str,
+    check: impl Fn(&str) -> Vec<String>,
+    good: &str,
+    mutations: &[(&str, String, &str)],
+) {
+    for (what, mutated, marker) in mutations {
+        assert_ne!(
+            mutated, good,
+            "{row}: the mutation \"{what}\" must change the text"
+        );
+        let problems = check(mutated);
+        assert!(
+            problems.len() == 1 && problems[0].contains(marker),
+            "{row}: {what} must be reported once, naming `{marker}`; found {problems:#?}"
+        );
+    }
+}
+
+/// Whether the job `body` has the key `key`, on the job or on any of its steps.
+fn job_has_key(body: &[&str], key: &str) -> bool {
+    let head = format!("{key}:");
+    body.iter().any(|line| {
+        let text = without_comment(step_line(line));
+        text == head || text.starts_with(&format!("{head} "))
+    })
+}
+
+/// The lines under a workflow's top-level `on:` block; `None` when it has
+/// none, or an inline value.
+fn on_block<'a>(top: &[&'a str]) -> Option<Vec<&'a str>> {
+    match section(top, "on") {
+        Some((value, body)) if value.is_empty() => Some(body),
+        _ => None,
+    }
+}
+
+/// The schedule of an `on:` block that holds exactly one `- cron:`, unquoted.
+fn single_cron(on: &[&str]) -> Option<String> {
+    let (value, body) = section(on, "schedule")?;
+    match entries(&body).as_slice() {
+        [one] if value.is_empty() => one
+            .strip_prefix("- cron: ")
+            .map(|cron| cron.trim().trim_matches('"').trim_matches('\'').to_owned()),
+        _ => None,
+    }
+}
+
+/// The value of `key` under the job's `strategy:` / `matrix:`.
+fn matrix_value(body: &[&str], key: &str) -> Option<String> {
+    let (_, strategy) = section(body, "strategy")?;
+    let (_, matrix) = section(&strategy, "matrix")?;
+    section(&matrix, key).map(|(value, _)| value)
+}
+
+/// The commit a step's action is pinned to: the text after `@`.
+fn step_commit(step: &[&str]) -> Option<String> {
+    step_value(step, "uses")?
+        .split_once('@')
+        .map(|(_, commit)| commit.to_owned())
+}
+
+/// The entries of a step's `with:` map; empty when it has none.
+fn step_with(step: &[&str]) -> Vec<String> {
+    step_entry(step, "with").map_or_else(Vec::new, |(_, body)| {
+        entries(&body.iter().map(String::as_str).collect::<Vec<_>>())
+    })
+}
+
+/// What the threat model's `| Static analysis |` row lacks: the row itself,
+/// or the name of the row `id` in it.
+fn static_analysis_row_problems(threat_model: &str, id: &str) -> Vec<String> {
+    let rows: Vec<&str> = threat_model
+        .lines()
+        .filter(|line| line.trim().starts_with(STATIC_ANALYSIS_ROW))
+        .collect();
+    if rows.is_empty() {
+        return vec![format!(
+            "{THREAT_MODEL} has no table row starting `{STATIC_ANALYSIS_ROW}`"
+        )];
+    }
+    let mut problems = Vec::new();
+    require(
+        &mut problems,
+        rows.iter().any(|row| names_id(row, id)),
+        format!("{THREAT_MODEL}: the `{STATIC_ANALYSIS_ROW}` row does not name {id}"),
+    );
+    problems
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-028: CodeQL from a workflow, with the extended security queries
+// ---------------------------------------------------------------------------
+
+/// `.github/workflows/codeql.yml` as designed (slice 0112): the baseline of
+/// the control.
+const CODEQL_GOLDEN: &str = r#"name: CodeQL
+
+# LIB-QA-028: CodeQL on the workflows, the hook scripts and the Rust code, with the
+# extended security queries, on every pull request, on main and weekly. The three
+# `Analyze` checks are required on main, so the pull request trigger has no filter.
+# GitHub's default setup is off: it rejects results uploaded by a workflow.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # upload the results to code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, python, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+"#;
+
+/// The problems of `codeql.yml`: its triggers, its token, and the one job
+/// that analyses the three languages with the extended security queries.
+fn codeql_problems(codeql: &str) -> Vec<String> {
+    let top: Vec<&str> = codeql.lines().collect();
+    let mut problems = Vec::new();
+
+    match on_block(&top) {
+        Some(on) => {
+            let mut triggers = keys(&on);
+            triggers.sort();
+            require(
+                &mut problems,
+                triggers == ["pull_request", "push", "schedule"],
+                format!(
+                    "`on:` must hold exactly `push:`, `pull_request:` and `schedule:`, not \
+                     {triggers:?}"
+                ),
+            );
+            // A missing trigger is reported once, with the triggers above.
+            if let Some((value, body)) = section(&on, "push") {
+                require(
+                    &mut problems,
+                    value.is_empty() && entries(&body) == ["branches: [main]"],
+                    "`push:` must hold exactly `branches: [main]`",
+                );
+            }
+            if let Some((value, body)) = section(&on, "pull_request") {
+                require(
+                    &mut problems,
+                    value.is_empty() && body.is_empty(),
+                    format!(
+                        "`pull_request:` must take no filter, so that each `Analyze` check \
+                         always reports; found `{value}` {:?}",
+                        entries(&body)
+                    ),
+                );
+            }
+            if section(&on, "schedule").is_some() {
+                require(
+                    &mut problems,
+                    single_cron(&on).is_some(),
+                    "`schedule:` must hold exactly one `- cron:`",
+                );
+            }
+        }
+        None => problems.push("no top-level `on:` block".to_owned()),
+    }
+    require(
+        &mut problems,
+        permission_entries(&top).is_some_and(|e| e == ["contents: read"]),
+        "the top-level `permissions:` must be the block `contents: read`",
+    );
+    problems.extend(codeql_job_problems(&workflow_jobs(codeql)));
+    problems
+}
+
+/// The problems of `codeql.yml`'s one job, `analyze`.
+fn codeql_job_problems(jobs: &[(String, Vec<&str>)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let names: Vec<&str> = jobs.iter().map(|(name, _)| name.as_str()).collect();
+    require(
+        &mut problems,
+        names == ["analyze"],
+        format!("there must be one job, `analyze`, not {names:?}"),
+    );
+    let analyze = job(jobs, "analyze");
+    require(
+        &mut problems,
+        section(analyze, "name").is_some_and(|(v, _)| v == "Analyze (${{ matrix.language }})"),
+        "`analyze` must have `name: Analyze (${{ matrix.language }})` (the required checks)",
+    );
+    require(
+        &mut problems,
+        section(analyze, "runs-on").is_some_and(|(v, _)| v == "ubuntu-latest"),
+        "`analyze` must have `runs-on: ubuntu-latest`",
+    );
+    require(
+        &mut problems,
+        permission_entries(analyze)
+            .is_some_and(|e| e == ["contents: read", "security-events: write"]),
+        "`analyze` permissions must be exactly `contents: read` and `security-events: write`",
+    );
+    require(
+        &mut problems,
+        matrix_value(analyze, "language").as_deref() == Some("[actions, python, rust]"),
+        "the matrix of `analyze` must have `language: [actions, python, rust]`",
+    );
+    for key in ["if", "needs", "continue-on-error"] {
+        require(
+            &mut problems,
+            !job_has_key(analyze, key),
+            format!("`analyze` must have no `{key}:`, on the job or on a step"),
+        );
+    }
+    require(
+        &mut problems,
+        !job_has_key(analyze, "run"),
+        "`analyze` must have no `run:` step",
+    );
+    problems.extend(codeql_step_problems(analyze));
+    problems
+}
+
+/// The problems of the steps of `codeql.yml`'s `analyze` job.
+fn codeql_step_problems(analyze: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let steps = job_steps(analyze);
+    let actions: Vec<String> = steps.iter().map(|step| step_action(step)).collect();
+    require(
+        &mut problems,
+        actions
+            == [
+                "actions/checkout",
+                "github/codeql-action/init",
+                "github/codeql-action/analyze",
+            ],
+        format!(
+            "the steps of `analyze` must be `actions/checkout`, `github/codeql-action/init` \
+             and `github/codeql-action/analyze`, in order; found {actions:?}"
+        ),
+    );
+    let step_using = |action: &str| steps.iter().find(|step| step_action(step) == action);
+    let init = step_using("github/codeql-action/init");
+    for (key, value) in [
+        ("languages", "${{ matrix.language }}"),
+        ("build-mode", "none"),
+        ("queries", "security-extended"),
+    ] {
+        require(
+            &mut problems,
+            init.is_some_and(|step| step_nested(step, "with", key).as_deref() == Some(value)),
+            format!("the init step must have `{key}: {value}`"),
+        );
+    }
+    let analysis = step_using("github/codeql-action/analyze");
+    require(
+        &mut problems,
+        analysis.is_some_and(|step| {
+            step_nested(step, "with", "category").as_deref()
+                == Some("/language:${{ matrix.language }}")
+        }),
+        "the analyze step must have `category: /language:${{ matrix.language }}`",
+    );
+    let init_commit = init.and_then(|step| step_commit(step));
+    let analysis_commit = analysis.and_then(|step| step_commit(step));
+    require(
+        &mut problems,
+        init_commit.is_some() && init_commit == analysis_commit,
+        format!(
+            "init and analyze must be pinned to the same commit; found {init_commit:?} and \
+             {analysis_commit:?}"
+        ),
+    );
+    problems
+}
+
+#[test]
+fn lib_qa_028_codeql_runs_the_extended_security_queries_from_a_workflow() {
+    let mut problems = match read_optional(CODEQL) {
+        Some(codeql) => codeql_problems(&codeql),
+        None => vec![format!("{CODEQL} is missing")],
+    };
+    let threat_model = read_for("LIB-QA-028", THREAT_MODEL, "it names the control");
+    problems.extend(static_analysis_row_problems(&threat_model, "LIB-QA-028"));
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-028: {CODEQL} must analyse `actions`, `python` and `rust` with \
+         `build-mode: none` and `queries: security-extended`, on every pull request, on main \
+         and weekly, with a read-only token except `security-events: write`; {THREAT_MODEL} \
+         names it. Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_028_the_check_reports_each_weakened_form() {
+    let good = CODEQL_GOLDEN;
+    assert_eq!(
+        codeql_problems(good),
+        Vec::<String>::new(),
+        "LIB-QA-028: the designed codeql.yml has no problem"
+    );
+    assert_designed_workflow_is_clean("LIB-QA-028", "codeql.yml", good);
+
+    let init_commit = "init@915412ff23e8b7659517e607487dbeae018f2934";
+    let queries = "          queries: security-extended\n";
+    let runs_on = "    runs-on: ubuntu-latest\n";
+    let mutations = [
+        (
+            "a removed `queries:` line",
+            swap(good, queries, ""),
+            "`queries: security-extended`",
+        ),
+        (
+            "a commented-out `queries:` line",
+            swap(good, queries, "          # queries: security-extended\n"),
+            "`queries: security-extended`",
+        ),
+        (
+            "`queries: security-and-quality`",
+            swap(
+                good,
+                "queries: security-extended",
+                "queries: security-and-quality",
+            ),
+            "`queries: security-extended`",
+        ),
+        (
+            "a language removed from the matrix",
+            swap(good, "[actions, python, rust]", "[actions, rust]"),
+            "`language: [actions, python, rust]`",
+        ),
+        (
+            "`paths-ignore:` under `pull_request:`",
+            swap(
+                good,
+                "  pull_request:\n",
+                "  pull_request:\n    paths-ignore: [\"docs/**\"]\n",
+            ),
+            "`pull_request:` must take no filter",
+        ),
+        (
+            "`branches:` under `pull_request:`",
+            swap(
+                good,
+                "  pull_request:\n",
+                "  pull_request:\n    branches: [main]\n",
+            ),
+            "`pull_request:` must take no filter",
+        ),
+        (
+            "a removed `pull_request:`",
+            swap(good, "  pull_request:\n", ""),
+            "`on:` must hold exactly",
+        ),
+        (
+            "`build-mode: autobuild`",
+            swap(good, "build-mode: none", "build-mode: autobuild"),
+            "`build-mode: none`",
+        ),
+        (
+            "init and analyze at different commits",
+            swap(good, init_commit, &format!("init@{}", "0".repeat(40))),
+            "the same commit",
+        ),
+        (
+            "a missing `security-events: write`",
+            swap(
+                good,
+                "      security-events: write # upload the results to code scanning\n",
+                "",
+            ),
+            "`security-events: write`",
+        ),
+        (
+            "`continue-on-error: true` on the job",
+            swap(
+                good,
+                runs_on,
+                "    runs-on: ubuntu-latest\n    continue-on-error: true\n",
+            ),
+            "`continue-on-error:`",
+        ),
+        (
+            "`continue-on-error: true` on the analyze step",
+            swap(
+                good,
+                "        with:\n          category:",
+                "        continue-on-error: true\n        with:\n          category:",
+            ),
+            "`continue-on-error:`",
+        ),
+        (
+            "an `if:` on the job",
+            swap(
+                good,
+                runs_on,
+                "    runs-on: ubuntu-latest\n    if: github.event_name != 'pull_request'\n",
+            ),
+            "`if:`",
+        ),
+        (
+            "a weekly schedule removed",
+            swap(good, "  schedule:\n    - cron: \"0 6 * * 2\"\n", ""),
+            "`on:` must hold exactly",
+        ),
+        (
+            "a push to every branch",
+            swap(good, "  push:\n    branches: [main]\n", "  push:\n"),
+            "`push:` must hold exactly",
+        ),
+        (
+            "a writable top-level token",
+            swap(
+                good,
+                "permissions:\n  contents: read\n",
+                "permissions:\n  contents: read\n  security-events: write\n",
+            ),
+            "top-level `permissions:`",
+        ),
+    ];
+    assert_each_reported("LIB-QA-028", codeql_problems, good, &mutations);
+
+    // The threat model's row.
+    let row = "| Link | Control | Row |\n|---|---|---|\n\
+               | Static analysis | CodeQL and zizmor | LIB-QA-028, LIB-QA-029 |\n";
+    for id in ["LIB-QA-028", "LIB-QA-029"] {
+        assert_eq!(
+            static_analysis_row_problems(row, id),
+            Vec::<String>::new(),
+            "{id}: a `{STATIC_ANALYSIS_ROW}` row that names {id} has no problem"
+        );
+        let mutations = [
+            (
+                "a page without the row",
+                swap(row, STATIC_ANALYSIS_ROW, "| SAST |"),
+                "no table row starting",
+            ),
+            (
+                "a longer id",
+                swap(row, id, &format!("{id}0")),
+                "does not name",
+            ),
+            (
+                "the id in another row only",
+                format!("{}| CI | Pinned | {id} |\n", swap(row, id, "LIB-QA-020")),
+                "does not name",
+            ),
+        ];
+        assert_each_reported(
+            id,
+            |text| static_analysis_row_problems(text, id),
+            row,
+            &mutations,
+        );
+    }
+}
+
+/// The designed workflow `text` also passes the checks of the other rows:
+/// pinned actions and a read-only token (LIB-QA-020), no kept token and no
+/// expression in a script (LIB-QA-031).
+fn assert_designed_workflow_is_clean(row: &str, file: &str, text: &str) {
+    let mut problems = pin_problems(file, text);
+    problems.extend(permission_problems(file, text));
+    problems.extend(checkout_problems(file, text));
+    problems.extend(run_expression_problems(file, text));
+    assert_eq!(
+        problems,
+        Vec::<String>::new(),
+        "{row}: the designed {file} must pass the LIB-QA-020 and LIB-QA-031 checks"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-029: zizmor on every pull request
+// ---------------------------------------------------------------------------
+
+/// A `ci.yml` with the `zizmor` job as designed (slice 0112), after a job
+/// that has what `zizmor` must not have.
+const ZIZMOR_GOLDEN: &str = r"name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: changed paths
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+  msrv:
+    name: MSRV
+    needs: changes
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+  # LIB-QA-029: zizmor audits the workflows and dependabot.yml. Without Advanced Security
+  # the action prints the findings and fails on any; with it, it would only upload them.
+  # A required check, so it has no `changes` gate. The action pins zizmor by hash.
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+";
+
+/// The zizmor configuration files; none may exist, so that a finding is
+/// ignored only inline, with its reason.
+const ZIZMOR_CONFIGS: [&str; 4] = [
+    "zizmor.yml",
+    "zizmor.yaml",
+    ".github/zizmor.yml",
+    ".github/zizmor.yaml",
+];
+
+/// The problems of `ci.yml`'s `zizmor` job: it must always run, and fail on
+/// any finding.
+fn zizmor_job_problems(ci: &str) -> Vec<String> {
+    let jobs = workflow_jobs(ci);
+    if !jobs.iter().any(|(name, _)| name == "zizmor") {
+        return vec!["ci.yml has no `zizmor` job".to_owned()];
+    }
+    let zizmor = job(&jobs, "zizmor");
+    let mut problems = Vec::new();
+    for (key, value) in [("name", "zizmor"), ("runs-on", "ubuntu-latest")] {
+        require(
+            &mut problems,
+            section(zizmor, key).is_some_and(|(v, _)| v == value),
+            format!("the `zizmor` job must have `{key}: {value}`"),
+        );
+    }
+    for key in ["needs", "if", "continue-on-error", "permissions"] {
+        require(
+            &mut problems,
+            !job_has_key(zizmor, key),
+            format!(
+                "the `zizmor` job must have no `{key}:`, on the job or on a step: it is a \
+                 required check that fails on any finding"
+            ),
+        );
+    }
+    let steps = job_steps(zizmor);
+    let actions: Vec<String> = steps.iter().map(|step| step_action(step)).collect();
+    require(
+        &mut problems,
+        actions == ["actions/checkout", "zizmorcore/zizmor-action"],
+        format!(
+            "the `zizmor` job must have exactly two steps, `actions/checkout` then \
+             `zizmorcore/zizmor-action`; found {actions:?}"
+        ),
+    );
+    let with: Vec<Vec<String>> = steps
+        .iter()
+        .filter(|step| step_action(step) == "zizmorcore/zizmor-action")
+        .map(|step| step_with(step))
+        .collect();
+    require(
+        &mut problems,
+        with.len() == 1 && with[0] == ["advanced-security: false"],
+        format!(
+            "the `with:` of the zizmor step must hold exactly `advanced-security: false`, so \
+             that a finding fails the job; found {with:?}"
+        ),
+    );
+    problems
+}
+
+/// Every `zizmor: ignore[` of `text` that is not
+/// `# zizmor: ignore[<names>] <reason>`, as `<file>:<line>: …`.
+fn zizmor_ignore_problems(file: &str, text: &str) -> Vec<String> {
+    const IGNORE: &str = "zizmor: ignore[";
+    let mut problems = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        for (at, _) in line.match_indices(IGNORE) {
+            let well_formed = line[..at].ends_with("# ")
+                && line[at + IGNORE.len()..]
+                    .split_once(']')
+                    .is_some_and(|(names, reason)| {
+                        !names.is_empty()
+                            && names
+                                .chars()
+                                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ','))
+                            && reason.starts_with(' ')
+                            && reason.chars().any(char::is_alphabetic)
+                    });
+            require(
+                &mut problems,
+                well_formed,
+                format!(
+                    "{file}:{}: a zizmor ignore must be `# zizmor: ignore[<audit>] <reason>`: \
+                     `{}`",
+                    i + 1,
+                    line.trim()
+                ),
+            );
+        }
+    }
+    problems
+}
+
+/// The zizmor configuration files that `exists` finds.
+fn zizmor_config_problems(exists: impl Fn(&str) -> bool) -> Vec<String> {
+    ZIZMOR_CONFIGS
+        .iter()
+        .filter(|path| exists(path))
+        .map(|path| format!("{path} exists: a finding is fixed, or ignored inline with its reason"))
+        .collect()
+}
+
+#[test]
+fn lib_qa_029_ci_runs_zizmor_so_that_a_finding_fails() {
+    let ci = read_for("LIB-QA-029", CI, "its `zizmor` job audits the workflows");
+    let mut problems = zizmor_job_problems(&ci);
+    let threat_model = read_for("LIB-QA-029", THREAT_MODEL, "it names the control");
+    problems.extend(static_analysis_row_problems(&threat_model, "LIB-QA-029"));
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-029: {CI} must have a `zizmor` job that always runs `zizmorcore/zizmor-action` \
+         with `advanced-security: false`, so that any finding fails it; {THREAT_MODEL} names \
+         it. Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_029_every_zizmor_ignore_gives_its_reason() {
+    let mut files = workflows();
+    files.push((
+        DEPENDABOT.to_owned(),
+        read_for("LIB-QA-029", DEPENDABOT, "zizmor audits it too"),
+    ));
+    let mut problems: Vec<String> = files
+        .iter()
+        .flat_map(|(file, text)| zizmor_ignore_problems(file, text))
+        .collect();
+    problems.extend(zizmor_config_problems(|path| {
+        repository_root().join(path).exists()
+    }));
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-029: every zizmor ignore is inline, `# zizmor: ignore[<audit>] <reason>`, and \
+         there is no zizmor configuration file. Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_029_the_checks_report_each_weakened_form() {
+    let good = ZIZMOR_GOLDEN;
+    assert_eq!(
+        zizmor_job_problems(good),
+        Vec::<String>::new(),
+        "LIB-QA-029: the designed `zizmor` job has no problem"
+    );
+    assert_designed_workflow_is_clean("LIB-QA-029", "ci.yml", good);
+
+    let advanced = "          advanced-security: false\n";
+    let name = "    name: zizmor\n";
+    let with = "`advanced-security: false`";
+    let added = |input: &str| swap(good, advanced, &format!("{advanced}          {input}\n"));
+    let on_job = |line: &str| swap(good, name, &format!("{name}    {line}\n"));
+    let mutations = [
+        (
+            "a removed `advanced-security: false`",
+            swap(good, advanced, ""),
+            with,
+        ),
+        (
+            "a removed `with:`",
+            swap(good, &format!("        with:\n{advanced}"), ""),
+            with,
+        ),
+        (
+            "a commented-out `advanced-security: false`",
+            swap(good, advanced, "          # advanced-security: false\n"),
+            with,
+        ),
+        (
+            "`advanced-security: true`",
+            swap(good, "advanced-security: false", "advanced-security: true"),
+            with,
+        ),
+        (
+            "an added `min-severity:`",
+            added("min-severity: high"),
+            with,
+        ),
+        ("an added `persona:`", added("persona: auditor"), with),
+        (
+            "an added `online-audits: false`",
+            added("online-audits: false"),
+            with,
+        ),
+        ("an added `config:`", added("config: zizmor.yml"), with),
+        (
+            "`continue-on-error: true` on the job",
+            on_job("continue-on-error: true"),
+            "`continue-on-error:`",
+        ),
+        (
+            "`continue-on-error: true` on the zizmor step",
+            swap(
+                good,
+                &format!("        with:\n{advanced}"),
+                &format!("        continue-on-error: true\n        with:\n{advanced}"),
+            ),
+            "`continue-on-error:`",
+        ),
+        (
+            "an `if:` on the job",
+            on_job("if: github.event_name == 'pull_request'"),
+            "`if:`",
+        ),
+        ("`needs: changes`", on_job("needs: changes"), "`needs:`"),
+        (
+            "`permissions:` on the job",
+            on_job("permissions: write-all"),
+            "`permissions:`",
+        ),
+        (
+            "a third step",
+            format!("{good}      - uses: actions/upload-artifact@{SHA} # v7.0.2\n"),
+            "exactly two steps",
+        ),
+        (
+            "another runner",
+            swap(
+                good,
+                "    name: zizmor\n    runs-on: ubuntu-latest\n",
+                "    name: zizmor\n    runs-on: windows-latest\n",
+            ),
+            "`runs-on: ubuntu-latest`",
+        ),
+        (
+            "a job of another name",
+            swap(good, "  zizmor:\n", "  audit:\n"),
+            "no `zizmor` job",
+        ),
+        (
+            "a commented-out job",
+            swap(good, "  zizmor:\n", "  # zizmor:\n"),
+            "no `zizmor` job",
+        ),
+    ];
+    assert_each_reported("LIB-QA-029", zizmor_job_problems, good, &mutations);
+
+    assert_zizmor_ignore_controls();
+}
+
+/// An ignore with no reason is reported at its line; one with a reason is
+/// not, commented out or not. A configuration file is reported.
+fn assert_zizmor_ignore_controls() {
+    let checkout = format!("      - uses: actions/checkout@{SHA}");
+    let reported = [
+        format!("{checkout} # zizmor: ignore[artipacked]"),
+        format!("{checkout} # zizmor: ignore[artipacked] "),
+        format!("{checkout} # zizmor: ignore[artipacked] --"),
+        format!("{checkout} # zizmor: ignore[] the job pushes"),
+        format!("{checkout} # zizmor: ignore[artipacked the job pushes"),
+        format!("{checkout} #zizmor: ignore[artipacked] the job pushes"),
+        "      # - run: x # zizmor: ignore[template-injection]".to_owned(),
+    ];
+    for step in &reported {
+        let text = synthetic_workflow("permissions:\n  contents: read", step);
+        let line = text.lines().count();
+        let problems = zizmor_ignore_problems("w.yml", &text);
+        assert!(
+            problems.len() == 1 && problems[0].starts_with(&format!("w.yml:{line}: ")),
+            "LIB-QA-029: `{step}` gives no reason and must be reported once, at w.yml:{line}; \
+             found {problems:#?}"
+        );
+    }
+    let accepted = [
+        format!("{checkout} # zizmor: ignore[artipacked] the job pushes the tag"),
+        format!("{checkout} # zizmor: ignore[artipacked,unpinned-uses] the job pushes the tag"),
+        "      # zizmor: ignore[artipacked] the job pushes the tag".to_owned(),
+        "      # - uses: a/b@v1 # zizmor: ignore[unpinned-uses] the vendor publishes no tag"
+            .to_owned(),
+        "      - run: zizmor . # the local run".to_owned(),
+    ];
+    for step in &accepted {
+        let text = synthetic_workflow("permissions:\n  contents: read", step);
+        assert_eq!(
+            zizmor_ignore_problems("w.yml", &text),
+            Vec::<String>::new(),
+            "LIB-QA-029: `{step}` has no ignore without a reason, but was reported"
+        );
+    }
+
+    assert_eq!(
+        zizmor_config_problems(|_| false),
+        Vec::<String>::new(),
+        "LIB-QA-029: no configuration file, no problem"
+    );
+    for config in ZIZMOR_CONFIGS {
+        let problems = zizmor_config_problems(|path| path == config);
+        assert!(
+            problems.len() == 1 && problems[0].starts_with(&format!("{config} exists")),
+            "LIB-QA-029: the configuration file {config} must be reported once; found \
+             {problems:#?}"
+        );
+    }
+    for config in ["zizmor.yml", ".github/zizmor.yml"] {
+        assert!(
+            ZIZMOR_CONFIGS.contains(&config),
+            "LIB-QA-029: {config} must be one of the files the check looks for"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-031: no kept token, no expression in a script
+// ---------------------------------------------------------------------------
+
+/// The number of `uses: actions/checkout` lines of a workflow.
+fn checkout_count(text: &str) -> usize {
+    uses_lines(text)
+        .iter()
+        .filter(|(_, _, value)| {
+            let value = value.trim_start();
+            value == "actions/checkout" || value.starts_with("actions/checkout@")
+        })
+        .count()
+}
+
+/// Every `actions/checkout` step of the workflow `file` that lacks
+/// `persist-credentials: false` under `with:`, as `<file>: job `<job>`: …`;
+/// and a checkout line that is not read as a step of a job.
+fn checkout_problems(file: &str, text: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut found = 0;
+    for (name, body) in &workflow_jobs(text) {
+        for step in job_steps(body) {
+            if step_action(&step) != "actions/checkout" {
+                continue;
+            }
+            found += 1;
+            let kept = step_nested(&step, "with", "persist-credentials");
+            let has = kept.as_ref().map_or_else(
+                || "no `persist-credentials` under `with:`".to_owned(),
+                |value| format!("`persist-credentials: {value}`"),
+            );
+            require(
+                &mut problems,
+                kept.as_deref() == Some("false"),
+                format!(
+                    "{file}: job `{name}`: the checkout has {has}; it needs \
+                     `persist-credentials: false` under `with:`, or it keeps the token"
+                ),
+            );
+        }
+    }
+    let written = checkout_count(text);
+    require(
+        &mut problems,
+        found == written,
+        format!(
+            "{file}: {written} `uses: actions/checkout` line(s), but {found} read as steps of \
+             a job (six spaces deep under `steps:`); the check cannot see the others"
+        ),
+    );
+    problems
+}
+
+/// The `run:` scripts of a workflow, at any depth: the line number of the
+/// key, the job, and the script with its shell comments. A commented-out
+/// `run:` is not a script.
+fn run_scripts(text: &str) -> Vec<(usize, String, String)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut runs = Vec::new();
+    let mut job = String::new();
+    let mut in_jobs = false;
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let trimmed = line.trim();
+        i += 1;
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if indent(line) == 0 {
+            in_jobs = without_comment(trimmed) == "jobs:";
+            continue;
+        }
+        if in_jobs && indent(line) == 2 {
+            if let Some(name) = without_comment(trimmed).strip_suffix(':') {
+                name.clone_into(&mut job);
+            }
+            continue;
+        }
+        let item = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+        let Some(value) = item.strip_prefix("run:") else {
+            continue;
+        };
+        let number = i;
+        let depth = indent(line) + (trimmed.len() - item.len());
+        let mut script = value.trim().to_owned();
+        // The lines of a block, or the continuation of a plain value.
+        while i < lines.len() && (lines[i].trim().is_empty() || indent(lines[i]) > depth) {
+            script.push('\n');
+            script.push_str(lines[i]);
+            i += 1;
+        }
+        runs.push((number, job.clone(), script));
+    }
+    runs
+}
+
+/// Every `run:` script of the workflow `file` that holds `${{`, as
+/// `<file>:<line>: job `<job>`: …`.
+fn run_expression_problems(file: &str, text: &str) -> Vec<String> {
+    run_scripts(text)
+        .into_iter()
+        .filter(|(_, _, script)| script.contains("${{"))
+        .map(|(line, job, _)| {
+            format!(
+                "{file}:{line}: job `{job}`: the `run:` script holds `${{{{`; pass the value \
+                 through `env:`, or use a variable the runner sets"
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn lib_qa_031_no_checkout_keeps_the_token() {
+    let workflows = workflows();
+    let found: usize = workflows.iter().map(|(_, text)| checkout_count(text)).sum();
+    assert!(
+        found > 0,
+        "LIB-QA-031: no `uses: actions/checkout` found in {WORKFLOWS}/*.yml; the check would \
+         be vacuous"
+    );
+    let mut problems: Vec<String> = workflows
+        .iter()
+        .flat_map(|(file, text)| checkout_problems(file, text))
+        .collect();
+    let threat_model = read_for("LIB-QA-031", THREAT_MODEL, "it names the control");
+    require(
+        &mut problems,
+        names_id(&threat_model, "LIB-QA-031"),
+        format!("{THREAT_MODEL} does not name LIB-QA-031"),
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-031: every `actions/checkout` step needs `persist-credentials: false` under \
+         `with:`, and {THREAT_MODEL} names the row. Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_031_no_run_script_expands_a_workflow_expression() {
+    let workflows = workflows();
+    let found: usize = workflows
+        .iter()
+        .map(|(_, text)| run_scripts(text).len())
+        .sum();
+    assert!(
+        found > 0,
+        "LIB-QA-031: no `run:` found in {WORKFLOWS}/*.yml; the check would be vacuous"
+    );
+    let problems: Vec<String> = workflows
+        .iter()
+        .flat_map(|(file, text)| run_expression_problems(file, text))
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-031: no `run:` script may hold `${{{{`: a value comes through `env:`, or from \
+         a variable the runner sets (`$GITHUB_WORKSPACE`). Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_031_the_checks_report_each_kept_token_or_expanded_expression() {
+    assert_checkout_controls();
+    assert_run_expression_controls();
+}
+
+/// Each checkout that keeps the token is reported once, with its job; one
+/// with `persist-credentials: false` under `with:` is not.
+fn assert_checkout_controls() {
+    let read_only = "permissions:\n  contents: read";
+    let checkout = format!("      - uses: actions/checkout@{SHA} # v7.0.1");
+    let reported = [
+        ("a checkout with no `with:`", checkout.clone()),
+        (
+            "`fetch-depth: 0` only",
+            format!("{checkout}\n        with:\n          fetch-depth: 0"),
+        ),
+        (
+            "`persist-credentials: true`",
+            format!("{checkout}\n        with:\n          persist-credentials: true"),
+        ),
+        (
+            "a quoted `\"false\"`",
+            format!("{checkout}\n        with:\n          persist-credentials: \"false\""),
+        ),
+        (
+            "a commented-out `persist-credentials: false`",
+            format!(
+                "{checkout}\n        with:\n          fetch-depth: 0\n          \
+                 # persist-credentials: false"
+            ),
+        ),
+        (
+            "`persist-credentials: false` beside `with:`, not under it",
+            format!(
+                "{checkout}\n        persist-credentials: false\n        with:\n          \
+                 fetch-depth: 0"
+            ),
+        ),
+        (
+            "a checkout under `- name:` with no `with:`",
+            format!("      - name: x\n        uses: actions/checkout@{SHA} # v7.0.1"),
+        ),
+        (
+            "a checkout whose `if:` follows, with no `with:`",
+            format!("{checkout}\n        if: always()"),
+        ),
+    ];
+    for (what, step) in &reported {
+        let text = synthetic_workflow(read_only, step);
+        let problems = checkout_problems("w.yml", &text);
+        assert!(
+            problems.len() == 1 && problems[0].starts_with("w.yml: job `a`: "),
+            "LIB-QA-031: {what} must be reported once, as `w.yml: job `a`: …`; found \
+             {problems:#?}"
+        );
+    }
+    // Two jobs: each is named.
+    let two = format!(
+        "{checkout}\n        with:\n          persist-credentials: false\n  b:\n    runs-on: \
+         ubuntu-latest\n    steps:\n{checkout}"
+    );
+    let problems = checkout_problems("w.yml", &synthetic_workflow(read_only, &two));
+    assert!(
+        problems.len() == 1 && problems[0].starts_with("w.yml: job `b`: "),
+        "LIB-QA-031: the second job's checkout must be reported once, as `w.yml: job `b`: …`; \
+         found {problems:#?}"
+    );
+    // A checkout the line-by-line reader does not see as a step is reported,
+    // not passed over.
+    let shallow = format!(
+        "name: t\non: push\n{read_only}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n    \
+         - uses: actions/checkout@{SHA} # v7.0.1\n      with:\n        persist-credentials: \
+         false\n"
+    );
+    let problems = checkout_problems("w.yml", &shallow);
+    assert!(
+        problems.len() == 1 && problems[0].contains("the check cannot see"),
+        "LIB-QA-031: a checkout that is not six spaces deep must be reported, not skipped; \
+         found {problems:#?}"
+    );
+
+    let accepted = [
+        format!("{checkout}\n        with:\n          persist-credentials: false"),
+        format!(
+            "{checkout}\n        with:\n          fetch-depth: 0\n          \
+             persist-credentials: false"
+        ),
+        format!(
+            "{checkout}\n        if: always()\n        with:\n          persist-credentials: \
+             false # no push"
+        ),
+        format!(
+            "      - name: x\n        uses: actions/checkout@{SHA} # v7.0.1\n        with:\n          \
+             persist-credentials: false"
+        ),
+        format!("      - uses: actions/cache@{SHA} # v6.1.0\n        with:\n          path: x"),
+        "      # - uses: actions/checkout@v7".to_owned(),
+    ];
+    for step in &accepted {
+        let text = synthetic_workflow(read_only, step);
+        assert_eq!(
+            checkout_problems("w.yml", &text),
+            Vec::<String>::new(),
+            "LIB-QA-031: this step keeps no token, but was reported:\n{step}"
+        );
+    }
+}
+
+/// Each `run:` that holds `${{` is reported once, at its line and with its
+/// job; an expression in `env:`, `with:`, `if:` or `name:` is not.
+fn assert_run_expression_controls() {
+    let read_only = "permissions:\n  contents: read";
+    let reported = [
+        (
+            "an inline `run:`",
+            "      - run: echo ${{ github.ref }}".to_owned(),
+        ),
+        (
+            "a block `run: |`",
+            "      - run: |\n          echo a\n          echo ${{ matrix.x }}".to_owned(),
+        ),
+        (
+            "a block after a blank line",
+            "      - run: |\n          echo a\n\n          echo ${{ matrix.x }}".to_owned(),
+        ),
+        (
+            "a folded `run: >`",
+            "      - run: >\n          echo a\n          ${{ matrix.x }}".to_owned(),
+        ),
+        (
+            "a shell comment in a block",
+            "      - run: |\n          # ${{ github.event.pull_request.title }}\n          echo a"
+                .to_owned(),
+        ),
+        (
+            "a `run:` under `- name:`",
+            "      - name: x\n        run: echo ${{ github.ref }}".to_owned(),
+        ),
+        (
+            "a `run:` after `env:`",
+            "      - env:\n          X: ${{ matrix.x }}\n        run: echo \"$X\" ${{ matrix.x }}"
+                .to_owned(),
+        ),
+        (
+            "a quoted expression",
+            "      - run: echo \"${{ github.workspace }}/fuzz\"".to_owned(),
+        ),
+    ];
+    for (what, step) in &reported {
+        let text = synthetic_workflow(read_only, step);
+        let before = text.lines().count() - step.lines().count();
+        let at = step
+            .lines()
+            .position(|line| line.contains("run:"))
+            .expect("the control step has a `run:`");
+        let prefix = format!("w.yml:{}: job `a`: ", before + at + 1);
+        let problems = run_expression_problems("w.yml", &text);
+        assert!(
+            problems.len() == 1 && problems[0].starts_with(&prefix),
+            "LIB-QA-031: {what} holding `${{{{` must be reported once, as `{prefix}…`; found \
+             {problems:#?}"
+        );
+    }
+    assert_run_expression_accepted();
+}
+
+/// An expression in `env:`, `with:`, `if:` or `name:`, and a `run:` of shell
+/// variables only, are not reported.
+fn assert_run_expression_accepted() {
+    let read_only = "permissions:\n  contents: read";
+    let accepted = [
+        (
+            "`${{ }}` in `env:`",
+            "      - env:\n          X: ${{ matrix.x }}\n        run: echo \"$X\"".to_owned(),
+            1,
+        ),
+        (
+            "`${{ }}` in an `env:` after the `run:`",
+            "      - run: echo \"$X\"\n        env:\n          X: ${{ matrix.x }}".to_owned(),
+            1,
+        ),
+        (
+            "`${{ }}` in `with:`",
+            format!(
+                "      - uses: actions/cache@{SHA} # v6.1.0\n        with:\n          key: \
+                 k-${{{{ github.run_id }}}}"
+            ),
+            0,
+        ),
+        (
+            "`${{ }}` in `if:`",
+            "      - run: echo a\n        if: ${{ !cancelled() }}".to_owned(),
+            1,
+        ),
+        (
+            "`${{ }}` in `name:`",
+            "      - name: shard ${{ matrix.shard }}\n        run: echo a".to_owned(),
+            1,
+        ),
+        (
+            "a `run:` that names `$GITHUB_WORKSPACE`",
+            "      - run: cargo fuzz run xmi_read \"$GITHUB_WORKSPACE/fuzz/corpus/xmi_read\" -- \
+             \"-dict=$GITHUB_WORKSPACE/fuzz/xmi.dict\""
+                .to_owned(),
+            1,
+        ),
+        (
+            "a block of shell variables",
+            "      - run: |\n          set -u\n          echo \"${X:-}\" \"${Y}\"".to_owned(),
+            1,
+        ),
+        (
+            "a commented-out `run:`",
+            "      # - run: echo ${{ github.ref }}\n      - run: echo a".to_owned(),
+            1,
+        ),
+    ];
+    for (what, step, runs) in &accepted {
+        let text = synthetic_workflow(read_only, step);
+        assert_eq!(
+            run_scripts(&text).len(),
+            *runs,
+            "LIB-QA-031: {what}: the control has {runs} `run:` script(s)"
+        );
+        assert_eq!(
+            run_expression_problems("w.yml", &text),
+            Vec::<String>::new(),
+            "LIB-QA-031: {what} expands nothing in a script, but was reported"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-032: a daily advisory check of both lockfiles; Dependabot's cooldown
+// ---------------------------------------------------------------------------
+
+/// `.github/workflows/advisories.yml` as designed (slice 0112): the baseline
+/// of the control.
+const ADVISORIES_GOLDEN: &str = r#"name: advisories
+
+# LIB-QA-032: daily, and on demand, cargo-deny checks the workspace's lockfile and the
+# fuzz crate's against the RustSec advisories (and for yanked crates), so an advisory
+# published between pull requests is seen within a day. A failed run notifies the
+# maintainer; the fix is a dependency update through a pull request.
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    name: advisories (${{ matrix.manifest }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        manifest: [Cargo.toml, fuzz/Cargo.toml]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: ${{ matrix.manifest }}
+          command: check advisories
+"#;
+
+/// The updates Dependabot must make: `(package-ecosystem, directory)`.
+const DEPENDABOT_UPDATES: [(&str, &str); 3] =
+    [("cargo", "/"), ("cargo", "/fuzz"), ("github-actions", "/")];
+
+/// The commit `advisories.yml` pins `EmbarkStudios/cargo-deny-action` to.
+const DENY_COMMIT: &str = "bb119f768ea239e765aeaef5769558d4f21213aa";
+
+/// The cooldown of an update, as designed.
+const COOLDOWN: &str = "    cooldown:\n      default-days: 7\n";
+
+/// `.github/dependabot.yml` as designed, with `cooldowns` as the text after
+/// the `schedule:` of each of the three updates, in the order of
+/// [`DEPENDABOT_UPDATES`].
+fn dependabot_with(cooldowns: [&str; 3]) -> String {
+    let [root, fuzz, actions] = cooldowns;
+    format!(
+        "version: 2\nupdates:\n  - package-ecosystem: cargo\n    directory: /\n    schedule:\n      \
+         interval: weekly\n{root}    groups:\n      cargo-minor:\n        update-types: [minor, \
+         patch]\n    ignore:\n      # proptest 1.12 needs Rust 1.88; the MSRV is 1.85.\n      \
+         - dependency-name: proptest\n        versions: [\">= 1.12\"]\n  \
+         # The fuzz crate has its own workspace and Cargo.lock.\n  \
+         - package-ecosystem: cargo\n    directory: /fuzz\n    schedule:\n      interval: \
+         weekly\n{fuzz}    groups:\n      fuzz-cargo-minor:\n        update-types: [minor, \
+         patch]\n  - package-ecosystem: github-actions\n    directory: /\n    schedule:\n      \
+         interval: weekly\n{actions}    groups:\n      github-actions:\n        patterns: \
+         [\"*\"]\n"
+    )
+}
+
+/// The problems of `advisories.yml`: it runs daily and on demand, and its
+/// one job checks both lockfiles for advisories.
+fn advisories_problems(advisories: &str) -> Vec<String> {
+    let top: Vec<&str> = advisories.lines().collect();
+    let mut problems = Vec::new();
+
+    match on_block(&top) {
+        Some(on) => {
+            let mut triggers = keys(&on);
+            triggers.sort();
+            require(
+                &mut problems,
+                triggers == ["schedule", "workflow_dispatch"],
+                format!(
+                    "`on:` must hold exactly `schedule:` and `workflow_dispatch:`, not \
+                     {triggers:?}"
+                ),
+            );
+            // A missing `schedule:` is reported once, with the triggers above.
+            if section(&on, "schedule").is_some() {
+                let cron = single_cron(&on);
+                require(
+                    &mut problems,
+                    cron.as_ref().is_some_and(|cron| {
+                        let fields: Vec<&str> = cron.split_whitespace().collect();
+                        fields.len() == 5 && fields[2..] == ["*", "*", "*"]
+                    }),
+                    format!(
+                        "`schedule:` must hold exactly one `- cron:` whose last three fields \
+                         are `* * *` (daily); found {cron:?}"
+                    ),
+                );
+            }
+        }
+        None => problems.push("no top-level `on:` block".to_owned()),
+    }
+    require(
+        &mut problems,
+        permission_entries(&top).is_some_and(|e| e == ["contents: read"]),
+        "the top-level `permissions:` must be the block `contents: read`",
+    );
+
+    let jobs = workflow_jobs(advisories);
+    let names: Vec<&str> = jobs.iter().map(|(name, _)| name.as_str()).collect();
+    require(
+        &mut problems,
+        names.len() == 1,
+        format!("there must be one job, not {names:?}"),
+    );
+    let Some((_, body)) = jobs.first() else {
+        return problems;
+    };
+    require(
+        &mut problems,
+        matrix_value(body, "manifest").as_deref() == Some("[Cargo.toml, fuzz/Cargo.toml]"),
+        "the matrix of the job must have `manifest: [Cargo.toml, fuzz/Cargo.toml]`",
+    );
+    for key in ["if", "needs", "continue-on-error"] {
+        require(
+            &mut problems,
+            !job_has_key(body, key),
+            format!("the job must have no `{key}:`, on the job or on a step"),
+        );
+    }
+    let deny: Vec<Vec<&str>> = job_steps(body)
+        .into_iter()
+        .filter(|step| step_action(step) == "EmbarkStudios/cargo-deny-action")
+        .collect();
+    require(
+        &mut problems,
+        deny.len() == 1,
+        format!(
+            "the job must have one step using `EmbarkStudios/cargo-deny-action`, not {}",
+            deny.len()
+        ),
+    );
+    for (key, value) in [
+        ("manifest-path", "${{ matrix.manifest }}"),
+        ("command", "check advisories"),
+    ] {
+        require(
+            &mut problems,
+            deny.iter()
+                .all(|step| step_nested(step, "with", key).as_deref() == Some(value)),
+            format!("the cargo-deny step must have `{key}: {value}`"),
+        );
+    }
+    problems
+}
+
+/// The updates of a Dependabot configuration, each with its lines.
+fn dependabot_updates(text: &str) -> Vec<Vec<&str>> {
+    let lines: Vec<&str> = text.lines().collect();
+    let Some((_, body)) = section(&lines, "updates") else {
+        return Vec::new();
+    };
+    let Some(depth) = body.iter().map(|line| indent(line)).min() else {
+        return Vec::new();
+    };
+    let mut updates: Vec<Vec<&str>> = Vec::new();
+    for line in body {
+        if indent(line) == depth && line.trim_start().starts_with("- ") {
+            updates.push(vec![line]);
+        } else if let Some(update) = updates.last_mut() {
+            update.push(line);
+        }
+    }
+    updates
+}
+
+/// The problems of `dependabot.yml`'s cooldowns: each update of
+/// [`DEPENDABOT_UPDATES`] must exist, and every update must wait seven days
+/// or more.
+fn dependabot_cooldown_problems(text: &str) -> Vec<String> {
+    let unquoted = |value: String| value.trim_matches('"').trim_matches('\'').to_owned();
+    let updates: Vec<(String, String, Option<String>)> = dependabot_updates(text)
+        .iter()
+        .map(|update| {
+            (
+                unquoted(step_value(update, "package-ecosystem").unwrap_or_default()),
+                unquoted(step_value(update, "directory").unwrap_or_default()),
+                step_nested(update, "cooldown", "default-days"),
+            )
+        })
+        .collect();
+    let mut problems = Vec::new();
+    for (ecosystem, directory) in DEPENDABOT_UPDATES {
+        require(
+            &mut problems,
+            updates
+                .iter()
+                .any(|(e, d, _)| e == ecosystem && d == directory),
+            format!("{DEPENDABOT}: no update for (`{ecosystem}`, `{directory}`)"),
+        );
+    }
+    for (ecosystem, directory, days) in &updates {
+        let waits = days.as_ref().is_some_and(|days| {
+            !days.is_empty()
+                && days.bytes().all(|b| b.is_ascii_digit())
+                && days.parse::<u32>().is_ok_and(|days| days >= 7)
+        });
+        let has = days.as_ref().map_or_else(
+            || "no `cooldown:` with `default-days:`".to_owned(),
+            |days| format!("`default-days: {days}`"),
+        );
+        require(
+            &mut problems,
+            waits,
+            format!(
+                "{DEPENDABOT}: update (`{ecosystem}`, `{directory}`) has {has}; it needs \
+                 `cooldown:` with `default-days:` of 7 or more"
+            ),
+        );
+    }
+    problems
+}
+
+#[test]
+fn lib_qa_032_a_daily_workflow_checks_both_lockfiles_for_advisories() {
+    let mut problems = match read_optional(ADVISORIES) {
+        Some(advisories) => advisories_problems(&advisories),
+        None => vec![format!("{ADVISORIES} is missing")],
+    };
+    let threat_model = read_for("LIB-QA-032", THREAT_MODEL, "it names the control");
+    require(
+        &mut problems,
+        names_id(&threat_model, "LIB-QA-032"),
+        format!("{THREAT_MODEL} does not name LIB-QA-032"),
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-032: {ADVISORIES} must run `cargo deny check advisories` daily, and on \
+         demand, on `Cargo.toml` and on `fuzz/Cargo.toml`; {THREAT_MODEL} names the row. \
+         Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_032_every_dependabot_update_waits_seven_days() {
+    let dependabot = read_for("LIB-QA-032", DEPENDABOT, "it sets each update's cooldown");
+    let problems = dependabot_cooldown_problems(&dependabot);
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-032: {DEPENDABOT} must update (`cargo`, `/`), (`cargo`, `/fuzz`) and \
+         (`github-actions`, `/`), each with `cooldown:` and `default-days:` of 7 or more. \
+         Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_032_the_checks_report_a_missing_lockfile_or_cooldown() {
+    assert_advisories_controls();
+    assert_cooldown_controls();
+}
+
+/// Each weakened `advisories.yml` is reported once.
+fn assert_advisories_controls() {
+    let good = ADVISORIES_GOLDEN;
+    assert_eq!(
+        advisories_problems(good),
+        Vec::<String>::new(),
+        "LIB-QA-032: the designed advisories.yml has no problem"
+    );
+    assert_designed_workflow_is_clean("LIB-QA-032", "advisories.yml", good);
+
+    let mut mutations = advisories_mutations(good);
+    mutations.extend(advisories_condition_mutations(good));
+    assert_each_reported("LIB-QA-032", advisories_problems, good, &mutations);
+}
+
+/// The designed `advisories.yml` with a condition or a dependency on its
+/// job or on its cargo-deny step, which could skip the check: what each is,
+/// its text, and what its one problem names.
+fn advisories_condition_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    let timeout = "    timeout-minutes: 10\n";
+    let with = "        with:\n          manifest-path: ${{ matrix.manifest }}\n";
+    vec![
+        (
+            "an `if:` on the job",
+            swap(
+                good,
+                timeout,
+                &format!("{timeout}    if: github.event_name == 'schedule'\n"),
+            ),
+            "`if:`",
+        ),
+        (
+            "an `if:` on the cargo-deny step",
+            swap(
+                good,
+                with,
+                &format!("        if: matrix.manifest == 'Cargo.toml'\n{with}"),
+            ),
+            "`if:`",
+        ),
+        (
+            "`needs:` on the job",
+            swap(good, timeout, &format!("{timeout}    needs: changes\n")),
+            "`needs:`",
+        ),
+    ]
+}
+
+/// The weakened forms of the designed `advisories.yml`: what each is, its
+/// text, and what its one problem names.
+fn advisories_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    let command = "          command: check advisories\n";
+    let manifest_path = "          manifest-path: ${{ matrix.manifest }}\n";
+    vec![
+        (
+            "a matrix without `fuzz/Cargo.toml`",
+            swap(good, "[Cargo.toml, fuzz/Cargo.toml]", "[Cargo.toml]"),
+            "`manifest: [Cargo.toml, fuzz/Cargo.toml]`",
+        ),
+        (
+            "a matrix without `Cargo.toml`",
+            swap(good, "[Cargo.toml, fuzz/Cargo.toml]", "[fuzz/Cargo.toml]"),
+            "`manifest: [Cargo.toml, fuzz/Cargo.toml]`",
+        ),
+        (
+            "`command: check licenses`",
+            swap(good, "command: check advisories", "command: check licenses"),
+            "`command: check advisories`",
+        ),
+        (
+            "a removed `command:`",
+            swap(good, command, ""),
+            "`command: check advisories`",
+        ),
+        (
+            "a removed `manifest-path:`",
+            swap(good, manifest_path, ""),
+            "`manifest-path: ${{ matrix.manifest }}`",
+        ),
+        (
+            "a fixed `manifest-path:`",
+            swap(
+                good,
+                "manifest-path: ${{ matrix.manifest }}",
+                "manifest-path: Cargo.toml",
+            ),
+            "`manifest-path: ${{ matrix.manifest }}`",
+        ),
+        (
+            "`continue-on-error: true` on the job",
+            swap(
+                good,
+                "    timeout-minutes: 10\n",
+                "    timeout-minutes: 10\n    continue-on-error: true\n",
+            ),
+            "`continue-on-error:`",
+        ),
+        (
+            "`continue-on-error: true` on the cargo-deny step",
+            swap(
+                good,
+                &format!("        with:\n{manifest_path}"),
+                &format!("        continue-on-error: true\n        with:\n{manifest_path}"),
+            ),
+            "`continue-on-error:`",
+        ),
+        (
+            "a weekly cron",
+            swap(good, "\"30 5 * * *\"", "\"30 5 * * 1\""),
+            "`* * *`",
+        ),
+        (
+            "a monthly cron",
+            swap(good, "\"30 5 * * *\"", "\"30 5 1 * *\""),
+            "`* * *`",
+        ),
+        (
+            "a removed `schedule:`",
+            swap(good, "  schedule:\n    - cron: \"30 5 * * *\"\n", ""),
+            "`on:` must hold exactly",
+        ),
+        (
+            "a removed `workflow_dispatch:`",
+            swap(good, "  workflow_dispatch:\n", ""),
+            "`on:` must hold exactly",
+        ),
+        (
+            "a removed cargo-deny step",
+            swap(
+                good,
+                &format!(
+                    "      - uses: EmbarkStudios/cargo-deny-action@{DENY_COMMIT} # v2.1.5\n        \
+                     with:\n{manifest_path}{command}"
+                ),
+                "",
+            ),
+            "one step using `EmbarkStudios/cargo-deny-action`",
+        ),
+        (
+            "a writable top-level token",
+            swap(
+                good,
+                "permissions:\n  contents: read\n",
+                "permissions:\n  contents: write\n",
+            ),
+            "top-level `permissions:`",
+        ),
+    ]
+}
+
+/// Each update without a cooldown of seven days or more is reported once,
+/// by its ecosystem and directory.
+fn assert_cooldown_controls() {
+    let good = dependabot_with([COOLDOWN; 3]);
+    assert_eq!(
+        dependabot_cooldown_problems(&good),
+        Vec::<String>::new(),
+        "LIB-QA-032: the designed dependabot.yml has no problem"
+    );
+    assert!(
+        dependabot_updates_actions(&good),
+        "LIB-QA-032: the designed dependabot.yml still updates the actions (LIB-QA-020)"
+    );
+    let longer = "    cooldown:\n      default-days: 14\n      semver-major-days: 30\n";
+    assert_eq!(
+        dependabot_cooldown_problems(&dependabot_with([longer, COOLDOWN, COOLDOWN])),
+        Vec::<String>::new(),
+        "LIB-QA-032: a cooldown of more than seven days has no problem"
+    );
+
+    let names = [
+        "(`cargo`, `/`)",
+        "(`cargo`, `/fuzz`)",
+        "(`github-actions`, `/`)",
+    ];
+    let weakened = [
+        ("no `cooldown`", ""),
+        (
+            "`default-days: 3`",
+            "    cooldown:\n      default-days: 3\n",
+        ),
+        (
+            "`default-days: 0`",
+            "    cooldown:\n      default-days: 0\n",
+        ),
+        (
+            "`default-days: 6`",
+            "    cooldown:\n      default-days: 6\n",
+        ),
+        (
+            "`default-days: -7`",
+            "    cooldown:\n      default-days: -7\n",
+        ),
+        (
+            "`default-days: 7.5`",
+            "    cooldown:\n      default-days: 7.5\n",
+        ),
+        (
+            "a cooldown without `default-days`",
+            "    cooldown:\n      semver-major-days: 30\n",
+        ),
+        (
+            "a commented-out `default-days`",
+            "    cooldown:\n      # default-days: 7\n",
+        ),
+        (
+            "a commented-out cooldown",
+            "    # cooldown:\n    #   default-days: 7\n",
+        ),
+        ("an empty `cooldown:`", "    cooldown:\n"),
+    ];
+    for (what, cooldown) in weakened {
+        for (at, name) in names.iter().enumerate() {
+            let mut cooldowns = [COOLDOWN; 3];
+            cooldowns[at] = cooldown;
+            let problems = dependabot_cooldown_problems(&dependabot_with(cooldowns));
+            assert!(
+                problems.len() == 1 && problems[0].contains(name),
+                "LIB-QA-032: {what} on the update {name} must be reported once, naming it; \
+                 found {problems:#?}"
+            );
+        }
+    }
+
+    // A cooldown on another update only: the two without are reported.
+    for (at, name) in names.iter().enumerate() {
+        let mut cooldowns = [""; 3];
+        cooldowns[at] = COOLDOWN;
+        let problems = dependabot_cooldown_problems(&dependabot_with(cooldowns));
+        assert!(
+            problems.len() == 2 && !problems.iter().any(|problem| problem.contains(name)),
+            "LIB-QA-032: a cooldown on {name} only must give one problem for each of the two \
+             other updates; found {problems:#?}"
+        );
+    }
+
+    // A missing update is reported, cooldown or not.
+    let fuzz_update = "  - package-ecosystem: cargo\n    directory: /fuzz\n";
+    let moved = swap(
+        &good,
+        fuzz_update,
+        "  - package-ecosystem: cargo\n    directory: /xtask\n",
+    );
+    let problems = dependabot_cooldown_problems(&moved);
+    assert!(
+        problems.len() == 1 && problems[0].contains("no update for (`cargo`, `/fuzz`)"),
+        "LIB-QA-032: a configuration without the update of `/fuzz` must be reported once; \
+         found {problems:#?}"
+    );
+    let problems = dependabot_cooldown_problems("version: 2\nupdates: []\n");
+    assert_eq!(
+        problems.len(),
+        DEPENDABOT_UPDATES.len(),
+        "LIB-QA-032: a configuration with no update must report each of the three; found \
+         {problems:#?}"
     );
 }

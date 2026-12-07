@@ -53,8 +53,9 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 
 | Link | Control | Row |
 |---|---|---|
-| Dependencies | `roxmltree`; `serde` behind a feature; `clap` in the CLI. cargo-deny allows permissive licences and crates.io only, and denies advisories and yanked crates; Dependabot proposes updates weekly | LIB-QA-003 |
-| CI | Every action pinned to a commit SHA; a read-only token by default; Dependabot keeps the pins fresh | LIB-QA-020 |
+| Dependencies | `roxmltree`; `serde` behind a feature; `clap` in the CLI. cargo-deny allows permissive licences and crates.io only, and denies advisories and yanked crates; a daily job checks both lockfiles, the workspace's and `fuzz/`'s; Dependabot proposes updates weekly, seven days after a release at the earliest | LIB-QA-003, LIB-QA-032 |
+| CI | Every action pinned to a commit SHA; a read-only token by default, not kept after checkout; no workflow expression expanded in a script; Dependabot keeps the pins fresh | LIB-QA-020, LIB-QA-031 |
+| Static analysis | CodeQL (Rust, Python and the workflows, with the extended security queries) and zizmor on the workflows, on every pull request; both are required to merge | LIB-QA-028, LIB-QA-029 |
 | Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main` | LIB-QA-022 |
 | Publishing | crates.io trusted publishing from `release.yml`, after the maintainer approves; no token stored in the repository. *Trusted Publishing only* has been on for both crates since 0.5.3 was published, so crates.io refuses an API token for them unless the maintainer turns it off to publish by hand (`docs/releasing.md`, "Without the workflow") | LIB-QA-021, LIB-QA-025 |
 | Release contents | A CycloneDX SBOM of each crate, and signed build provenance of each `.crate` | LIB-QA-023 |

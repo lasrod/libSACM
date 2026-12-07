@@ -10838,3 +10838,179 @@ acceptance = [
   "`lib_sec_017_a_delete_holds_a_holders_id_once` (`crates/sacm/tests/delete_memory.rs`, counting allocator): an AssertedInference with a 65,536-byte id names 2,000 Claims of a nested package; deleting that package recursively. A preview that scrubs references lists 2,000 dangling references, grows live memory by at most 4 MiB and allocates at most 16 MiB (unfixed: 131 MB and 265 MB); a refused delete allocates at most 8 MiB (unfixed: 132 MB); an applied delete at most 16 MiB (unfixed: 136 MB).",
   "The dangling-reference samples of `tests/serde.rs`, `tests/preview.rs` and the LIB-PERF-005 comparison pass unedited.",
 ]
+
+[[row]]
+id = "LIB-QA-028"
+area = "QA"
+milestone = "M9"
+title = "CodeQL runs from a workflow in the repository, with the extended security queries"
+requirement = "`.github/workflows/codeql.yml` analyses `actions`, `python` and `rust` with `github/codeql-action` (`build-mode: none`, `queries: security-extended`) on every pull request, on each push to `main` and weekly. The pull request trigger has no branch or path filter, so each `Analyze (<language>)` check always reports. The token is read-only except `security-events: write` in the one job. GitHub's default setup is off, and the three checks are required on `main`. `docs/threat-model.md` names the control."
+source = "security review 2026-12-07, \"Settings checked\" (CodeQL default setup); M9 goal (the maintainer, 2026-12-07): \"static analysis (CodeQL and a workflow analyser) as required checks\"; GitHub docs, CodeQL query suites (`security-extended`); GitHub docs, \"Upload with CodeQL results rejected due to default setup\"; OpenSSF Scorecard check SAST"
+kind = "quality"
+status = "implemented"
+depends_on = ["LIB-QA-020"]
+code = [".github/workflows/codeql.yml", "docs/threat-model.md"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_028_codeql_runs_the_extended_security_queries_from_a_workflow",
+  "xtask/tests/supply_chain.rs::lib_qa_028_the_check_reports_each_weakened_form",
+]
+acceptance = [
+  "`lib_qa_028_codeql_runs_the_extended_security_queries_from_a_workflow` (`xtask/tests/supply_chain.rs`), on the real `codeql.yml`: `on:` holds exactly `push:` with `branches: [main]`, `pull_request:` with nothing under it, and `schedule:` with one `- cron:`; top-level permissions are the block `contents: read`; the one job is `analyze`, named `Analyze (${{ matrix.language }})`, on `ubuntu-latest`, with permissions exactly `contents: read` and `security-events: write` and `language: [actions, python, rust]`; its steps are, in order, `actions/checkout`, `github/codeql-action/init` with `languages: ${{ matrix.language }}`, `build-mode: none` and `queries: security-extended`, and `github/codeql-action/analyze` with `category: /language:${{ matrix.language }}`; init and analyze have the same commit; no step has `run:`; the job has no `if:`, `needs:` or `continue-on-error:`. `docs/threat-model.md` has a table row starting `| Static analysis |` that names `LIB-QA-028`.",
+  "`lib_qa_028_the_check_reports_each_weakened_form`: on the golden text below, no problem; reported are a removed `queries:` line, `queries: security-and-quality`, a language removed from the matrix, `paths-ignore:` or `branches:` under `pull_request:`, a removed `pull_request:`, `build-mode: autobuild`, init and analyze at different commits, a missing `security-events: write`, and `continue-on-error: true`.",
+  "Recorded once by the lead: default setup is `not-configured`, the three `Analyze` checks ran green on the pull request and on `main`, and they are required on `main` (run URLs).",
+]
+
+[[row]]
+id = "LIB-QA-029"
+area = "QA"
+milestone = "M9"
+title = "zizmor checks the workflows on every pull request"
+requirement = "The `zizmor` job of `ci.yml` runs `zizmorcore/zizmor-action`, pinned to a commit, with `advanced-security: false`, so any finding fails the job. It always runs (no `needs:`, `if:` or `continue-on-error:`) and is a required check on `main`. The zizmor version is the one the pinned action locks by hash. A finding is fixed, or ignored inline with `# zizmor: ignore[<audit>] <reason>`; there is no zizmor configuration file. `docs/threat-model.md` names the control."
+source = "M9 goal (the maintainer, 2026-12-07); OWASP Top 10 CI/CD Security Risks (CICD-SEC-4, poisoned pipeline execution); zizmor-action README v0.9.2 (\"the action will **not** fail when `zizmor` produces findings\" with Advanced Security; `version`: \"the newest stable release this action knows about\"); zizmor usage, \"Exit codes\" and \"Ignoring results\""
+kind = "quality"
+status = "implemented"
+depends_on = ["LIB-QA-020", "LIB-QA-031", "LIB-QA-032"]
+code = [".github/workflows/ci.yml", "docs/threat-model.md", "CONTRIBUTING.md"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_029_ci_runs_zizmor_so_that_a_finding_fails",
+  "xtask/tests/supply_chain.rs::lib_qa_029_every_zizmor_ignore_gives_its_reason",
+  "xtask/tests/supply_chain.rs::lib_qa_029_the_checks_report_each_weakened_form",
+]
+acceptance = [
+  "`lib_qa_029_ci_runs_zizmor_so_that_a_finding_fails` (`xtask/tests/supply_chain.rs`): `ci.yml` has a job `zizmor` with `name: zizmor`, `runs-on: ubuntu-latest`, no `needs:`, `if:`, `continue-on-error:` or `permissions:`, and exactly two steps: `actions/checkout`, then `zizmorcore/zizmor-action` whose `with:` holds exactly `advanced-security: false`. `docs/threat-model.md`'s `| Static analysis |` row names `LIB-QA-029`.",
+  "`lib_qa_029_every_zizmor_ignore_gives_its_reason`: every `# zizmor: ignore[` in `.github/workflows/*.yml` and `.github/dependabot.yml` is `# zizmor: ignore[<names>] <non-empty reason>`; neither `zizmor.yml` nor `.github/zizmor.yml` exists.",
+  "`lib_qa_029_the_checks_report_each_weakened_form`: on synthetic text, reported are a removed `advanced-security: false`, `advanced-security: true`, an added `min-severity:`, `persona:`, `online-audits: false` or `config:`, `continue-on-error: true`, an `if:` on the job, `needs: changes`, and an ignore comment with no reason; a commented-out ignore with a reason is accepted.",
+  "Recorded once by the lead: the `zizmor` check is green on the pull request with no ignore that lacks a reason, and is required on `main`.",
+]
+
+[[row]]
+id = "LIB-QA-030"
+area = "QA"
+milestone = "M9"
+title = "Clippy also runs on the default features of `sacm`"
+requirement = "CI's `clippy` job and the documented local gate (`CONTRIBUTING.md` and `CLAUDE.md`) run `cargo clippy -p sacm -- -D warnings` besides the all-features run. It has no `--all-targets`, because `sacm`'s test targets turn `test-support` on."
+source = "security review 2026-12-07, \"Also found while fixing\": \"Clippy ran only with all features, so a warning on the default features went unseen\"; slice 0110 log; LIB-QA-001"
+kind = "quality"
+status = "tests-failing"
+depends_on = ["LIB-QA-001"]
+tests = [
+  "xtask/tests/repo_checks.rs::lib_qa_030_ci_and_the_documented_gate_run_clippy_on_the_default_features",
+  "xtask/tests/repo_checks.rs::lib_qa_030_the_check_reports_a_removed_or_widened_command",
+]
+acceptance = [
+  "`lib_qa_030_ci_and_the_documented_gate_run_clippy_on_the_default_features` (`xtask/tests/repo_checks.rs`): the `clippy` job of `ci.yml` runs, as whole commands, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo clippy -p sacm -- -D warnings`; in `CONTRIBUTING.md` and in `CLAUDE.md`, the line after the all-features clippy line of the gate's `sh` block is `cargo clippy -p sacm -- -D warnings`.",
+  "`lib_qa_030_the_check_reports_a_removed_or_widened_command`: on synthetic text, reported are the line removed, commented out, with `--all-features` or `--all-targets` added, present only in another job, and missing from either document. The command passes on the slice's head.",
+]
+
+[[row]]
+id = "LIB-QA-031"
+area = "QA"
+milestone = "M9"
+title = "No checkout keeps the token, and no script expands a workflow expression"
+requirement = "Every `actions/checkout` step of every workflow has `persist-credentials: false`; no workflow pushes. No `run:` script holds `${{`: a value a script needs comes through `env:`, or from a variable the runner sets (`$GITHUB_WORKSPACE`)."
+source = "security review 2026-12-07 F9; `actions/checkout` action.yml v7.0.1 (`persist-credentials`, `default: true`); zizmor audits `artipacked` and `template-injection`; OWASP Top 10 CI/CD Security Risks CICD-SEC-4 and CICD-SEC-6"
+kind = "quality"
+status = "implemented"
+depends_on = ["LIB-QA-020"]
+code = [".github/workflows/ci.yml", ".github/workflows/fuzz.yml", ".github/workflows/mutants.yml", "docs/threat-model.md"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_031_no_checkout_keeps_the_token",
+  "xtask/tests/supply_chain.rs::lib_qa_031_no_run_script_expands_a_workflow_expression",
+  "xtask/tests/supply_chain.rs::lib_qa_031_the_checks_report_each_kept_token_or_expanded_expression",
+]
+acceptance = [
+  "`lib_qa_031_no_checkout_keeps_the_token` (`xtask/tests/supply_chain.rs`): in every `.github/workflows/*.yml`, every step that uses `actions/checkout` has `persist-credentials: false` under `with:`; at least one checkout is found; problems read `<file>: job `<job>`: …`. `docs/threat-model.md` names `LIB-QA-031`.",
+  "`lib_qa_031_no_run_script_expands_a_workflow_expression`: no step's `run:`, inline or block, holds `${{`; at least one `run:` is found.",
+  "`lib_qa_031_the_checks_report_each_kept_token_or_expanded_expression`: on synthetic text, reported are a checkout with no `with:`, with `fetch-depth: 0` only, with `persist-credentials: true`, an inline `run: echo ${{ github.ref }}` and a block `run: |` holding `${{ matrix.x }}`; accepted are `${{ }}` in `env:`, `with:`, `if:` and `name:`, and a `run:` that names `$GITHUB_WORKSPACE`.",
+  "The LIB-SEC-004 checks pass with their fuzz command constants changed to the new lines.",
+]
+
+[[row]]
+id = "LIB-QA-032"
+area = "QA"
+milestone = "M9"
+title = "Both lockfiles are checked for advisories daily, and Dependabot waits seven days"
+requirement = "`.github/workflows/advisories.yml` runs `cargo deny check advisories` daily, and on demand, on the workspace's lockfile and on `fuzz/`'s; a failed run notifies the maintainer. Every update in `.github/dependabot.yml` (cargo at `/`, cargo at `/fuzz`, github-actions at `/`) has `cooldown` with `default-days` of 7 or more; security updates are not delayed. `docs/threat-model.md` names both."
+source = "security review 2026-12-07 F10; cargo-deny-action README v2.1.5 (`manifest-path`, `command`); GitHub docs, Dependabot options reference, `cooldown` (\"only available for *version* updates, not *security* updates\"); zizmor audit `dependabot-cooldown`; OWASP SCVS"
+kind = "quality"
+status = "implemented"
+depends_on = ["LIB-QA-003", "LIB-QA-020"]
+code = [".github/workflows/advisories.yml", ".github/dependabot.yml", "docs/threat-model.md"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_032_a_daily_workflow_checks_both_lockfiles_for_advisories",
+  "xtask/tests/supply_chain.rs::lib_qa_032_every_dependabot_update_waits_seven_days",
+  "xtask/tests/supply_chain.rs::lib_qa_032_the_checks_report_a_missing_lockfile_or_cooldown",
+]
+acceptance = [
+  "`lib_qa_032_a_daily_workflow_checks_both_lockfiles_for_advisories` (`xtask/tests/supply_chain.rs`): `advisories.yml`'s `on:` holds exactly `schedule:` with one `- cron:` whose last three fields are `* * *`, and `workflow_dispatch:`; top-level permissions are the block `contents: read`; the one job has `manifest: [Cargo.toml, fuzz/Cargo.toml]`, no `continue-on-error:`, and a step using `EmbarkStudios/cargo-deny-action` with `manifest-path: ${{ matrix.manifest }}` and `command: check advisories`. `docs/threat-model.md` names `LIB-QA-032`.",
+  "`lib_qa_032_every_dependabot_update_waits_seven_days`: `dependabot.yml` has updates for (`cargo`, `/`), (`cargo`, `/fuzz`) and (`github-actions`, `/`), and each update has `cooldown:` with `default-days:` a whole number of 7 or more.",
+  "`lib_qa_032_the_checks_report_a_missing_lockfile_or_cooldown`: on synthetic text, reported are a matrix without `fuzz/Cargo.toml`, `command: check licenses`, `continue-on-error: true`, a weekly cron, an update with no `cooldown`, `default-days: 3`, and a cooldown on another update only.",
+  "Recorded once by the lead, after the merge: `gh workflow run advisories.yml` is green for both manifests (run URL).",
+]
+
+[[row]]
+id = "LIB-QA-033"
+area = "QA"
+milestone = "M9"
+title = "The release publishes, attests and releases only what `release checks` packaged"
+requirement = "`release.yml`'s `check` job packages both crates (`cargo package -p sacm -p sacm-cli --locked --no-verify`) and gives, as job outputs, the SHA-256 of each `.crate` and of `SHA256SUMS`, which lists the release notes and the two SBOMs. `publish` stops with a `::error::` when a version is on crates.io with another SHA-256, when the index cannot be read, when `check` gave no digest, or when its own packaging of a crate differs; a version on crates.io with the same SHA-256 is skipped. `github-release` checks `SHA256SUMS` against `check`'s output, the three files against `SHA256SUMS`, and each downloaded `.crate` against the index and against `check`'s digest, before it attests or releases anything."
+source = "security review 2026-12-07 F4 and F12 (\"artifacts are not digest-checked between jobs\"); measured in the slice design: `cargo package` at v0.5.3 reproduces the crates.io checksums of `sacm` and `sacm-cli` 0.5.3 on another machine and operating system; `cargo publish --dry-run --workspace` leaves no `.crate` in `target/package/`; SLSA v1.0 provenance (the subject is what the build produced)"
+kind = "quality"
+status = "planned"
+depends_on = ["LIB-QA-021", "LIB-QA-023"]
+acceptance = [
+  "`lib_qa_033_the_release_compares_every_file_with_what_the_check_job_made` (`xtask/tests/supply_chain.rs`): `check` has a step `id: files` that runs `cargo package -p sacm -p sacm-cli --locked --no-verify` and writes `sacm_sha256=`, `sacm_cli_sha256=` and `files_sha256=` to `$GITHUB_OUTPUT`, and `check.outputs` maps the three; the `publish` step takes `SACM_SHA256` and `SACM_CLI_SHA256` from `needs.check.outputs` and holds, in order, the eight lines listed in the brief; `github-release` downloads `release-files` first, then one step holds `echo \"$FILES_SHA256  release-files/SHA256SUMS\" | sha256sum --check --strict`, `sha256sum --check --strict SHA256SUMS`, `echo \"$sum  $file\" | sha256sum --check --strict` and `echo \"$made  $file\" | sha256sum --check --strict`, in that order, before every `actions/attest` step. `docs/releasing.md` and `docs/threat-model.md` name `LIB-QA-033`.",
+  "`lib_qa_033_the_check_reports_each_skipped_comparison`: on the real file with one line changed, reported are each of the four `sha256sum --check` lines removed, the `elif [ \"$there\" = \"$made\" ]` branch replaced by an unconditional skip, a removed `cargo package` in `check`, a removed output, and the download step moved after the first attest step.",
+  "`lib_qa_033_the_publish_script_refuses_what_this_workflow_did_not_package` (`xtask/tests/repo_checks.rs`): the `run:` of the publish step, taken from the real file and run with bash under shell functions standing in for `curl`, `jq`, `cargo` and `sha256sum`, in seven cases: neither version on the index (package then publish, `sacm` first, exit 0); both on the index with `check`'s digests (no `cargo` call, exit 0); `sacm` there with another digest (exit 1, `::error::` naming both digests, no `cargo` call); the job's own packaging differs (exit 1 before any `cargo publish`); an empty digest from `check` (exit 1, no `cargo` call); the index unreadable (non-zero exit, no `cargo` call); `sacm` there and `sacm-cli` not (only `sacm-cli` is published). Skipped off CI when bash is missing, as the LIB-QA-018 script tests are.",
+  "Recorded once by the verifier: on Linux with the pinned toolchain, `cargo package -p sacm -p sacm-cli --locked --no-verify` at `v0.5.3` gives `4e54d9490ae2a4f2ec9a41594a1407950657be2747767d69bfa7ece1e0d66fc2` and `ab09ddd26d933c98d6bec0a5b4905dd55f1720e5afb9e5cc50e96c990fbc3c49`, the index checksums; and the `github-release` verification step, run by hand for 0.5.3, passes with those digests and fails with one hex digit changed.",
+]
+
+[[row]]
+id = "LIB-QA-034"
+area = "QA"
+milestone = "M9"
+title = "The release jobs use one pinned toolchain, and each SBOM is attested to its crate"
+requirement = "`release.yml` sets the top-level `RUSTUP_TOOLCHAIN` to an exact version `X.Y.Z`, which overrides `rust-toolchain.toml`; `check` and `publish` install `${{ env.RUSTUP_TOOLCHAIN }}`, and no script names another toolchain. `github-release` signs, besides the provenance, one attestation per crate that binds its CycloneDX SBOM to the `.crate` (`actions/attest` with `sbom-path`), after the comparisons of LIB-QA-033. The release keeps its five assets; the SBOM attestations are in GitHub's attestation store. `docs/releasing.md` says when the toolchain is bumped and how a user verifies an SBOM attestation; `docs/threat-model.md` gives the command."
+source = "security review 2026-12-07 F12; `actions/attest` README v4.2.2, \"Attestation Modes\" and `sbom-path`; `actions/attest` `src/sbom.ts` (`https://cyclonedx.org/bom`); gh manual, `gh attestation verify --predicate-type`; rustup override precedence (`RUSTUP_TOOLCHAIN` over `rust-toolchain.toml`), as the MSRV job's `+1.85` already relies on"
+kind = "quality"
+status = "planned"
+depends_on = ["LIB-QA-023", "LIB-QA-033"]
+acceptance = [
+  "`lib_qa_034_the_release_jobs_use_one_pinned_toolchain` (`xtask/tests/supply_chain.rs`): the top-level `env:` of `release.yml` holds `RUSTUP_TOOLCHAIN: \"X.Y.Z\"` with three numbers; in `check` and in `publish` the `dtolnay/rust-toolchain` step has `toolchain: ${{ env.RUSTUP_TOOLCHAIN }}`; no job or step sets `RUSTUP_TOOLCHAIN`, and no `run:` holds `cargo +` or `rustup default`. `docs/releasing.md` names `RUSTUP_TOOLCHAIN`.",
+  "`lib_qa_034_each_sbom_is_attested_to_its_crate`: `github-release` has, after the LIB-QA-033 step and before the release is created, two `actions/attest` steps at the provenance step's commit: one with `subject-path: assets/sacm-${{ needs.check.outputs.version }}.crate` and `sbom-path: release-files/sacm-${{ needs.check.outputs.version }}.cdx.json`, one with the `sacm-cli` pair. `docs/releasing.md` and `docs/threat-model.md` hold `--predicate-type https://cyclonedx.org/bom`.",
+  "`lib_qa_034_the_checks_report_an_unpinned_toolchain_or_a_missing_attestation`: on synthetic text, reported are `RUSTUP_TOOLCHAIN: stable`, `\"1.100\"`, a missing `env:`, `toolchain: stable` in either job, a job-level override, one SBOM step removed, an SBOM paired with the other crate, and an SBOM step before the comparisons.",
+  "LIB-QA-021, LIB-QA-022 and LIB-QA-023's checks pass on the new file with no change to their tests.",
+]
+
+[[row]]
+id = "LIB-TOOL-025"
+area = "TOOL"
+milestone = "M9"
+title = "fetch-spec limits curl to HTTPS, a size and a time, and extracts the suite anew"
+requirement = "Every download of `cargo xtask fetch-spec` and `fetch-corpus` gives curl `--proto =https`, which also holds for redirects, `--max-filesize 67108864` and `--max-time 300`. The W3C suite's directory is never trusted by a marker: on every fetch, once the archive has its pinned SHA-256, `xmlconf/` is removed and extracted from it again; a failed extraction leaves no `xmlconf/`."
+source = "security review 2026-12-07 F11; curl documentation, `--proto-redir` (\"Protocols denied by --proto are not overridden by this option\"), `--max-filesize` (\"Starting with curl 8.4.0, this option aborts the transfer if it reaches the threshold during transfer\") and `--max-time`; LIB-TOOL-002; LIB-SEC-006"
+kind = "tooling"
+status = "planned"
+depends_on = ["LIB-TOOL-002", "LIB-TOOL-012", "LIB-SEC-006"]
+acceptance = [
+  "`lib_tool_025_curl_arguments_are_the_limits_then_the_transfer` (`xtask/tests/fetch.rs`): `FETCH_LIMITS` is `=https`, 67,108,864 and 300, and `curl_arguments(&FETCH_LIMITS, url, out)` is exactly the thirteen arguments in the brief's order.",
+  "`lib_tool_025_curl_download_refuses_a_url_that_is_not_https`: `curl_download` of a `file://` URL and of an `http://127.0.0.1` URL of the test server each fail with a message starting `curl exit`, and nothing is saved. `lib_tool_025_a_file_over_the_size_limit_is_refused`: with `=file` and `max_bytes` 16, a 16-byte file is saved and a 17-byte file fails with curl's status 63.",
+  "`lib_tool_025_a_transfer_over_the_time_limit_is_refused`: with `=http` and `max_seconds` 1, a local server that accepts and never answers fails with curl's status 28 within 10 s.",
+  "`lib_tool_025_the_suite_is_extracted_again_when_the_archive_is_present`: with the archive in place and an `xmlconf/` holding a changed `xmlconf.xml` and an extra file, nothing is downloaded, the extractor runs once, the extra file is gone, the catalog is the extractor's, and the outcome is `AlreadyPresent`. `lib_tool_025_a_failed_extraction_leaves_no_suite_directory`: the error is the extractor's and `xmlconf/` does not exist, even if the extractor wrote into it.",
+  "The `curl_download` tests of LIB-TOOL-002 and LIB-TOOL-012 pass with `curl_download_within` and `=file` or `=http`; `lib_sec_006_fetch_suite_changes_nothing_when_the_archive_and_the_suite_are_present` is replaced by the first suite test above, and the other LIB-SEC-006 suite tests pass.",
+]
+
+[[row]]
+id = "LIB-SEC-018"
+area = "SEC"
+milestone = "M9"
+title = "The threat model says what the repository tooling checks and what the agent write guard leaves open"
+requirement = "`docs/threat-model.md`, under \"Out of scope\", says of the repository tooling: what xtask fetches is hash-pinned and fetched over HTTPS within a size and a time limit (LIB-TOOL-002, LIB-TOOL-025); the agent write guard confines the Write and Edit calls of the four project agents only, not Bash and not agent types it does not list, which is accepted (LIB-TOOL-003). Its supply-chain table names LIB-QA-033 and LIB-QA-034, and \"Verifying a release\" gives the SBOM attestation command. No heading is added."
+source = "security review 2026-12-07 F13; `.claude/hooks/agent_write_guard.py` (\"Subagent not listed in write-scopes.json: not touched\"); ADR 0006 amendment 1; LIB-TOOL-003 (`test_lib_tool_003_real_scopes_list_every_agent_definition`: every project agent is listed)"
+kind = "quality"
+status = "planned"
+depends_on = ["LIB-SEC-009", "LIB-TOOL-003", "LIB-TOOL-025", "LIB-QA-033", "LIB-QA-034"]
+acceptance = [
+  "`lib_sec_018_the_threat_model_names_the_tooling_limits_and_the_release_checks` (`xtask/tests/supply_chain.rs`): the item of \"Out of scope\" that starts `- **Repository tooling.**` names `LIB-TOOL-002`, `LIB-TOOL-025`, `LIB-TOOL-003`, `Bash` and `agent types it does not list`; the supply-chain table names `LIB-QA-033` and `LIB-QA-034`; \"Verifying a release\" holds `--predicate-type https://cyclonedx.org/bom`.",
+  "`lib_sec_018_the_check_reports_a_missing_limit`: on synthetic text, each of the eight names removed is reported, and so is the tooling text placed outside the \"Repository tooling\" item. `lib_sec_009_the_threat_model_keeps_the_four_line_rule` and the LIB-SEC-016 checks pass.",
+]
