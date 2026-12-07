@@ -47,3 +47,5 @@ page says otherwise, every repository link names a path that exists.
     and 8 gaps (the verifier's finding);
   - no per-value length limit, accepted in the threat model, "Out of scope": the gap
     stays listed, with an accepted plan.
+- 2026-12-08 the maintainer set 30 days for other dependency updates (merged or declined
+  from Dependabot's weekly proposal), in `SECURITY.md`: V15.1.1 is Met; 82 met, 7 gaps.

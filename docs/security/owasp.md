@@ -1,7 +1,7 @@
 # OWASP mapping
 
 What OWASP guidance asks of an XML parser library and its build chain, and what libSACM does
-about each item. On 2026-12-08: 114 items, 81 met, 25 not applicable, 8 gaps.
+about each item. On 2026-12-08: 114 items, 82 met, 25 not applicable, 7 gaps.
 
 | Reference | Items | Met | Not applicable | Gap |
 |---|---|---|---|---|
@@ -9,8 +9,8 @@ about each item. On 2026-12-08: 114 items, 81 met, 25 not applicable, 8 gaps.
 | XML External Entity Prevention Cheat Sheet | 5 | 3 | 2 | 0 |
 | Top 10 CI/CD Security Risks | 10 | 7 | 0 | 3 |
 | SCVS 1.0, level 1 | 36 | 30 | 4 | 2 |
-| ASVS 5.0 | 45 | 26 | 17 | 2 |
-| Total | 114 | 81 | 25 | 8 |
+| ASVS 5.0 | 45 | 27 | 17 | 1 |
+| Total | 114 | 82 | 25 | 7 |
 
 ## How to read this page
 
@@ -160,8 +160,8 @@ chapters apply. Levels 1 and 2 are mapped; a level 3 requirement is listed only 
 | V12 Secure Communication | Not applicable | No network access | LIB-QA-027 |
 | V13 Configuration | Not applicable | No configuration, backend or secret, and nothing is deployed. The workflows' credentials are under CICD-SEC-6 | - |
 | V14 Data Protection | Not applicable | libSACM stores, caches and sends nothing. Who may see a document is the application's | LIB-SEC-009 |
-| V15.1.1 | Gap | SECURITY.md gives a dependency with an advisory 14 days: an update, or an ignore with the reason. Missing: a time frame for other updates, which have no deadline | LIB-QA-003, LIB-QA-032 |
-| V15.2.1 | Met | cargo-deny fails every pull request, and a daily job, while a dependency has an advisory; SECURITY.md gives 14 days to update it or ignore it with the reason | LIB-QA-003, LIB-QA-032. By review: SECURITY.md, "Dependencies with an advisory", read on 2026-12-08 |
+| V15.1.1 | Met | SECURITY.md gives a dependency with an advisory 14 days, an update or an ignore with the reason, and any other update 30 days from Dependabot's weekly proposal, merged or declined with the reason | LIB-QA-003, LIB-QA-032. By review: SECURITY.md, "Dependency updates", read on 2026-12-08 |
+| V15.2.1 | Met | cargo-deny fails every pull request, and a daily job, while a dependency has an advisory; SECURITY.md gives 14 days to update it or ignore it with the reason | LIB-QA-003, LIB-QA-032. By review: SECURITY.md, "Dependency updates", read on 2026-12-08 |
 | V15.1.2 | Met | An SBOM of each crate with every release; crates.io is the only source | LIB-QA-023, LIB-QA-003 |
 | V15.1.3 | Met | The threat model lists what costs time or memory, each limit, and what has none | LIB-SEC-009, LIB-SEC-015 |
 | V15.2.2 | Gap | Reads, validation, edits and deletes are bounded. Missing: a bound on a tolerant read's diagnostics, which can hold far more than the input (finding F16) | LIB-SEC-003, LIB-SEC-012, LIB-SEC-013, LIB-SEC-017 |
@@ -184,7 +184,6 @@ chapters apply. Levels 1 and 2 are mapped; a level 3 requirement is listed only 
 | CICD-SEC-10: Insufficient Logging and Visibility | Low | A copy of logs, or alerting, outside GitHub | Accepted: one repository, and its logs are public |
 | 2.8 SBOM is analyzed for risk | Low | A vulnerability scan of the SBOM itself | Later: scan each SBOM in `release.yml` before it is attested |
 | 4.18 Package manager does not execute component code | Low | Nothing libSACM can add: Cargo builds this way | Accepted: few dependencies, a seven-day wait, and no token where code is built |
-| V15.1.1 | Low | A time frame for updating a dependency that has no advisory | Later: the maintainer sets one in SECURITY.md, or accepts none in the threat model |
 | V15.2.2 | Low | A bound on a tolerant read's diagnostics (F16) | Planned: measure first; see [review-2026-12-07.md](review-2026-12-07.md) |
 
 ## Sources
