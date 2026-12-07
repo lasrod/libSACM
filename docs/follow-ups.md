@@ -36,3 +36,4 @@ release steps. Each disposition is in `docs/slices/0105-docs.md`.
 | Slice 0114 verification (LIB-QA-035) | `xtask/tests/repo_checks.rs` | The check does not look for `--cap-lints` or `rustflags` in `.cargo/config.toml`, which could neutralise `forbid`. |
 | Slice 0114 verification (LIB-SEC-019) | `xtask/tests/supply_chain.rs` | The ASVS ids inside the "Rest of" lines are checked by chapter only, and the URL check covers `/blob/main/` and `/tree/main/` only. |
 | Slice 0114 verification | `docs/security/review-2026-12-07.md` | The `copilot` environment exists unprotected and is not in the record's "Settings checked". |
+| Slice 0112 (LIB-QA-030) | `CLAUDE.md`, `.claude/agents/`, `.claude/skills/rust-library-craft/` | The gate lists there do not carry `cargo clippy -p sacm -- -D warnings`; CI and `CONTRIBUTING.md` do. Adding it needs the maintainer's go (asked 2026-12-08). |

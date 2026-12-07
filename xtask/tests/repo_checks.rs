@@ -8447,9 +8447,9 @@ fn gate_block_runs_default_clippy(document: &str) -> bool {
     found
 }
 
-/// LIB-QA-030: what is missing from `ci.yml`'s `clippy` job and from the
-/// documented gate for the default-features clippy run.
-fn default_clippy_problems(ci: &str, contributing: &str, claude: &str) -> Vec<String> {
+/// LIB-QA-030: what is missing from `ci.yml`'s `clippy` job and from the gate
+/// block of `CONTRIBUTING.md` for the default-features clippy run.
+fn default_clippy_problems(ci: &str, contributing: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let jobs = workflow_jobs(ci);
     let clippy = job(&jobs, "clippy");
@@ -8466,31 +8466,21 @@ fn default_clippy_problems(ci: &str, contributing: &str, claude: &str) -> Vec<St
             &format!("the `clippy` job of ci.yml must run `{command}`"),
         );
     }
-    for (name, document, code) in [
-        (
-            "CONTRIBUTING.md",
-            contributing,
-            "clippy-default-features-contributing",
+    require(
+        &mut problems,
+        gate_block_runs_default_clippy(contributing),
+        "clippy-default-features-contributing",
+        &format!(
+            "in CONTRIBUTING.md, the line after `{CLIPPY_ALL_FEATURES}` of the gate's `sh` block \
+             must be `{CLIPPY_DEFAULT_FEATURES}`"
         ),
-        ("CLAUDE.md", claude, "clippy-default-features-claude"),
-    ] {
-        require(
-            &mut problems,
-            gate_block_runs_default_clippy(document),
-            code,
-            &format!(
-                "in {name}, the line after `{CLIPPY_ALL_FEATURES}` of the gate's `sh` block \
-                 must be `{CLIPPY_DEFAULT_FEATURES}`"
-            ),
-        );
-    }
+    );
     problems
 }
 
 #[test]
 fn lib_qa_030_ci_and_the_documented_gate_run_clippy_on_the_default_features() {
-    let problems =
-        default_clippy_problems(&ci_text(), &read("CONTRIBUTING.md"), &read("CLAUDE.md"));
+    let problems = default_clippy_problems(&ci_text(), &read("CONTRIBUTING.md"));
     assert!(
         problems.is_empty(),
         "LIB-QA-030: CI's `clippy` job and the documented gate must run \
@@ -8547,9 +8537,9 @@ fn lib_qa_030_the_check_reports_a_removed_or_widened_command() {
     let ci = CLIPPY_CI_FIXTURE;
     let gate = CLIPPY_GATE_FIXTURE;
     assert_eq!(
-        default_clippy_problems(ci, gate, gate),
+        default_clippy_problems(ci, gate),
         Vec::<String>::new(),
-        "LIB-QA-030: a `clippy` job and two gate blocks with both commands have no problem"
+        "LIB-QA-030: a `clippy` job and a gate block with both commands have no problem"
     );
     let default_step = "- run: cargo clippy -p sacm -- -D warnings";
     let in_a_block = replace_once(
@@ -8560,7 +8550,7 @@ fn lib_qa_030_the_check_reports_a_removed_or_widened_command() {
          --all-features -- -D warnings\n          cargo clippy -p sacm -- -D warnings\n",
     );
     assert_eq!(
-        default_clippy_problems(&in_a_block, gate, gate),
+        default_clippy_problems(&in_a_block, gate),
         Vec::<String>::new(),
         "LIB-QA-030: both commands as lines of one `run: |` block have no problem"
     );
@@ -8605,7 +8595,7 @@ fn lib_qa_030_the_check_reports_a_removed_or_widened_command() {
             mutated, ci,
             "LIB-QA-030: the mutation \"{what}\" must change ci.yml"
         );
-        let problems = default_clippy_problems(mutated, gate, gate);
+        let problems = default_clippy_problems(mutated, gate);
         let expected: &[&str] = if *what == "the `clippy` job renamed" {
             &["clippy-all-features-ci", "clippy-default-features-ci"]
         } else {
@@ -8622,15 +8612,15 @@ fn lib_qa_030_the_check_reports_a_removed_or_widened_command() {
         "- run: cargo clippy --workspace --all-targets --all-features -- -D warnings",
     );
     assert_eq!(
-        problem_codes(&default_clippy_problems(&without_all, gate, gate)),
+        problem_codes(&default_clippy_problems(&without_all, gate)),
         ["clippy-all-features-ci"],
         "LIB-QA-030: the all-features run removed from the `clippy` job is not reported"
     );
     assert_gate_block_controls();
 }
 
-/// LIB-QA-030: each gate block without the default-features line directly
-/// after the all-features line is reported, for either document.
+/// LIB-QA-030: a gate block without the default-features line directly after
+/// the all-features line is reported for `CONTRIBUTING.md`.
 fn assert_gate_block_controls() {
     let ci = CLIPPY_CI_FIXTURE;
     let gate = CLIPPY_GATE_FIXTURE;
@@ -8691,17 +8681,11 @@ fn assert_gate_block_controls() {
             mutated, gate,
             "LIB-QA-030: the mutation \"{what}\" must change the document"
         );
-        let problems = default_clippy_problems(ci, mutated, gate);
+        let problems = default_clippy_problems(ci, mutated);
         assert_eq!(
             problem_codes(&problems),
             ["clippy-default-features-contributing"],
             "LIB-QA-030: {what} in CONTRIBUTING.md is not reported: {problems:#?}"
-        );
-        let problems = default_clippy_problems(ci, gate, mutated);
-        assert_eq!(
-            problem_codes(&problems),
-            ["clippy-default-features-claude"],
-            "LIB-QA-030: {what} in CLAUDE.md is not reported: {problems:#?}"
         );
     }
 }

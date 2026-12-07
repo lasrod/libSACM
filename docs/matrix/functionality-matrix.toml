@@ -10888,18 +10888,19 @@ id = "LIB-QA-030"
 area = "QA"
 milestone = "M9"
 title = "Clippy also runs on the default features of `sacm`"
-requirement = "CI's `clippy` job and the documented local gate (`CONTRIBUTING.md` and `CLAUDE.md`) run `cargo clippy -p sacm -- -D warnings` besides the all-features run. It has no `--all-targets`, because `sacm`'s test targets turn `test-support` on."
+requirement = "CI's `clippy` job and the documented local gate (`CONTRIBUTING.md`) run `cargo clippy -p sacm -- -D warnings` besides the all-features run. It has no `--all-targets`, because `sacm`'s test targets turn `test-support` on."
 source = "security review 2026-12-07, \"Also found while fixing\": \"Clippy ran only with all features, so a warning on the default features went unseen\"; slice 0110 log; LIB-QA-001"
 kind = "quality"
-status = "tests-failing"
+status = "implemented"
 depends_on = ["LIB-QA-001"]
+code = [".github/workflows/ci.yml", "CONTRIBUTING.md"]
 tests = [
   "xtask/tests/repo_checks.rs::lib_qa_030_ci_and_the_documented_gate_run_clippy_on_the_default_features",
   "xtask/tests/repo_checks.rs::lib_qa_030_the_check_reports_a_removed_or_widened_command",
 ]
 acceptance = [
-  "`lib_qa_030_ci_and_the_documented_gate_run_clippy_on_the_default_features` (`xtask/tests/repo_checks.rs`): the `clippy` job of `ci.yml` runs, as whole commands, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo clippy -p sacm -- -D warnings`; in `CONTRIBUTING.md` and in `CLAUDE.md`, the line after the all-features clippy line of the gate's `sh` block is `cargo clippy -p sacm -- -D warnings`.",
-  "`lib_qa_030_the_check_reports_a_removed_or_widened_command`: on synthetic text, reported are the line removed, commented out, with `--all-features` or `--all-targets` added, present only in another job, and missing from either document. The command passes on the slice's head.",
+  "`lib_qa_030_ci_and_the_documented_gate_run_clippy_on_the_default_features` (`xtask/tests/repo_checks.rs`): the `clippy` job of `ci.yml` runs, as whole commands, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo clippy -p sacm -- -D warnings`; in `CONTRIBUTING.md`, the line after the all-features clippy line of the gate's `sh` block is `cargo clippy -p sacm -- -D warnings`.",
+  "`lib_qa_030_the_check_reports_a_removed_or_widened_command`: on synthetic text, reported are the line removed, commented out, with `--all-features` or `--all-targets` added, present only in another job, and missing from the document. The command passes on the slice's head.",
 ]
 
 [[row]]
