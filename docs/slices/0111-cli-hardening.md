@@ -1,8 +1,8 @@
 ---
 slice: 0111
 name: cli-hardening
-state: in-progress
-step: verification
+state: done
+step: closed
 rows: [LIB-CLI-007, LIB-CLI-008, LIB-CLI-009, LIB-CLI-010, LIB-SEC-017]
 mode: pr
 ---
@@ -86,3 +86,5 @@ refusal exits 2), compare, replace the output, the `ok` line.
   - permissions are set before the content is written;
   - the verifier's wording in the README, the `replace_file` docs, the CHANGELOG and the
     row. The README bullet is split into sub-bullets for the four-line rule.
+- 2026-12-08 verification, round 2: PASS for LIB-CLI-008 and the slice
+  (`docs/verification/0111-cli-hardening.md`). All five rows are `verified`.

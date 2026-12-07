@@ -28,3 +28,4 @@ release steps. Each disposition is in `docs/slices/0105-docs.md`.
 | Slice 0111 verification (LIB-CLI-008) | `crates/sacm-cli/tests/hardening.rs` | A failed rename (as opposed to a failed write) has no automated test; checked by hand on Windows with the output held open. |
 | Slice 0111 verification (LIB-CLI-008) | `crates/sacm-cli/README.md` | On Windows, `-o file:stream` (an alternate data stream) is now refused; `fs::write` wrote it. Not documented. |
 | Slice 0111 verification (LIB-CLI-009, LIB-SEC-014) | `crates/sacm-cli/README.md`, `crates/sacm/src/diagnostic.rs` | The escaping rule also escapes combining marks, so a decomposed name prints with a `` escape; the CLI docs say "control and format characters". |
+| Slice 0111 verification (LIB-CLI-008) | `crates/sacm-cli/src/main.rs` | The order in `fill` (permissions before content) has no control: `a_replaced_file_keeps_its_permissions` checks only the final mode. Read the mode inside the writer closure. |
