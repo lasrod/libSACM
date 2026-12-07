@@ -86,3 +86,8 @@ v0.9.2 (zizmor 1.33.1, locked by hash inside the action).
     test binaries.
   - LIB-QA-028 and LIB-QA-032 become `verified` once the lead records the settings and
     the runs; LIB-QA-029 once `zizmor` is green on the pull request.
+- 2026-12-08 LIB-QA-030 narrowed by the lead (a disputed test): the row and its test
+  cover CI and `CONTRIBUTING.md` only. `CLAUDE.md` is no longer checked and was not
+  edited; adding the line there waits for the maintainer and is in `docs/follow-ups.md`.
+  The builder dropped the `CLAUDE.md` half of the check and its controls, nothing else;
+  removing the line from `CONTRIBUTING.md` or from `ci.yml` still fails the test.
