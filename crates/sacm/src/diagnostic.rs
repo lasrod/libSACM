@@ -1716,10 +1716,10 @@ impl<'de> serde::Deserialize<'de> for Specification {
 /// - **Affected ids** are not shown.
 /// - **Ids in messages** are quoted with `{:?}`, as in `InsertError`'s
 ///   messages.
-/// - **Escaped.** Every character [`char::escape_debug`] escapes is written
-///   in that form, so the line stays one line and cannot forge terminal or
-///   log output: a line feed as `\n`, a tab as `\t`, ESC as `\u{1b}`, and so
-///   every control, format and separator character but the space.
+/// - **Escaped.** Every character [`char::escape_debug`] escapes is written in that form, so
+///   the line stays one line and cannot forge terminal or log output: a line feed as `\n`, a
+///   tab as `\t`, ESC as `\u{1b}`, and so every control, format and separator character but
+///   the space, and also combining marks and unassigned code points, as `{:?}` writes them.
 /// - **Unchanged.** `"`, `'` and `\`, which messages quote with, and every
 ///   other character (LIB-SEC-014).
 /// - **Not the values.** [`message`](Self::message), the other accessors and

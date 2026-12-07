@@ -112,3 +112,9 @@ pub const VALIDATION_OUTPUT_LIMIT: Code; // SACM-SEC-004
     equivalent through the public API: every reader path counts each kept token, so no
     reachable document holds a token without an occurrence. The unit test
     `a_removed_end_releases_the_first_occurrence_of_each_token_and_no_more` kills it.
+- 2026-12-08 verification, round 1: LIB-SEC-012 FAIL on two test gaps (a Count argument's
+  cost; rule order within an element), the other six rows PASS. Fix round: two controls in
+  `validation_limit.rs`, each shown to kill its mutant; the verifier's wording applied in
+  `validation.rs`, `diagnostic.rs`, `GUIDE.md`, the threat model and the row's source.
+  The "Open findings" line sits under "Out of scope", the page's section for what is left
+  to the user.

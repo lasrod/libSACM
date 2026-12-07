@@ -206,8 +206,8 @@ impl Findings {
         self.found.push(finding);
     }
 
-    /// The findings, sorted; last among them, if one was left out, the
-    /// SACM-SEC-004 Error, which is not counted.
+    /// The findings and, if one was left out, the SACM-SEC-004 Error, which
+    /// is not counted, sorted together.
     fn finish(self) -> Vec<Diagnostic> {
         let mut found = self.found;
         if self.cut {
@@ -298,7 +298,7 @@ const RULES: &[Rule] = &[
 ///   conforms in full.
 /// - **Bounded.** It is [`validate_with`] under the default
 ///   [`ValidateOptions`]: the findings stop once they count 64 MiB, and the
-///   result then ends with one SACM-SEC-004 Error (LIB-SEC-012).
+///   result then holds one SACM-SEC-004 Error (LIB-SEC-012).
 /// - **Rules are added.** A later minor release may add a rule. That is not a
 ///   breaking change, and it never changes what a strict
 ///   [`xmi::write`](crate::xmi::write) writes, which checks schema validity

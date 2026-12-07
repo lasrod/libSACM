@@ -33,6 +33,11 @@ const DEFAULT_MAX: u64 = 67_108_864;
 /// an affected id of 2.
 const NAMELESS_COST: u64 = 579;
 
+/// What a repeated `metaClaim` `x` on a Claim with a two-byte id counts: 512,
+/// a message of 100 bytes, Text arguments of 17 (`Claim`, the id, `x`,
+/// `metaClaim`) and affected ids of 3. Its Count argument counts nothing.
+const REPEAT_COST: u64 = 632;
+
 const NS: &str = " xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
                   xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\"";
 
@@ -385,6 +390,150 @@ fn lib_sec_012_the_kept_findings_are_the_first_of_the_walk() {
         found, all,
         "{ROW}: a limit of 580: the result equals validate's"
     );
+}
+
+#[test]
+fn lib_sec_012_a_count_argument_counts_nothing() {
+    // A named Claim `x`, and two named Claims that each hold it twice as
+    // `metaClaim`: one repeat finding each, with the Count argument `count`.
+    let input = format!(
+        "<sacm:ArgumentPackage{NS} xmi:id=\"p\"><name content=\"p\"/>\
+         <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"x\"><name content=\"x\"/>\
+         </argumentElement>\
+         <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c1\" metaClaim=\"x x\">\
+         <name content=\"c\"/></argumentElement>\
+         <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c2\" metaClaim=\"x x\">\
+         <name content=\"c\"/></argumentElement></sacm:ArgumentPackage>"
+    );
+    let document = strict("two Claims that repeat a metaClaim", &input);
+    let all = validation::validate(&document);
+    assert_eq!(
+        outline(&all),
+        [
+            ("SACM-MULT-001", vec!["c1", "x"]),
+            ("SACM-MULT-001", vec!["c2", "x"])
+        ],
+        "{ROW}: setup: validate finds one repeated metaClaim per Claim and nothing else: {all:?}"
+    );
+    for finding in &all {
+        let counts: Vec<(&str, u64)> = finding
+            .arguments()
+            .iter()
+            .filter_map(|argument| match argument.value() {
+                ArgumentValue::Count(count) => Some((argument.name(), *count)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            counts,
+            [("count", 2)],
+            "{ROW}: setup: {finding} holds the Count argument count = 2"
+        );
+        // 512, a message of 100 bytes, Text arguments of 17 (`Claim`, the
+        // id, `x`, `metaClaim`; the Count `count` counts nothing) and
+        // affected ids of 3 (the Claim's and `x`).
+        assert_eq!(
+            (
+                finding.message().len(),
+                cost(finding),
+                finding.severity(),
+                finding.template()
+            ),
+            (
+                100,
+                REPEAT_COST,
+                Severity::Warning,
+                "SACM-MULT-001/repeated-reference"
+            ),
+            "{ROW}: setup: {finding} counts 512 + 100 + 17 + 3 = 632: {:?}",
+            finding.arguments()
+        );
+    }
+
+    // The finding of `c1` counts 632, so a limit of 632 is reached by it and
+    // the finding of `c2` is left out. Were the Count argument counted at
+    // all, a limit of 633 would be reached too.
+    let found = validation::validate_with(&document, &limited(REPEAT_COST));
+    assert_eq!(
+        outline(&found),
+        [
+            ("SACM-MULT-001", vec!["c1", "x"]),
+            ("SACM-SEC-004", Vec::new())
+        ],
+        "{ROW}: a limit of 632: the finding of c1, then the marker: {found:?}"
+    );
+    assert_eq!(
+        found.first(),
+        all.first(),
+        "{ROW}: a limit of 632: the finding kept is exactly the one validate makes"
+    );
+    let Some(marker) = found.last() else {
+        panic!("{ROW}: a limit of 632: the result is empty");
+    };
+    assert_marker("a limit of 632", marker, REPEAT_COST);
+
+    let found = validation::validate_with(&document, &limited(REPEAT_COST + 1));
+    assert_eq!(
+        outline(&found),
+        [
+            ("SACM-MULT-001", vec!["c1", "x"]),
+            ("SACM-MULT-001", vec!["c2", "x"])
+        ],
+        "{ROW}: a limit of 633: after c1 the count is 632, below 633, so both findings and no \
+         marker: a Count argument counts nothing: {found:?}"
+    );
+    assert_eq!(
+        found, all,
+        "{ROW}: a limit of 633: the result equals validate's"
+    );
+}
+
+#[test]
+fn lib_sec_012_within_an_element_the_rules_run_in_table_order() {
+    // One nameless Claim whose `metaClaim` names no element: the name rule
+    // and the dangling-reference rule both report it, the name rule first.
+    let input = format!(
+        "<sacm:ArgumentPackage{NS} xmi:id=\"p\"><name content=\"p\"/>\
+         <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c1\" metaClaim=\"ghost\"/>\
+         </sacm:ArgumentPackage>"
+    );
+    let document = strict("a nameless Claim with a dangling metaClaim", &input);
+    let all = validation::validate(&document);
+    let templates: Vec<&str> = all.iter().map(Diagnostic::template).collect();
+    assert_eq!(
+        (outline(&all), templates),
+        (
+            vec![
+                ("SACM-MULT-001", vec!["c1"]),
+                ("SACM-REF-001", vec!["c1", "ghost"])
+            ],
+            vec!["SACM-MULT-001/missing", "SACM-REF-001/dangling"]
+        ),
+        "{ROW}: setup: validate finds the missing name and the dangling metaClaim of c1, and \
+         nothing else: {all:?}"
+    );
+
+    // A limit of 1 is reached by the first finding made, whatever it counts.
+    let found = validation::validate_with(&document, &limited(1));
+    let templates: Vec<&str> = found.iter().map(Diagnostic::template).collect();
+    assert_eq!(
+        (outline(&found), templates),
+        (
+            vec![("SACM-MULT-001", vec!["c1"]), ("SACM-SEC-004", Vec::new())],
+            vec!["SACM-MULT-001/missing", "SACM-SEC-004/findings-left-out"]
+        ),
+        "{ROW}: a limit of 1: the finding kept is the missing name, that of the first rule to \
+         check the element, not the dangling metaClaim of a later rule: {found:?}"
+    );
+    assert_eq!(
+        found.first(),
+        all.first(),
+        "{ROW}: a limit of 1: the finding kept is exactly the one validate makes"
+    );
+    let Some(marker) = found.last() else {
+        panic!("{ROW}: a limit of 1: the result is empty");
+    };
+    assert_marker("a limit of 1", marker, 1);
 }
 
 #[test]

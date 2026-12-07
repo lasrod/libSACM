@@ -10564,7 +10564,7 @@ area = "SEC"
 milestone = "M9"
 title = "Validation output is bounded"
 requirement = "`validation::validate_with(document, &ValidateOptions)` makes findings only while the bytes counted are below `max_output_bytes` (default 67,108,864). A finding counts 512 plus the bytes of its message, of its Text and Prose arguments and of its affected ids. Findings are made in walk order: element by element in `Document::elements()` order, the rules in table order within an element, duplicate gids last. A finding that would be made at or over the limit is not built, and neither are its arguments; the result then holds one SACM-SEC-004 Error (`SACM-SEC-004/findings-left-out`, argument `max`), so it can pass the limit by one finding. `validate(document)` is `validate_with(document, &ValidateOptions::default())`. A strict `xmi::write` runs its schema check under the default limit; `WriteError::Invalid` then ends with the SACM-SEC-004 diagnostic, and its `count` argument counts it. Under the limit, results are byte-identical to before."
-source = "security review 2026-12-07 F1; measured in the slice 0110 design: a 246,721-byte input gave 131,471,014 bytes of findings from `sacm validate`, and a 39,567-byte input 66,227,568; SACM 2.3 formal/23-05-08 and XMI 2.5.1 set no resource limit (XMI.xsd: `<xsd:attribute name=\"id\" type=\"xsd:ID\" use=\"optional\"/>`, no length facet); ADR 0018 amendment 2; ADR 0041 amendment 1"
+source = "security review 2026-12-07 F1; measured in the slice 0110 design: a 246,721-byte input gave 131,471,014 bytes of findings from `sacm validate`, and a 39,567-byte input 66,227,568; SACM 2.3 formal/23-05-08 and XMI 2.5.1 set no resource limit (XMI 2.5.1 §7.6.1: `<xsd:attribute name=\"id\" type=\"xsd:ID\" use=\"optional\"/>`; XMI.xsd: `<xsd:attribute name=\"id\" type=\"xsd:ID\"/>`; no length facet); ADR 0018 amendment 2; ADR 0041 amendment 1"
 kind = "security"
 status = "implemented"
 depends_on = ["LIB-SEC-003", "LIB-DIAG-001", "LIB-API-018", "SACM23-VAL-003", "LIB-COMPAT-007"]
@@ -10577,12 +10577,15 @@ tests = [
   "crates/sacm/tests/validation_limit.rs::lib_sec_012_a_strict_write_lists_schema_errors_up_to_the_limit",
   "crates/sacm/tests/validate_memory.rs::lib_sec_012_validation_allocates_within_its_limit",
   "crates/sacm/tests/serde_diagnostics.rs::lib_sec_012_the_limit_diagnostic_serializes_and_reads_back",
+  "crates/sacm/tests/validation_limit.rs::lib_sec_012_a_count_argument_counts_nothing",
+  "crates/sacm/tests/validation_limit.rs::lib_sec_012_within_an_element_the_rules_run_in_table_order",
 ]
 acceptance = [
   "`lib_sec_012_the_output_limit_has_its_default_and_setter` (`tests/validation_limit.rs`): the default is 67,108,864, `with_max_output_bytes(7)` gives 7, and `ValidateOptions` is `Copy + Send + Sync + Eq + Hash + Debug + Default`.",
   "`lib_sec_012_findings_past_the_limit_are_left_out_and_reported`: three nameless Claims, each finding costing 579; limits 0, 1, 579, 580, 1158, 1159 and `u64::MAX` keep 0, 1, 1, 2, 2, 3 and 3 findings, with the marker in all but the last two; the marker's code, severity, requirement, template, argument and Display are pinned, and `has_errors` is true. `lib_sec_012_the_kept_findings_are_the_first_of_the_walk`: of Claims `zz` then `aa`, the kept finding affects `zz`.",
   "`lib_sec_012_a_result_under_the_limit_is_unchanged`: on the LIB-PERF-003 fixture set, `validate`, `validate_with(default)` and the rule-by-rule oracle are equal and hold no SACM-SEC-004. `lib_sec_012_a_strict_write_lists_schema_errors_up_to_the_limit`: 400 dangling tokens on an element with a 65,536-byte id give `WriteError::Invalid` with n + 1 diagnostics, n the least count reaching the limit, the last SACM-SEC-004.",
   "`lib_sec_012_validation_allocates_within_its_limit` (`tests/validate_memory.rs`, counting allocator): on the two measured recipes, a 1 MiB limit holds at most 4 MiB live and 16 MiB allocated in total, and the default limit on the holder recipe at most 160 MiB live and 320 MiB in total, each with the marker. `lib_sec_012_the_limit_diagnostic_serializes_and_reads_back` (`tests/serde_diagnostics.rs`). `docs/sacm/diagnostics.md` and the catalog list the code and the template.",
+  "`lib_sec_012_a_count_argument_counts_nothing`: two repeat findings that each hold `count` = 2 cost 632 each; a limit of 632 keeps one and the marker, 633 keeps both. `lib_sec_012_within_an_element_the_rules_run_in_table_order`: a nameless Claim with a dangling `metaClaim` has two findings; a limit of 1 keeps `SACM-MULT-001/missing` and the marker.",
 ]
 
 [[row]]

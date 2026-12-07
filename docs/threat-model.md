@@ -27,9 +27,9 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 |---|---|---|
 | External entities, entity expansion | Any DOCTYPE is refused before anything in it is resolved or expanded | LIB-SEC-001 |
 | Malformed, truncated or non-UTF-8 input | Refused with SACM-XML-001; no panic, no recursion | LIB-SEC-002 |
-| Memory and time exhaustion by a read | Limits: 32 MiB of input, depth 256, 1,000,000 nodes, 256 namespace bindings, 256 attributes per element; what a read keeps besides the parsed tree counts against the size limit | LIB-SEC-003, LIB-SEC-007, LIB-SEC-011 |
+| Memory and time exhaustion by a read | Limits: 32 MiB of input, depth 256, 1,000,000 nodes, 256 namespace bindings, 256 attributes per element; the text a read keeps besides the parsed tree (namespace text, and each diagnostic's arguments and affected ids) counts against the size limit | LIB-SEC-003, LIB-SEC-007, LIB-SEC-011 |
 | Memory exhaustion by validation | `validate` stops at an output limit, 64 MiB by default, and says so with SACM-SEC-004; a strict write lists its schema errors under the same limit | LIB-SEC-012 |
-| Time exhaustion by an edit | An edit's time grows with the document and with what it changes, not with their product | LIB-SEC-013 |
+| Time exhaustion by an edit | Setting a reference end and deleting elements take time that grows with the document and with what they change, not with their product | LIB-SEC-013 |
 | Text that forges terminal or log lines | `Display` of a diagnostic or refusal escapes control and format characters | LIB-SEC-014 |
 | A panic on input | Clippy denies `unwrap`, `expect`, `panic!` and indexing in the library; each exception names its invariant | LIB-QA-026 |
 | Inputs no test foresaw | Fuzzing on each pull request and weekly; crashes become regression tests | LIB-SEC-004 |
@@ -86,6 +86,9 @@ The steps are in [releasing.md](releasing.md), step 7.
 - **Repository tooling.** xtask, the fuzz crate and the agent hooks are not shipped; the
   references xtask fetches are hash-pinned (LIB-TOOL-002).
 - **Timing and other side channels.**
+- **Open findings.** The review records in [security/](security/) list what is not fixed yet:
+  a tolerant read's diagnostics and a delete preview can hold far more than the input (F16,
+  F17).
 
 ## OpenSSF Scorecard
 
