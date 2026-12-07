@@ -87,9 +87,9 @@ The steps are in [releasing.md](releasing.md), step 7.
 - **Your application.** Storage, access control, and how untrusted text is shown.
 - **Values returned as text.** Ids, names and `message()` are returned as written; escape
   them before showing them.
-- **Long values.** No single name, text or attribute value has a length limit of its own;
-  the 32 MiB input limit bounds it (the maintainer, 2026-12-08). Cap the length of the
-  values you show or store.
+- **Long values.** No single name, text or attribute value has a length limit of its own:
+  in a read, the input size limit (32 MiB by default) bounds it (the maintainer,
+  2026-12-08). Cap the length of the values you show or store.
 - **Chosen ids and clones.** A document's id index is split by a fixed hash. Ids chosen to
   share one part make the first edit after a clone copy the whole index, as a plain copy
   would (LIB-SEC-015).

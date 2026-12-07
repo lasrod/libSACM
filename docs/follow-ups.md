@@ -36,3 +36,4 @@ release steps. Each disposition is in `docs/slices/0105-docs.md`.
 | Slice 0114 verification (LIB-QA-035) | `xtask/tests/repo_checks.rs` | The check does not look for `--cap-lints` or `rustflags` in `.cargo/config.toml`, which could neutralise `forbid`. |
 | Slice 0114 verification (LIB-SEC-019) | `xtask/tests/supply_chain.rs` | The ASVS ids inside the "Rest of" lines are checked by chapter only, and the URL check covers `/blob/main/` and `/tree/main/` only. |
 | Slice 0114 verification | `docs/security/review-2026-12-07.md` | The `copilot` environment exists unprotected and is not in the record's "Settings checked". |
+| Slice 0114 verification (LIB-QA-032) | `.github/workflows/advisories.yml`, its golden in `xtask/tests/supply_chain.rs` | The header comment says the fix is a dependency update; SECURITY.md now also allows an ignore with the reason in `deny.toml`. |

@@ -42,7 +42,8 @@ page says otherwise, every repository link names a path that exists.
 - 2026-12-08 the maintainer's answers to the batched questions:
   - the gate line `cargo clippy -p sacm -- -D warnings` goes into `CLAUDE.md`, the builder
     and verifier agent files and the rust-library-craft skill (the LIB-QA-030 follow-up);
-  - an advisory is handled within 14 days, in `SECURITY.md`: V15.1.1 and V15.2.1 become
-    Met, so the page has 81 met and 7 gaps;
+  - an advisory is handled within 14 days, in `SECURITY.md`: V15.2.1 becomes Met; V15.1.1
+    stays a gap until other updates have a time frame, so the page has 114 items, 81 met
+    and 8 gaps (the verifier's finding);
   - no per-value length limit, accepted in the threat model, "Out of scope": the gap
     stays listed, with an accepted plan.
