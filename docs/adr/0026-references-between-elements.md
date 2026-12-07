@@ -107,3 +107,13 @@ attributes on it. Such elements are refused as `Unsupported` for now, never drop
   (ADR 0022).
 - Delete operations (LIB-EDIT-004/005) must decide what happens to a reference whose target
   is deleted.
+
+## Amendment 1 (2026-12-07): a caller's id may be one that is only referenced (LIB-API-029)
+
+"Generated ids skip referenced ids" applies to generated ids and to the ids a copy keeps. A
+caller's id (`with_id`) is refused only when in use; one that is only referenced is
+accepted, because the caller chose it and the result conforms. `Document::is_id_referenced`
+and `is_id_free` let a caller apply the stricter rule itself. Rejected: refusing it in
+creates (breaking, and it removes the one-step repair of a dangling reference).
+
+*Amendment 1 status: accepted (the lead, 2026-12-07; additive, the designer's recommendation).*

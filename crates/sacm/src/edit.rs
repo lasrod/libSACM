@@ -504,7 +504,7 @@ use plan::{Features, Outcome, Plan};
 /// | 1. the parent is in the document | [`EditError::ParentNotFound`] | SACM-CMD-001 | Create the parent first, or correct its id. Ids are compared exactly, case included. |
 /// | 2. the parent can contain the new kind | [`EditError::InvalidParent`] | SACM-CMD-005 | Choose a parent whose class can hold the new kind. For example, a Claim goes in an ArgumentPackage, and an ArgumentPackage in an AssuranceCasePackage or another ArgumentPackage. |
 /// | 3. a caller id is an `NCName` | [`EditError::InvalidId`] | SACM-ID-002 | An `NCName` starts with a letter or `_` and continues with letters, digits, `-`, `.` or `_`; it has no spaces and no `:`. Or leave out `with_id` to have an id generated. |
-/// | 4. a caller id is not in use | [`EditError::DuplicateId`] | SACM-CMD-004 | Ids are unique across the whole document, not per parent. Choose another id, or leave out `with_id` to have one generated. |
+/// | 4. a caller id is not in use | [`EditError::DuplicateId`] | SACM-CMD-004 | Ids are unique across the whole document, not per parent. Choose another id, or leave out `with_id` to have one generated. To avoid an id a reference or XMI metadata names, ask [`Document::is_id_free`]. |
 /// | 5. a relationship has a source, and an `ArtifactAssetRelationship` a target: the sources first, then the targets; a binding has two distinct participants | [`EditError::TooFewReferences`] | SACM-MULT-001 | Give at least one source, and at least one target of an `ArtifactAssetRelationship`: SACM requires them (`source:ArgumentAsset[1..*]`, §12.14 `source:ArtifactAsset[1..*]` and `target:ArtifactAsset[1..*]`). Give a binding two different packages (§9.4, §10.6, §11.5, §12.4 `participantPackage[2..*]`; a repeated id counts once, ADR 0039 D3). |
 /// | 5a. every `ExpressionLangString` of the name and texts has an `expression` | [`EditError::TooFewReferences`] of the end `expression` | SACM-MULT-001 | Give it an expression with [`LangString::with_expression`](crate::model::LangString::with_expression), or make it plain with [`without_expression`](crate::model::LangString::without_expression) (§8.4 `expression[1]`; SACM23-BASE-009). |
 /// | 6. no referenced id holds XML white space (space, TAB, LF, CR): each source in order, then the target or targets, the `reasoning`, the `structure`, the `referencedArtifactElement` ids, the group members (`argumentElement` or `artifactElement`), an interface's `implements` and a binding's participants (`participantPackage`) | [`EditError::InvalidReference`] | SACM-ID-002 | An id such as `a b`, read from a file as written, is not an `NCName` and would be written as two ids. Give the referenced element an `NCName` id in the file. |
@@ -2659,6 +2659,8 @@ pub enum EditError {
     /// - **Which edits.** A delete or a text edit that removes the id, or a copy that brings
     ///   in metadata naming an id the target lacks.
     /// - **Which tokens.** Those a strict write checks (SACM23-XMI-019).
+    /// - **Ask first.** For a delete or a text edit, [`Document::metadata_named_elements`]
+    ///   lists the elements this can concern; it says nothing about a copy.
     /// - **Fix.** No edit changes metadata: keep the element, or change the metadata in the
     ///   file.
     ///

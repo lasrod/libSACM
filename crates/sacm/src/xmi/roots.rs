@@ -8107,11 +8107,11 @@ mod tests {
         let codes: Vec<&str> = found.iter().map(|(code, _, _)| code.as_str()).collect();
         assert_eq!(codes, ["SACM-MULT-001", "SACM-MULT-001"]);
         assert!(document.get("i").is_some_and(|i| i.target().is_none()));
-        assert!(document.is_referenced("c2"));
+        assert!(document.is_id_referenced("c2"));
         let set = crate::edit::SetReferences::new("i", crate::model::ReferenceEnd::Target, ["c1"]);
         assert!(crate::edit::apply(&mut document, set).is_ok());
         assert!(
-            !document.is_referenced("c2"),
+            !document.is_id_referenced("c2"),
             "the kept attribute's c2 is released"
         );
         let i = document.get("i");
@@ -8134,19 +8134,22 @@ mod tests {
              <v:x href=\"#c3\"/></argumentElement>",
         );
         let (_, mut document) = kept(&input);
-        assert!(document.is_referenced("c3"), "the preserved href counts c3");
+        assert!(
+            document.is_id_referenced("c3"),
+            "the preserved href counts c3"
+        );
         // A flag named no reference: c3 stays referenced by the href.
         let flag = crate::edit::SetFlag::new("i", crate::model::Flag::IsCounter, false);
         assert!(crate::edit::apply(&mut document, flag).is_ok());
         assert!(
-            document.is_referenced("c3"),
+            document.is_id_referenced("c3"),
             "removing isCounter=\"c3\" released c3"
         );
         // The end's two c1 are released, and nothing else.
         let set = crate::edit::SetReferences::new("i", crate::model::ReferenceEnd::Target, ["c1"]);
         assert!(crate::edit::apply(&mut document, set).is_ok());
         assert!(
-            document.is_referenced("c3"),
+            document.is_id_referenced("c3"),
             "removing target=\"c1 c1\" released c3"
         );
         assert!(
@@ -8159,7 +8162,7 @@ mod tests {
             .with_package_policy(crate::edit::PackageDeletePolicy::DeleteRecursively);
         assert!(crate::edit::apply(&mut document, delete).is_ok());
         assert!(
-            !document.is_referenced("c3"),
+            !document.is_id_referenced("c3"),
             "the deleted href still counts c3"
         );
     }

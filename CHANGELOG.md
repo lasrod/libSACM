@@ -21,6 +21,13 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - The template `SACM-XMI-001/emf-xmi-namespace-root` [SACM23-XMI-033].
+- `Document::is_id_referenced` and `Document::is_id_free`: whether a reference, preserved
+  content or XMI metadata names an id, and whether an id is neither in use nor named, as
+  generated ids require. A create's `with_id` still accepts an id that is only referenced
+  [LIB-API-029].
+- `Document::metadata_named_elements`: the elements holding an id XMI metadata names. A
+  delete can be refused as `MetadataReference` only if it removes one of them; the lookup
+  does not walk the document [LIB-API-030].
 
 ## [0.5.3] - 2026-12-06
 

@@ -267,7 +267,7 @@ impl CopyElements {
         }
         // The ids the copy keeps: an element's or a part's id that is an
         // NCName and free in the target.
-        let keeps = |id: &ElementId| is_ncname(id.as_str()) && document.is_free(id.as_str());
+        let keeps = |id: &ElementId| is_ncname(id.as_str()) && document.is_id_free(id.as_str());
         let copied: BTreeMap<&ElementId, ElementKind> = snapshot
             .elements()
             .map(|element| (element.id(), element.kind()))
@@ -290,7 +290,7 @@ impl CopyElements {
                 .preserved_ids()
                 .iter()
                 .chain(element.metadata_ids())
-                .find(|id| !document.is_free(id.as_str()))
+                .find(|id| !document.is_id_free(id.as_str()))
             {
                 return Err(EditError::DuplicateId { id: id.clone() });
             }
