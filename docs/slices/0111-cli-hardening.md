@@ -76,3 +76,13 @@ refusal exits 2), compare, replace the output, the `ok` line.
   the id per reference in `delete_by_walk` survives: that path is test-support only and no
   test measures its memory.
 - 2026-12-08 the unix-only tests (five cases) are compile-checked locally and first run in CI.
+- 2026-12-08 verification, round 1: LIB-CLI-008 FAIL, the other four rows PASS. The
+  unix-only tests ran and passed in CI on Linux and macOS. Fix round:
+  - a write probe replaces the read-only check: on Unix the mode bits do not say whether
+    this user may write, and a rename would have replaced another owner's file;
+  - four unit tests pin the temporary file's place, name, `create_new`, the retry and its
+    bound; a fifth pins that a refused target is refused before anything is written (the
+    probe's killer on Windows, where the system refuses the rename anyway);
+  - permissions are set before the content is written;
+  - the verifier's wording in the README, the `replace_file` docs, the CHANGELOG and the
+    row. The README bullet is split into sub-bullets for the four-line rule.
