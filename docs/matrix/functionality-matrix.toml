@@ -8978,7 +8978,6 @@ tests = [
   "xtask/tests/fetch.rs::lib_sec_006_fetch_suite_downloads_verifies_and_then_extracts",
   "xtask/tests/fetch.rs::lib_sec_006_fetch_suite_hash_mismatch_deletes_the_partial_file_and_does_not_extract",
   "xtask/tests/fetch.rs::lib_sec_006_fetch_suite_downloader_error_deletes_the_partial_file_and_does_not_extract",
-  "xtask/tests/fetch.rs::lib_sec_006_fetch_suite_changes_nothing_when_the_archive_and_the_suite_are_present",
   "xtask/tests/fetch.rs::lib_sec_006_fetch_suite_re_extracts_when_the_master_catalog_is_missing",
   "xtask/tests/fetch.rs::lib_sec_006_fetch_suite_refuses_an_existing_archive_with_the_wrong_hash",
   "xtask/tests/fetch.rs::lib_sec_006_fetch_suite_propagates_an_extractor_error",
@@ -10956,8 +10955,14 @@ title = "The release publishes, attests and releases only what `release checks` 
 requirement = "`release.yml`'s `check` job packages both crates (`cargo package -p sacm -p sacm-cli --locked --no-verify`) and gives, as job outputs, the SHA-256 of each `.crate` and of `SHA256SUMS`, which lists the release notes and the two SBOMs. `publish` stops with a `::error::` when a version is on crates.io with another SHA-256, when the index cannot be read, when `check` gave no digest, or when its own packaging of a crate differs; a version on crates.io with the same SHA-256 is skipped. `github-release` checks `SHA256SUMS` against `check`'s output, the three files against `SHA256SUMS`, and each downloaded `.crate` against the index and against `check`'s digest, before it attests or releases anything."
 source = "security review 2026-12-07 F4 and F12 (\"artifacts are not digest-checked between jobs\"); measured in the slice design: `cargo package` at v0.5.3 reproduces the crates.io checksums of `sacm` and `sacm-cli` 0.5.3 on another machine and operating system; `cargo publish --dry-run --workspace` leaves no `.crate` in `target/package/`; SLSA v1.0 provenance (the subject is what the build produced)"
 kind = "quality"
-status = "planned"
+status = "implemented"
 depends_on = ["LIB-QA-021", "LIB-QA-023"]
+code = [".github/workflows/release.yml", "docs/releasing.md", "docs/threat-model.md"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_033_the_release_compares_every_file_with_what_the_check_job_made",
+  "xtask/tests/supply_chain.rs::lib_qa_033_the_check_reports_each_skipped_comparison",
+  "xtask/tests/repo_checks.rs::lib_qa_033_the_publish_script_refuses_what_this_workflow_did_not_package",
+]
 acceptance = [
   "`lib_qa_033_the_release_compares_every_file_with_what_the_check_job_made` (`xtask/tests/supply_chain.rs`): `check` has a step `id: files` that runs `cargo package -p sacm -p sacm-cli --locked --no-verify` and writes `sacm_sha256=`, `sacm_cli_sha256=` and `files_sha256=` to `$GITHUB_OUTPUT`, and `check.outputs` maps the three; the `publish` step takes `SACM_SHA256` and `SACM_CLI_SHA256` from `needs.check.outputs` and holds, in order, the eight lines listed in the brief; `github-release` downloads `release-files` first, then one step holds `echo \"$FILES_SHA256  release-files/SHA256SUMS\" | sha256sum --check --strict`, `sha256sum --check --strict SHA256SUMS`, `echo \"$sum  $file\" | sha256sum --check --strict` and `echo \"$made  $file\" | sha256sum --check --strict`, in that order, before every `actions/attest` step. `docs/releasing.md` and `docs/threat-model.md` name `LIB-QA-033`.",
   "`lib_qa_033_the_check_reports_each_skipped_comparison`: on the real file with one line changed, reported are each of the four `sha256sum --check` lines removed, the `elif [ \"$there\" = \"$made\" ]` branch replaced by an unconditional skip, a removed `cargo package` in `check`, a removed output, and the download step moved after the first attest step.",
@@ -10973,8 +10978,14 @@ title = "The release jobs use one pinned toolchain, and each SBOM is attested to
 requirement = "`release.yml` sets the top-level `RUSTUP_TOOLCHAIN` to an exact version `X.Y.Z`, which overrides `rust-toolchain.toml`; `check` and `publish` install `${{ env.RUSTUP_TOOLCHAIN }}`, and no script names another toolchain. `github-release` signs, besides the provenance, one attestation per crate that binds its CycloneDX SBOM to the `.crate` (`actions/attest` with `sbom-path`), after the comparisons of LIB-QA-033. The release keeps its five assets; the SBOM attestations are in GitHub's attestation store. `docs/releasing.md` says when the toolchain is bumped and how a user verifies an SBOM attestation; `docs/threat-model.md` gives the command."
 source = "security review 2026-12-07 F12; `actions/attest` README v4.2.2, \"Attestation Modes\" and `sbom-path`; `actions/attest` `src/sbom.ts` (`https://cyclonedx.org/bom`); gh manual, `gh attestation verify --predicate-type`; rustup override precedence (`RUSTUP_TOOLCHAIN` over `rust-toolchain.toml`), as the MSRV job's `+1.85` already relies on"
 kind = "quality"
-status = "planned"
+status = "implemented"
 depends_on = ["LIB-QA-023", "LIB-QA-033"]
+code = [".github/workflows/release.yml", "docs/releasing.md", "docs/threat-model.md"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_034_the_release_jobs_use_one_pinned_toolchain",
+  "xtask/tests/supply_chain.rs::lib_qa_034_each_sbom_is_attested_to_its_crate",
+  "xtask/tests/supply_chain.rs::lib_qa_034_the_checks_report_an_unpinned_toolchain_or_a_missing_attestation",
+]
 acceptance = [
   "`lib_qa_034_the_release_jobs_use_one_pinned_toolchain` (`xtask/tests/supply_chain.rs`): the top-level `env:` of `release.yml` holds `RUSTUP_TOOLCHAIN: \"X.Y.Z\"` with three numbers; in `check` and in `publish` the `dtolnay/rust-toolchain` step has `toolchain: ${{ env.RUSTUP_TOOLCHAIN }}`; no job or step sets `RUSTUP_TOOLCHAIN`, and no `run:` holds `cargo +` or `rustup default`. `docs/releasing.md` names `RUSTUP_TOOLCHAIN`.",
   "`lib_qa_034_each_sbom_is_attested_to_its_crate`: `github-release` has, after the LIB-QA-033 step and before the release is created, two `actions/attest` steps at the provenance step's commit: one with `subject-path: assets/sacm-${{ needs.check.outputs.version }}.crate` and `sbom-path: release-files/sacm-${{ needs.check.outputs.version }}.cdx.json`, one with the `sacm-cli` pair. `docs/releasing.md` and `docs/threat-model.md` hold `--predicate-type https://cyclonedx.org/bom`.",
@@ -10990,8 +11001,18 @@ title = "fetch-spec limits curl to HTTPS, a size and a time, and extracts the su
 requirement = "Every download of `cargo xtask fetch-spec` and `fetch-corpus` gives curl `--proto =https`, which also holds for redirects, `--max-filesize 67108864` and `--max-time 300`. The W3C suite's directory is never trusted by a marker: on every fetch, once the archive has its pinned SHA-256, `xmlconf/` is removed and extracted from it again; a failed extraction leaves no `xmlconf/`."
 source = "security review 2026-12-07 F11; curl documentation, `--proto-redir` (\"Protocols denied by --proto are not overridden by this option\"), `--max-filesize` (\"Starting with curl 8.4.0, this option aborts the transfer if it reaches the threshold during transfer\") and `--max-time`; LIB-TOOL-002; LIB-SEC-006"
 kind = "tooling"
-status = "planned"
+status = "implemented"
 depends_on = ["LIB-TOOL-002", "LIB-TOOL-012", "LIB-SEC-006"]
+code = ["xtask/src/fetch.rs"]
+tests = [
+  "xtask/tests/fetch.rs::lib_tool_025_curl_arguments_are_the_limits_then_the_transfer",
+  "xtask/tests/fetch.rs::lib_tool_025_curl_download_refuses_a_url_that_is_not_https",
+  "xtask/tests/fetch.rs::lib_tool_025_a_file_over_the_size_limit_is_refused",
+  "xtask/tests/fetch.rs::lib_tool_025_a_transfer_over_the_time_limit_is_refused",
+  "xtask/tests/fetch.rs::lib_tool_025_the_suite_is_extracted_again_when_the_archive_is_present",
+  "xtask/tests/fetch.rs::lib_tool_025_a_failed_extraction_leaves_no_suite_directory",
+  "xtask/tests/fetch.rs::lib_tool_025_a_suite_directory_that_cannot_be_removed_is_an_error",
+]
 acceptance = [
   "`lib_tool_025_curl_arguments_are_the_limits_then_the_transfer` (`xtask/tests/fetch.rs`): `FETCH_LIMITS` is `=https`, 67,108,864 and 300, and `curl_arguments(&FETCH_LIMITS, url, out)` is exactly the thirteen arguments in the brief's order.",
   "`lib_tool_025_curl_download_refuses_a_url_that_is_not_https`: `curl_download` of a `file://` URL and of an `http://127.0.0.1` URL of the test server each fail with a message starting `curl exit`, and nothing is saved. `lib_tool_025_a_file_over_the_size_limit_is_refused`: with `=file` and `max_bytes` 16, a 16-byte file is saved and a 17-byte file fails with curl's status 63.",
@@ -11008,8 +11029,13 @@ title = "The threat model says what the repository tooling checks and what the a
 requirement = "`docs/threat-model.md`, under \"Out of scope\", says of the repository tooling: what xtask fetches is hash-pinned and fetched over HTTPS within a size and a time limit (LIB-TOOL-002, LIB-TOOL-025); the agent write guard confines the Write and Edit calls of the four project agents only, not Bash and not agent types it does not list, which is accepted (LIB-TOOL-003). Its supply-chain table names LIB-QA-033 and LIB-QA-034, and \"Verifying a release\" gives the SBOM attestation command. No heading is added."
 source = "security review 2026-12-07 F13; `.claude/hooks/agent_write_guard.py` (\"Subagent not listed in write-scopes.json: not touched\"); ADR 0006 amendment 1; LIB-TOOL-003 (`test_lib_tool_003_real_scopes_list_every_agent_definition`: every project agent is listed)"
 kind = "quality"
-status = "planned"
+status = "implemented"
 depends_on = ["LIB-SEC-009", "LIB-TOOL-003", "LIB-TOOL-025", "LIB-QA-033", "LIB-QA-034"]
+code = ["docs/threat-model.md"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_sec_018_the_threat_model_names_the_tooling_limits_and_the_release_checks",
+  "xtask/tests/supply_chain.rs::lib_sec_018_the_check_reports_a_missing_limit",
+]
 acceptance = [
   "`lib_sec_018_the_threat_model_names_the_tooling_limits_and_the_release_checks` (`xtask/tests/supply_chain.rs`): the item of \"Out of scope\" that starts `- **Repository tooling.**` names `LIB-TOOL-002`, `LIB-TOOL-025`, `LIB-TOOL-003`, `Bash` and `agent types it does not list`; the supply-chain table names `LIB-QA-033` and `LIB-QA-034`; \"Verifying a release\" holds `--predicate-type https://cyclonedx.org/bom`.",
   "`lib_sec_018_the_check_reports_a_missing_limit`: on synthetic text, each of the eight names removed is reported, and so is the tooling text placed outside the \"Repository tooling\" item. `lib_sec_009_the_threat_model_keeps_the_four_line_rule` and the LIB-SEC-016 checks pass.",

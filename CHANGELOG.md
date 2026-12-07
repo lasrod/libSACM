@@ -38,6 +38,9 @@ All notable changes to this project are documented here. The format follows
 - `Document::metadata_named_elements`: the elements holding an id XMI metadata names. A
   delete can be refused as `MetadataReference` only if it removes one of them; the lookup
   does not walk the document [LIB-API-030].
+- Each release's SBOM is attested to its `.crate`: verify it with `gh attestation verify
+  sacm-X.Y.Z.crate --repo lasrod/libSACM --predicate-type https://cyclonedx.org/bom`
+  [LIB-QA-034].
 
 ### Changed
 

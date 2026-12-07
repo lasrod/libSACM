@@ -23,6 +23,12 @@
 //!   workflow expression.
 //! - LIB-QA-032: `advisories.yml` checks both lockfiles daily, and every
 //!   Dependabot update waits seven days.
+//! - LIB-QA-033: `release.yml` publishes, attests and releases only what its
+//!   `check` job packaged, by SHA-256 (slice 0113).
+//! - LIB-QA-034: its jobs use one pinned toolchain, and each SBOM is attested
+//!   to its crate.
+//! - LIB-SEC-018: the threat model says what the repository tooling checks
+//!   and what the agent write guard leaves open.
 //!
 //! The checks read the YAML line by line, as `repo_checks.rs` does. The
 //! LIB-QA-020 checks are also pinned by synthetic text; nothing on disk is changed.
@@ -4302,4 +4308,1520 @@ fn assert_cooldown_controls() {
         "LIB-QA-032: a configuration with no update must report each of the three; found \
          {problems:#?}"
     );
+}
+
+// ===========================================================================
+// Slice 0113: release and tooling (LIB-QA-033, LIB-QA-034, LIB-SEC-018)
+// ===========================================================================
+
+/// `.github/workflows/release.yml` as designed (slice 0113): the baseline of
+/// the controls.
+const RELEASE_GOLDEN: &str = r###"name: release
+
+# LIB-QA-021 to LIB-QA-023, LIB-QA-033, LIB-QA-034: publish sacm and sacm-cli to crates.io
+# by trusted publishing, from a signed release tag on main, and create the GitHub release
+# with SBOMs and signed attestations. Steps 5 to 7 of docs/releasing.md. `check` holds no
+# secret and no write permission, and says by SHA-256 what it made; `publish` waits for
+# the maintainer's approval in the `release` environment, which the trusted publisher on
+# crates.io names; `github-release` cannot get a crates.io token, because it is not in
+# that environment. Nothing is published, attested or released that `check` did not make.
+on:
+  push:
+    tags: ["v*"]
+  # A retry: run it from the tag (`gh workflow run release.yml --ref vX.Y.Z`).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# No job restores or saves a cache (cache poisoning).
+cache-mode: none
+
+env:
+  # LIB-QA-034: the toolchain that packages and publishes, as an exact version, so that
+  # `check` and `publish` package the same bytes. It overrides rust-toolchain.toml.
+  RUSTUP_TOOLCHAIN: "1.100.1"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: release checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      commit: ${{ steps.tag.outputs.commit }}
+      sacm_sha256: ${{ steps.files.outputs.sacm_sha256 }}
+      sacm_cli_sha256: ${{ steps.files.outputs.sacm_cli_sha256 }}
+      files_sha256: ${{ steps.files.outputs.files_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+      - id: tag
+        name: The tag is a signed release tag on main (LIB-QA-022)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$REF_TYPE" = tag ] || fail "run release.yml from a release tag, not from the $REF_TYPE $TAG"
+          version=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "sacm") | .version')
+          [ "$TAG" = "v$version" ] || fail "the tag $TAG is not v$version, the workspace version"
+          ref=$(gh api "repos/$REPO/git/ref/tags/$TAG")
+          [ "$(jq -r .object.type <<< "$ref")" = tag ] || fail "$TAG is a lightweight tag; a release tag is annotated and signed (git tag -s)"
+          tag=$(gh api "repos/$REPO/git/tags/$(jq -r .object.sha <<< "$ref")")
+          [ "$(jq -r .verification.verified <<< "$tag")" = true ] || fail "$TAG is not signed with a key GitHub verifies (reason: $(jq -r .verification.reason <<< "$tag"))"
+          commit=$(jq -r .object.sha <<< "$tag")
+          head=$(git rev-parse HEAD)
+          [ "$(jq -r .object.type <<< "$tag")" = commit ] && [ "$commit" = "$head" ] || fail "$TAG points at $commit, not at the checked-out commit $head"
+          status=$(gh api "repos/$REPO/compare/main...$commit" --jq .status)
+          case "$status" in identical | behind) ;; *) fail "$TAG is not on main (compare status: $status)" ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Package and build each crate from its packaged sources (LIB-QA-005)
+        run: cargo publish --dry-run --workspace --locked
+      - name: The release notes, the CHANGELOG's section of this version (LIB-QA-023)
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p target/release-files
+          awk -v head="## [$VERSION] - " 'index($0, head) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > target/release-files/notes.md
+          grep -q '[^[:space:]]' target/release-files/notes.md || { echo "::error::CHANGELOG.md has no ## [$VERSION] section with notes"; exit 1; }
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-cyclonedx@0.5.10
+      - name: A CycloneDX SBOM of each crate (LIB-QA-023)
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          cargo cyclonedx --format json --spec-version 1.5 --all-features --target all
+          mv crates/sacm/sacm.cdx.json "target/release-files/sacm-$VERSION.cdx.json"
+          mv crates/sacm-cli/sacm-cli.cdx.json "target/release-files/sacm-cli-$VERSION.cdx.json"
+      - id: files
+        name: What this job made, by SHA-256 (LIB-QA-033)
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          cargo package -p sacm -p sacm-cli --locked --no-verify
+          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
+          sacm=$(digest "target/package/sacm-$VERSION.crate")
+          sacm_cli=$(digest "target/package/sacm-cli-$VERSION.crate")
+          cd target/release-files
+          sha256sum notes.md "sacm-$VERSION.cdx.json" "sacm-cli-$VERSION.cdx.json" > SHA256SUMS
+          files=$(digest SHA256SUMS)
+          { echo "sacm_sha256=$sacm"; echo "sacm_cli_sha256=$sacm_cli"; echo "files_sha256=$files"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: target/release-files
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish to crates.io
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The trusted publisher on crates.io names this environment; it waits for approval.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # exchanged for a 30-minute crates.io token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      # A version already on crates.io is skipped only if it is, byte for byte, what
+      # `check` packaged, so re-running the job finishes a half-done release and nothing
+      # else. Before an upload, this job's own packaging must equal `check`'s too.
+      # Both names start with "sacm", so both are under sa/cm/ in the sparse index.
+      - name: Publish sacm, then sacm-cli (LIB-QA-021, LIB-QA-033)
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          SACM_SHA256: ${{ needs.check.outputs.sacm_sha256 }}
+          SACM_CLI_SHA256: ${{ needs.check.outputs.sacm_cli_sha256 }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          for crate in sacm sacm-cli; do
+            case "$crate" in sacm) made=$SACM_SHA256 ;; *) made=$SACM_CLI_SHA256 ;; esac
+            [ "${#made}" = 64 ] || fail "the release checks job gave no SHA-256 for $crate"
+            there=$(curl -sSf "https://index.crates.io/sa/cm/$crate" | jq -r --arg v "$VERSION" 'select(.vers == $v) | .cksum') || fail "the crates.io index of $crate cannot be read: nothing is published"
+            if [ -z "$there" ]; then
+              cargo package -p "$crate" --locked --no-verify
+              here=$(sha256sum "target/package/$crate-$VERSION.crate" | cut -d ' ' -f 1)
+              [ "$here" = "$made" ] || fail "this job packages $crate $VERSION as $here, the release checks job as $made: not published"
+              cargo publish -p "$crate" --locked --no-verify
+            elif [ "$there" = "$made" ]; then
+              echo "$crate $VERSION is already on crates.io, as this workflow packages it: not published again"
+            else
+              fail "$crate $VERSION is on crates.io with SHA-256 $there, but this workflow packages $made: it was not published from this commit"
+            fi
+          done
+
+  github-release:
+    name: GitHub release
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the release and upload its assets
+      id-token: write # sign the attestations with Sigstore
+      attestations: write # store the attestations
+      artifact-metadata: write # listed as required by actions/attest v4
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release-files
+      - name: Every file is what `release checks` made (LIB-QA-023, LIB-QA-033)
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          SACM_SHA256: ${{ needs.check.outputs.sacm_sha256 }}
+          SACM_CLI_SHA256: ${{ needs.check.outputs.sacm_cli_sha256 }}
+          FILES_SHA256: ${{ needs.check.outputs.files_sha256 }}
+        run: |
+          set -euo pipefail
+          echo "$FILES_SHA256  release-files/SHA256SUMS" | sha256sum --check --strict
+          (cd release-files && sha256sum --check --strict SHA256SUMS)
+          mkdir -p assets
+          for crate in sacm sacm-cli; do
+            case "$crate" in sacm) made=$SACM_SHA256 ;; *) made=$SACM_CLI_SHA256 ;; esac
+            file="assets/$crate-$VERSION.crate"
+            curl -sSfL --retry 5 --retry-all-errors -o "$file" "https://static.crates.io/crates/$crate/$crate-$VERSION.crate"
+            sum=$(curl -sSf --retry 5 --retry-all-errors "https://index.crates.io/sa/cm/$crate" | jq -r --arg v "$VERSION" 'select(.vers == $v) | .cksum')
+            echo "$sum  $file" | sha256sum --check --strict
+            echo "$made  $file" | sha256sum --check --strict
+          done
+      - id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: assets/*.crate
+      - name: Attest the sacm SBOM to its crate (LIB-QA-034)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: assets/sacm-${{ needs.check.outputs.version }}.crate
+          sbom-path: release-files/sacm-${{ needs.check.outputs.version }}.cdx.json
+      - name: Attest the sacm-cli SBOM to its crate (LIB-QA-034)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: assets/sacm-cli-${{ needs.check.outputs.version }}.crate
+          sbom-path: release-files/sacm-cli-${{ needs.check.outputs.version }}.cdx.json
+      # A draft first, so an immutable release is published only with every asset.
+      - name: Create the release with its notes and assets (LIB-QA-023)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" "assets/sacm-$VERSION.sigstore.json"
+          mv release-files/*.cdx.json assets/
+          gh release create "v$VERSION" --verify-tag --draft --title "sacm $VERSION" --notes-file release-files/notes.md assets/*
+          gh release edit "v$VERSION" --draft=false
+"###;
+
+/// The real `release.yml` is [`RELEASE_GOLDEN`], line for line, so that the
+/// controls of `row`, which weaken the golden text, weaken the real file.
+fn assert_release_is_the_golden(row: &str) {
+    let release = read_for(row, RELEASE, "the controls weaken its text").replace("\r\n", "\n");
+    let differing = release
+        .lines()
+        .zip(RELEASE_GOLDEN.lines())
+        .position(|(real, golden)| real != golden)
+        .map(|index| {
+            (
+                index + 1,
+                release.lines().nth(index),
+                RELEASE_GOLDEN.lines().nth(index),
+            )
+        });
+    assert_eq!(
+        differing, None,
+        "{row}: {RELEASE} must be the golden text of this file; the first differing line, as \
+         (line number, real, golden)"
+    );
+    assert_eq!(
+        (release.lines().count(), release.ends_with('\n')),
+        (RELEASE_GOLDEN.lines().count(), true),
+        "{row}: {RELEASE} must have the golden text's lines, no more and no fewer, and end \
+         with a newline"
+    );
+}
+
+/// `text` with its one `block` moved to just before its one `before`.
+fn move_block(text: &str, block: &str, before: &str) -> String {
+    swap(&swap(text, block, ""), before, &format!("{block}{before}"))
+}
+
+/// What `text`, the file `file`, lacks of `names`: a name followed by a
+/// letter or a digit is another name.
+fn lacking(file: &str, text: &str, names: &[&str]) -> Vec<String> {
+    names
+        .iter()
+        .filter(|name| !names_id(text, name))
+        .map(|name| format!("{file} does not hold `{name}`"))
+        .collect()
+}
+
+/// The problems of the script `run`: each of `lines` must be in a line of
+/// it, and those lines in the given order. A missing line is reported by
+/// itself; the order is judged on the lines that are there.
+fn ordered_line_problems(what: &str, run: &str, lines: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut found = Vec::new();
+    for needle in lines {
+        match run.lines().position(|line| line.contains(needle)) {
+            Some(index) => found.push(index),
+            None => problems.push(format!("{what} lacks `{needle}`")),
+        }
+    }
+    require(
+        &mut problems,
+        found.windows(2).all(|pair| pair[0] < pair[1]),
+        format!("{what} must hold, in this order: {lines:#?}"),
+    );
+    problems
+}
+
+/// The indexes of the steps of `steps` that `matches`.
+fn step_indexes(steps: &[Vec<&str>], matches: impl Fn(&[&str]) -> bool) -> Vec<usize> {
+    steps
+        .iter()
+        .enumerate()
+        .filter(|(_, step)| matches(step))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// The steps of `github-release` whose script compares a file with a SHA-256.
+fn comparing_steps(steps: &[Vec<&str>]) -> Vec<usize> {
+    step_indexes(steps, |step| step_run(step).contains("sha256sum --check"))
+}
+
+/// `${{ needs.check.outputs.<name> }}`.
+fn check_output(name: &str) -> String {
+    format!("${{{{ needs.check.outputs.{name} }}}}")
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-033: only what `release checks` packaged
+// ---------------------------------------------------------------------------
+
+/// The digests `check` gives as job outputs.
+const DIGEST_OUTPUTS: [&str; 3] = ["sacm_sha256", "sacm_cli_sha256", "files_sha256"];
+
+/// How `check` packages both crates.
+const CHECK_PACKAGING: &str = "cargo package -p sacm -p sacm-cli --locked --no-verify";
+
+/// How `check` lists the release notes and the two SBOMs.
+const FILES_LISTING: &str =
+    r#"sha256sum notes.md "sacm-$VERSION.cdx.json" "sacm-cli-$VERSION.cdx.json" > SHA256SUMS"#;
+
+/// The end of a line that writes job outputs.
+const TO_GITHUB_OUTPUT: &str = r#">> "$GITHUB_OUTPUT""#;
+
+/// The eight lines of the publish step, in order: a version on crates.io is
+/// skipped only with `check`'s digest, and a crate is uploaded only when this
+/// job packages it as `check` did.
+const PUBLISH_LINES: [&str; 8] = [
+    "for crate in sacm sacm-cli; do",
+    r#"there=$(curl -sSf "https://index.crates.io/sa/cm/$crate""#,
+    r#"if [ -z "$there" ]; then"#,
+    r#"cargo package -p "$crate" --locked --no-verify"#,
+    r#"[ "$here" = "$made" ] || fail"#,
+    r#"cargo publish -p "$crate" --locked --no-verify"#,
+    r#"elif [ "$there" = "$made" ]; then"#,
+    r#"fail "$crate $VERSION is on crates.io with SHA-256"#,
+];
+
+/// The four comparisons of `github-release`, in order: the listing against
+/// `check`'s output, the three files against the listing, and each `.crate`
+/// against the index and against `check`'s digest.
+const COMPARISONS: [&str; 4] = [
+    r#"echo "$FILES_SHA256  release-files/SHA256SUMS" | sha256sum --check --strict"#,
+    "sha256sum --check --strict SHA256SUMS",
+    r#"echo "$sum  $file" | sha256sum --check --strict"#,
+    r#"echo "$made  $file" | sha256sum --check --strict"#,
+];
+
+/// The problems of `release.yml` against LIB-QA-033: what `check` gives by
+/// SHA-256, and what `publish` and `github-release` compare with it.
+fn release_digest_problems(release: &str) -> Vec<String> {
+    let jobs = workflow_jobs(release);
+    let mut problems = packaging_step_problems(job(&jobs, "check"));
+    problems.extend(publish_digest_problems(job(&jobs, "publish")));
+    problems.extend(comparison_problems(job(&jobs, "github-release")));
+    problems
+}
+
+/// The problems of the `check` job's `files` step and of the job's outputs.
+fn packaging_step_problems(check: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let steps = job_steps(check);
+    let files = step_index(&steps, |step| {
+        step_value(step, "id").as_deref() == Some("files")
+    });
+    match files {
+        None => problems.push("`check` needs a step `id: files`".to_owned()),
+        Some(files) => {
+            let run = step_run(&steps[files]);
+            let lines: Vec<&str> = run.lines().collect();
+            for line in [CHECK_PACKAGING, FILES_LISTING] {
+                require(
+                    &mut problems,
+                    lines.contains(&line),
+                    format!("the `files` step does not run `{line}`"),
+                );
+            }
+            for name in DIGEST_OUTPUTS {
+                let echo = format!("echo \"{name}=");
+                require(
+                    &mut problems,
+                    lines
+                        .iter()
+                        .any(|line| line.contains(&echo) && line.ends_with(TO_GITHUB_OUTPUT)),
+                    format!("the `files` step does not write `{name}=` to `$GITHUB_OUTPUT`"),
+                );
+            }
+            let upload = step_index(&steps, |step| {
+                step_action(step) == "actions/upload-artifact"
+            });
+            require(
+                &mut problems,
+                upload.is_some_and(|upload| files < upload),
+                "the `files` step must come before `actions/upload-artifact`, so that \
+                 `SHA256SUMS` is in the artifact",
+            );
+        }
+    }
+    let outputs = section(check, "outputs")
+        .map(|(_, body)| entries(&body))
+        .unwrap_or_default();
+    for name in DIGEST_OUTPUTS {
+        let output = format!("{name}: ${{{{ steps.files.outputs.{name} }}}}");
+        require(
+            &mut problems,
+            outputs.contains(&output),
+            format!("`check.outputs` lacks `{output}`"),
+        );
+    }
+    problems
+}
+
+/// The problems of the publish step: `check`'s digests and the eight lines.
+fn publish_digest_problems(publish: &[&str]) -> Vec<String> {
+    let steps = job_steps(publish);
+    let Some(index) = step_index(&steps, |step| {
+        step_nested(step, "env", "CARGO_REGISTRY_TOKEN").is_some()
+    }) else {
+        return vec!["`publish` has no step with `CARGO_REGISTRY_TOKEN`".to_owned()];
+    };
+    let mut problems = Vec::new();
+    for (name, output) in [
+        ("SACM_SHA256", "sacm_sha256"),
+        ("SACM_CLI_SHA256", "sacm_cli_sha256"),
+    ] {
+        let value = check_output(output);
+        require(
+            &mut problems,
+            step_nested(&steps[index], "env", name).as_deref() == Some(value.as_str()),
+            format!("the publish step must take `{name}: {value}`"),
+        );
+    }
+    problems.extend(ordered_line_problems(
+        "the publish step",
+        &step_run(&steps[index]),
+        &PUBLISH_LINES,
+    ));
+    problems
+}
+
+/// The problems of `github-release`'s comparisons: the artifact first, then
+/// one step with the four comparisons, before anything is attested.
+fn comparison_problems(github_release: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let steps = job_steps(github_release);
+    require(
+        &mut problems,
+        steps.first().is_some_and(|step| {
+            step_action(step) == "actions/download-artifact"
+                && step_nested(step, "with", "name").as_deref() == Some("release-files")
+                && step_nested(step, "with", "path").as_deref() == Some("release-files")
+        }),
+        "the first step of `github-release` must download the artifact `release-files` to \
+         `path: release-files`",
+    );
+    let comparing = comparing_steps(&steps);
+    let [index] = comparing.as_slice() else {
+        problems.push(format!(
+            "`github-release` must compare the files in one step; {} steps run \
+             `sha256sum --check`",
+            comparing.len()
+        ));
+        return problems;
+    };
+    for (name, output) in [
+        ("SACM_SHA256", "sacm_sha256"),
+        ("SACM_CLI_SHA256", "sacm_cli_sha256"),
+        ("FILES_SHA256", "files_sha256"),
+    ] {
+        let value = check_output(output);
+        require(
+            &mut problems,
+            step_nested(&steps[*index], "env", name).as_deref() == Some(value.as_str()),
+            format!("the comparing step must take `{name}: {value}`"),
+        );
+    }
+    problems.extend(ordered_line_problems(
+        "the comparing step",
+        &step_run(&steps[*index]),
+        &COMPARISONS,
+    ));
+    require(
+        &mut problems,
+        step_indexes(&steps, |step| step_action(step) == "actions/attest")
+            .iter()
+            .all(|attest| index < attest),
+        "every `actions/attest` step must come after the comparing step",
+    );
+    problems
+}
+
+#[test]
+fn lib_qa_033_the_release_compares_every_file_with_what_the_check_job_made() {
+    let release = read_for(
+        "LIB-QA-033",
+        RELEASE,
+        "it publishes, attests and releases only what `release checks` packaged",
+    );
+    let mut problems = release_digest_problems(&release);
+    for doc in [RELEASING, THREAT_MODEL] {
+        let text = read_for("LIB-QA-033", doc, "it names the control");
+        problems.extend(lacking(doc, &text, &["LIB-QA-033"]));
+    }
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-033: {RELEASE}'s `check` must package both crates and give the SHA-256 of each \
+         `.crate` and of `SHA256SUMS`; `publish` must skip a version on crates.io only with \
+         that SHA-256 and upload only what it packages the same; `github-release` must \
+         compare the artifact and each `.crate` with them before it attests. {RELEASING} and \
+         {THREAT_MODEL} name the row. Found: {problems:#?}"
+    );
+}
+
+/// One step of the designed `release.yml`: its lines, as they are in
+/// [`RELEASE_GOLDEN`].
+const DOWNLOAD_STEP: &str = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n        with:\n          name: release-files\n          path: release-files\n";
+const PROVENANCE_STEP: &str = "      - id: attest\n        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2\n        with:\n          subject-path: assets/*.crate\n";
+const SACM_SBOM_STEP: &str = "      - name: Attest the sacm SBOM to its crate (LIB-QA-034)\n        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2\n        with:\n          subject-path: assets/sacm-${{ needs.check.outputs.version }}.crate\n          sbom-path: release-files/sacm-${{ needs.check.outputs.version }}.cdx.json\n";
+const SACM_CLI_SBOM_STEP: &str = "      - name: Attest the sacm-cli SBOM to its crate (LIB-QA-034)\n        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2\n        with:\n          subject-path: assets/sacm-cli-${{ needs.check.outputs.version }}.crate\n          sbom-path: release-files/sacm-cli-${{ needs.check.outputs.version }}.cdx.json\n";
+const UPLOAD_STEP: &str = "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: release-files\n          path: target/release-files\n          if-no-files-found: error\n          retention-days: 7\n";
+
+/// The first line of the designed comparing step.
+const COMPARING_STEP_HEAD: &str =
+    "      - name: Every file is what `release checks` made (LIB-QA-023, LIB-QA-033)\n";
+
+/// The weakened forms of the `check` job (LIB-QA-033): `(what, text, marker)`.
+fn packaging_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    vec![
+        (
+            "a removed `cargo package` in `check`",
+            swap(good, &format!("          {CHECK_PACKAGING}\n"), ""),
+            "the `files` step does not run `cargo package",
+        ),
+        (
+            "a listing without one SBOM",
+            swap(
+                good,
+                r#" "sacm-cli-$VERSION.cdx.json" > SHA256SUMS"#,
+                " > SHA256SUMS",
+            ),
+            "the `files` step does not run `sha256sum notes.md",
+        ),
+        (
+            "a removed output of `check`",
+            swap(
+                good,
+                "      sacm_cli_sha256: ${{ steps.files.outputs.sacm_cli_sha256 }}\n",
+                "",
+            ),
+            "`check.outputs` lacks `sacm_cli_sha256:",
+        ),
+        (
+            "an output of `check` taken from another step",
+            swap(
+                good,
+                "files_sha256: ${{ steps.files.outputs.files_sha256 }}",
+                "files_sha256: ${{ steps.tag.outputs.files_sha256 }}",
+            ),
+            "`check.outputs` lacks `files_sha256:",
+        ),
+        (
+            "a digest not written to `$GITHUB_OUTPUT`",
+            swap(good, r#" echo "sacm_sha256=$sacm";"#, ""),
+            "does not write `sacm_sha256=`",
+        ),
+        (
+            "the listing's digest not written to `$GITHUB_OUTPUT`",
+            swap(good, r#" echo "files_sha256=$files";"#, ""),
+            "does not write `files_sha256=`",
+        ),
+        (
+            "the `files` step without its id",
+            swap(good, "      - id: files\n        name:", "      - name:"),
+            "`check` needs a step `id: files`",
+        ),
+        (
+            "the artifact uploaded before the listing is written",
+            move_block(good, UPLOAD_STEP, "      - id: files\n"),
+            "must come before `actions/upload-artifact`",
+        ),
+    ]
+}
+
+/// The weakened forms of the publish step (LIB-QA-033).
+fn publish_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    let compare = r#"              [ "$here" = "$made" ] || fail"#;
+    let upload = "              cargo publish -p \"$crate\" --locked --no-verify\n";
+    vec![
+        (
+            "the `elif` branch replaced by an unconditional skip",
+            swap(good, r#"elif [ "$there" = "$made" ]; then"#, "else"),
+            r#"the publish step lacks `elif [ "$there" = "$made" ]; then`"#,
+        ),
+        (
+            "an `elif` that is always true",
+            swap(
+                good,
+                r#"elif [ "$there" = "$made" ]; then"#,
+                "elif true; then",
+            ),
+            r#"the publish step lacks `elif [ "$there" = "$made" ]; then`"#,
+        ),
+        (
+            "an upload without the comparison of this job's packaging",
+            swap(good, compare, "              true || fail"),
+            r#"the publish step lacks `[ "$here" = "$made" ] || fail`"#,
+        ),
+        (
+            "an upload before the comparison of this job's packaging",
+            move_block(good, upload, compare),
+            "the publish step must hold, in this order",
+        ),
+        (
+            "an upload of a package this job did not make",
+            swap(
+                good,
+                "              cargo package -p \"$crate\" --locked --no-verify\n",
+                "",
+            ),
+            r#"the publish step lacks `cargo package -p "$crate" --locked --no-verify`"#,
+        ),
+        (
+            "a version on crates.io with other bytes that is not refused",
+            swap(
+                good,
+                r#"fail "$crate $VERSION is on crates.io with SHA-256"#,
+                r#"echo "$crate $VERSION is on crates.io with SHA-256"#,
+            ),
+            "the publish step lacks `fail \"$crate $VERSION is on crates.io with SHA-256`",
+        ),
+        (
+            "the publish step without `check`'s digest of sacm-cli",
+            swap(
+                good,
+                "          SACM_CLI_SHA256: ${{ needs.check.outputs.sacm_cli_sha256 }}\n        run:",
+                "        run:",
+            ),
+            "the publish step must take `SACM_CLI_SHA256:",
+        ),
+        (
+            "the publish step with sacm-cli's digest for sacm",
+            swap(
+                good,
+                "          SACM_SHA256: ${{ needs.check.outputs.sacm_sha256 }}\n          SACM_CLI_SHA256: ${{ needs.check.outputs.sacm_cli_sha256 }}\n        run:",
+                "          SACM_SHA256: ${{ needs.check.outputs.sacm_cli_sha256 }}\n          SACM_CLI_SHA256: ${{ needs.check.outputs.sacm_cli_sha256 }}\n        run:",
+            ),
+            "the publish step must take `SACM_SHA256:",
+        ),
+    ]
+}
+
+/// The weakened forms of `github-release`'s comparisons (LIB-QA-033).
+fn comparison_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    let mut mutations: Vec<(&'static str, String, &'static str)> = vec![
+        (
+            "the listing not compared with `check`'s output",
+            swap(good, &format!("          {}\n", COMPARISONS[0]), ""),
+            "the comparing step lacks `echo \"$FILES_SHA256",
+        ),
+        (
+            "the three files not compared with the listing",
+            swap(
+                good,
+                "          (cd release-files && sha256sum --check --strict SHA256SUMS)\n",
+                "",
+            ),
+            "the comparing step lacks `sha256sum --check --strict SHA256SUMS`",
+        ),
+        (
+            "a `.crate` not compared with the index",
+            swap(good, &format!("            {}\n", COMPARISONS[2]), ""),
+            "the comparing step lacks `echo \"$sum",
+        ),
+        (
+            "a `.crate` not compared with `check`'s digest",
+            swap(good, &format!("            {}\n", COMPARISONS[3]), ""),
+            "the comparing step lacks `echo \"$made",
+        ),
+        (
+            "the download step moved after the first attest step",
+            swap(
+                &swap(good, DOWNLOAD_STEP, ""),
+                PROVENANCE_STEP,
+                &format!("{PROVENANCE_STEP}{DOWNLOAD_STEP}"),
+            ),
+            "the first step of `github-release` must download",
+        ),
+        (
+            "the artifact downloaded to another directory",
+            swap(
+                good,
+                "          path: release-files\n",
+                "          path: files\n",
+            ),
+            "the first step of `github-release` must download",
+        ),
+        (
+            "the provenance attested before the comparisons",
+            move_block(good, PROVENANCE_STEP, COMPARING_STEP_HEAD),
+            "every `actions/attest` step must come after",
+        ),
+        (
+            "an SBOM attested before the comparisons",
+            move_block(good, SACM_CLI_SBOM_STEP, COMPARING_STEP_HEAD),
+            "every `actions/attest` step must come after",
+        ),
+        (
+            "the comparing step without `check`'s digest of the listing",
+            swap(
+                good,
+                "          FILES_SHA256: ${{ needs.check.outputs.files_sha256 }}\n",
+                "",
+            ),
+            "the comparing step must take `FILES_SHA256:",
+        ),
+        (
+            "no comparing step",
+            good.replace("sha256sum --check --strict", "sha256sum --tag"),
+            "must compare the files in one step; 0 steps",
+        ),
+    ];
+    let second = format!(
+        "      - name: The crates again\n        run: echo \"$sum  $file\" | sha256sum --check\n\
+         {PROVENANCE_STEP}"
+    );
+    mutations.push((
+        "the comparisons spread over two steps",
+        swap(good, PROVENANCE_STEP, &second),
+        "must compare the files in one step; 2 steps",
+    ));
+    mutations
+}
+
+#[test]
+fn lib_qa_033_the_check_reports_each_skipped_comparison() {
+    let good = RELEASE_GOLDEN;
+    assert_eq!(
+        release_digest_problems(good),
+        Vec::<String>::new(),
+        "LIB-QA-033: the designed release.yml has no problem"
+    );
+    assert_designed_workflow_is_clean("LIB-QA-033", "release.yml", good);
+    assert_release_is_the_golden("LIB-QA-033");
+
+    let mut mutations = packaging_mutations(good);
+    mutations.extend(publish_mutations(good));
+    mutations.extend(comparison_mutations(good));
+    assert_each_reported("LIB-QA-033", release_digest_problems, good, &mutations);
+
+    // The three digests written to a file that is not `$GITHUB_OUTPUT`.
+    let elsewhere = swap(
+        good,
+        r#"echo "files_sha256=$files"; } >> "$GITHUB_OUTPUT""#,
+        r#"echo "files_sha256=$files"; } >> digests.txt"#,
+    );
+    let problems = release_digest_problems(&elsewhere);
+    assert!(
+        problems.len() == DIGEST_OUTPUTS.len()
+            && problems
+                .iter()
+                .all(|problem| problem.contains("to `$GITHUB_OUTPUT`")),
+        "LIB-QA-033: digests written to another file must be reported once each; found \
+         {problems:#?}"
+    );
+
+    // The row's name in the two pages.
+    let page = "The release compares each file with `release checks` (LIB-QA-033).\n";
+    assert_eq!(
+        lacking(RELEASING, page, &["LIB-QA-033"]),
+        Vec::<String>::new(),
+        "LIB-QA-033: a page that names the row has no problem"
+    );
+    for (what, text) in [
+        ("another row", swap(page, "LIB-QA-033", "LIB-QA-023")),
+        ("a longer id", swap(page, "LIB-QA-033", "LIB-QA-0330")),
+    ] {
+        let problems = lacking(RELEASING, &text, &["LIB-QA-033"]);
+        assert!(
+            problems.len() == 1 && problems[0].contains("does not hold `LIB-QA-033`"),
+            "LIB-QA-033: a page with {what} must be reported once; found {problems:#?}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-034: one pinned toolchain, and each SBOM attested to its crate
+// ---------------------------------------------------------------------------
+
+/// How `check` and `publish` name the toolchain they install.
+const TOOLCHAIN_INPUT: &str = "${{ env.RUSTUP_TOOLCHAIN }}";
+
+/// How a user asks `gh attestation verify` for an SBOM attestation.
+const SBOM_PREDICATE: &str = "--predicate-type https://cyclonedx.org/bom";
+
+/// The problems of `release.yml`'s toolchain: the top-level
+/// `RUSTUP_TOOLCHAIN`, an exact version, is the one `check` and `publish`
+/// install, and nothing names another.
+fn release_toolchain_problems(release: &str) -> Vec<String> {
+    let top: Vec<&str> = release.lines().collect();
+    let mut problems = Vec::new();
+    let pinned = section(&top, "env")
+        .and_then(|(_, body)| section(&body, "RUSTUP_TOOLCHAIN"))
+        .map(|(value, _)| value);
+    match pinned {
+        None => problems.push("no top-level `env:` with `RUSTUP_TOOLCHAIN`".to_owned()),
+        Some(value) => require(
+            &mut problems,
+            value
+                .strip_prefix('"')
+                .and_then(|value| value.strip_suffix('"'))
+                .is_some_and(is_exact_version),
+            format!(
+                "the top-level `RUSTUP_TOOLCHAIN` must be an exact version in quotes, \
+                 `\"X.Y.Z\"`, not `{value}`"
+            ),
+        ),
+    }
+    let jobs = workflow_jobs(release);
+    for name in ["check", "publish"] {
+        let toolchains: Vec<Option<String>> = job_steps(job(&jobs, name))
+            .iter()
+            .filter(|step| step_action(step) == "dtolnay/rust-toolchain")
+            .map(|step| step_nested(step, "with", "toolchain"))
+            .collect();
+        require(
+            &mut problems,
+            matches!(toolchains.as_slice(), [Some(toolchain)] if toolchain == TOOLCHAIN_INPUT),
+            format!(
+                "`{name}` must install the toolchain in one `dtolnay/rust-toolchain` step with \
+                 `toolchain: {TOOLCHAIN_INPUT}`; found {toolchains:?}"
+            ),
+        );
+    }
+    for (name, body) in &jobs {
+        require(
+            &mut problems,
+            !body
+                .iter()
+                .any(|line| without_comment(step_line(line)).starts_with("RUSTUP_TOOLCHAIN:")),
+            format!("`{name}` sets `RUSTUP_TOOLCHAIN:`; only the top-level `env:` may"),
+        );
+        let runs = job_runs(body);
+        for needle in ["cargo +", "rustup default", "RUSTUP_TOOLCHAIN="] {
+            require(
+                &mut problems,
+                !runs.contains(needle),
+                format!("a script of `{name}` holds `{needle}`: it names another toolchain"),
+            );
+        }
+    }
+    problems
+}
+
+/// The problems of `github-release`'s SBOM attestations: one `actions/attest`
+/// step for each crate, with its SBOM and its `.crate`, at the provenance
+/// step's commit, after the comparisons and before the release is created.
+fn sbom_attestation_problems(release: &str) -> Vec<String> {
+    let jobs = workflow_jobs(release);
+    let steps = job_steps(job(&jobs, "github-release"));
+    let mut problems = Vec::new();
+    let compared = comparing_steps(&steps).last().copied();
+    let created = step_index(&steps, |step| step_run(step).contains("gh release create"));
+    let provenance = step_index(&steps, |step| {
+        step_action(step) == "actions/attest" && step_nested(step, "with", "sbom-path").is_none()
+    });
+    require(
+        &mut problems,
+        compared.is_some(),
+        "`github-release` has no step that runs `sha256sum --check` (LIB-QA-033)",
+    );
+    require(
+        &mut problems,
+        created.is_some(),
+        "`github-release` has no step that runs `gh release create`",
+    );
+    require(
+        &mut problems,
+        provenance.is_some(),
+        "`github-release` has no provenance step: `actions/attest` without `sbom-path`",
+    );
+    let commit = provenance.and_then(|index| step_commit(&steps[index]));
+    for name in ["sacm", "sacm-cli"] {
+        let subject = format!("assets/{name}-{}.crate", check_output("version"));
+        let sbom = format!("release-files/{name}-{}.cdx.json", check_output("version"));
+        let attesting = step_indexes(&steps, |step| {
+            step_action(step) == "actions/attest"
+                && step_nested(step, "with", "sbom-path").as_deref() == Some(sbom.as_str())
+        });
+        let [index] = attesting.as_slice() else {
+            problems.push(format!(
+                "`github-release` must attest `sbom-path: {sbom}` in one `actions/attest` \
+                 step; found {}",
+                attesting.len()
+            ));
+            continue;
+        };
+        let step = &steps[*index];
+        require(
+            &mut problems,
+            step_nested(step, "with", "subject-path").as_deref() == Some(subject.as_str()),
+            format!("the {name} SBOM must be attested to its crate, `subject-path: {subject}`"),
+        );
+        require(
+            &mut problems,
+            commit.is_some() && step_commit(step) == commit,
+            format!(
+                "the {name} SBOM step must use `actions/attest` at the provenance step's commit"
+            ),
+        );
+        require(
+            &mut problems,
+            compared
+                .zip(created)
+                .is_some_and(|(compared, created)| compared < *index && *index < created),
+            format!(
+                "the {name} SBOM step must come after the comparisons (LIB-QA-033) and before \
+                 the release is created"
+            ),
+        );
+    }
+    problems
+}
+
+#[test]
+fn lib_qa_034_the_release_jobs_use_one_pinned_toolchain() {
+    let release = read_for(
+        "LIB-QA-034",
+        RELEASE,
+        "its jobs package and publish with one pinned toolchain",
+    );
+    let releasing = read_for(
+        "LIB-QA-034",
+        RELEASING,
+        "it says when the toolchain is bumped",
+    );
+    let mut problems = release_toolchain_problems(&release);
+    problems.extend(lacking(RELEASING, &releasing, &["RUSTUP_TOOLCHAIN"]));
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-034: {RELEASE} must set the top-level `RUSTUP_TOOLCHAIN: \"X.Y.Z\"`, install \
+         `{TOOLCHAIN_INPUT}` in `check` and in `publish`, and name no other toolchain; \
+         {RELEASING} names `RUSTUP_TOOLCHAIN`. Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_034_each_sbom_is_attested_to_its_crate() {
+    let release = read_for("LIB-QA-034", RELEASE, "it attests each SBOM to its crate");
+    let mut problems = sbom_attestation_problems(&release);
+    for doc in [RELEASING, THREAT_MODEL] {
+        let text = read_for("LIB-QA-034", doc, "it gives the SBOM attestation command");
+        problems.extend(lacking(doc, &text, &[SBOM_PREDICATE]));
+    }
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-034: {RELEASE}'s `github-release` must attest each crate's SBOM to its \
+         `.crate` with `actions/attest` and `sbom-path`, at the provenance step's commit, \
+         after the comparisons and before the release is created; {RELEASING} and \
+         {THREAT_MODEL} hold `{SBOM_PREDICATE}`. Found: {problems:#?}"
+    );
+}
+
+/// The designed `release.yml` also passes the checks of the rows before it:
+/// LIB-QA-021, LIB-QA-022 and LIB-QA-023, whose tests do not change, and
+/// LIB-QA-020 and LIB-QA-031.
+fn assert_designed_release_keeps_the_earlier_rows(good: &str) {
+    let jobs = workflow_jobs(good);
+    let mut problems = release_top_level_problems(good);
+    problems.extend(publish_job_problems(&jobs));
+    problems.extend(tag_step_problems(job(&jobs, "check")));
+    problems.extend(later_job_problems(&jobs));
+    problems.extend(sbom_problems(job(&jobs, "check")));
+    problems.extend(github_release_problems(job(&jobs, "github-release")));
+    assert_eq!(
+        problems,
+        Vec::<String>::new(),
+        "LIB-QA-034: the designed release.yml must pass the LIB-QA-021, LIB-QA-022 and \
+         LIB-QA-023 checks unchanged"
+    );
+    assert_designed_workflow_is_clean("LIB-QA-034", "release.yml", good);
+}
+
+/// The unpinned forms of the release toolchain: `(what, text, marker)`.
+fn toolchain_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    let pin = r#"RUSTUP_TOOLCHAIN: "1.100.1""#;
+    let in_check = "          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}\n      - id: tag\n";
+    let in_publish = "          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}\n      - uses: rust-lang/crates-io-auth-action";
+    // The whole block, from `env:` to the next top-level key.
+    let env_block = good
+        .split_once("env:\n")
+        .and_then(|(_, rest)| rest.split_once("concurrency:"))
+        .map_or_else(String::new, |(block, _)| {
+            format!("env:\n{block}concurrency:")
+        });
+    vec![
+        (
+            "`RUSTUP_TOOLCHAIN: stable`",
+            swap(good, pin, "RUSTUP_TOOLCHAIN: stable"),
+            "must be an exact version in quotes, `\"X.Y.Z\"`, not `stable`",
+        ),
+        (
+            "`RUSTUP_TOOLCHAIN: \"1.100\"`",
+            swap(good, pin, r#"RUSTUP_TOOLCHAIN: "1.100""#),
+            "must be an exact version in quotes, `\"X.Y.Z\"`, not `\"1.100\"`",
+        ),
+        (
+            "an unquoted version",
+            swap(good, pin, "RUSTUP_TOOLCHAIN: 1.100.1"),
+            "must be an exact version in quotes, `\"X.Y.Z\"`, not `1.100.1`",
+        ),
+        (
+            "a dated nightly",
+            swap(good, pin, r#"RUSTUP_TOOLCHAIN: "nightly-2026-11-25""#),
+            "must be an exact version in quotes",
+        ),
+        (
+            "a missing `env:`",
+            swap(good, &env_block, "concurrency:"),
+            "no top-level `env:` with `RUSTUP_TOOLCHAIN`",
+        ),
+        (
+            "a commented-out `RUSTUP_TOOLCHAIN`",
+            swap(
+                good,
+                &format!("  {pin}\n"),
+                &format!("  # {pin}\n  CARGO_TERM_COLOR: always\n"),
+            ),
+            "no top-level `env:` with `RUSTUP_TOOLCHAIN`",
+        ),
+        (
+            "`toolchain: stable` in `check`",
+            swap(
+                good,
+                in_check,
+                "          toolchain: stable\n      - id: tag\n",
+            ),
+            "`check` must install the toolchain",
+        ),
+        (
+            "`toolchain: stable` in `publish`",
+            swap(
+                good,
+                in_publish,
+                "          toolchain: stable\n      - uses: rust-lang/crates-io-auth-action",
+            ),
+            "`publish` must install the toolchain",
+        ),
+        (
+            "a toolchain step without `toolchain:` in `publish`",
+            swap(
+                good,
+                &format!("        with:\n{in_publish}"),
+                "      - uses: rust-lang/crates-io-auth-action",
+            ),
+            "`publish` must install the toolchain",
+        ),
+    ]
+}
+
+/// The forms of the release that name another toolchain than the pinned one.
+fn toolchain_override_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    let packaging = format!("          {CHECK_PACKAGING}\n");
+    vec![
+        (
+            "a job-level override",
+            swap(
+                good,
+                "    environment: release\n",
+                "    environment: release\n    env:\n      RUSTUP_TOOLCHAIN: stable\n",
+            ),
+            "`publish` sets `RUSTUP_TOOLCHAIN:`",
+        ),
+        (
+            "a step-level override",
+            swap(
+                good,
+                "        run: |\n          set -euo pipefail\n          cargo package -p sacm -p sacm-cli",
+                "          RUSTUP_TOOLCHAIN: \"1.99.0\"\n        run: |\n          set -euo pipefail\n          cargo package -p sacm -p sacm-cli",
+            ),
+            "`check` sets `RUSTUP_TOOLCHAIN:`",
+        ),
+        (
+            "`cargo +stable` in a script",
+            swap(
+                good,
+                r#"cargo publish -p "$crate""#,
+                r#"cargo +stable publish -p "$crate""#,
+            ),
+            "a script of `publish` holds `cargo +`",
+        ),
+        (
+            "`rustup default` in a script",
+            swap(
+                good,
+                &packaging,
+                &format!("          rustup default stable\n{packaging}"),
+            ),
+            "a script of `check` holds `rustup default`",
+        ),
+        (
+            "`RUSTUP_TOOLCHAIN` exported in a script",
+            swap(
+                good,
+                &packaging,
+                &format!("          export RUSTUP_TOOLCHAIN=stable\n{packaging}"),
+            ),
+            "a script of `check` holds `RUSTUP_TOOLCHAIN=`",
+        ),
+    ]
+}
+
+/// The missing or misplaced forms of the SBOM attestations.
+fn sbom_attestation_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    let sacm_subject =
+        "          subject-path: assets/sacm-${{ needs.check.outputs.version }}.crate\n";
+    let sacm_cli_subject =
+        "          subject-path: assets/sacm-cli-${{ needs.check.outputs.version }}.crate\n";
+    let sacm_sbom = "sbom-path: release-files/sacm-${{ needs.check.outputs.version }}.cdx.json";
+    vec![
+        (
+            "the sacm SBOM step removed",
+            swap(good, SACM_SBOM_STEP, ""),
+            "must attest `sbom-path: release-files/sacm-${{",
+        ),
+        (
+            "the sacm-cli SBOM step removed",
+            swap(good, SACM_CLI_SBOM_STEP, ""),
+            "must attest `sbom-path: release-files/sacm-cli-${{",
+        ),
+        (
+            "the sacm SBOM paired with the other crate",
+            swap(good, sacm_subject, sacm_cli_subject),
+            "the sacm SBOM must be attested to its crate",
+        ),
+        (
+            "the sacm-cli SBOM paired with the other crate",
+            swap(good, sacm_cli_subject, sacm_subject),
+            "the sacm-cli SBOM must be attested to its crate",
+        ),
+        (
+            "the sacm SBOM attested to every crate",
+            swap(
+                good,
+                sacm_subject,
+                "          subject-path: assets/*.crate\n",
+            ),
+            "the sacm SBOM must be attested to its crate",
+        ),
+        (
+            "the release notes attested as the sacm SBOM",
+            swap(good, sacm_sbom, "sbom-path: release-files/notes.md"),
+            "must attest `sbom-path: release-files/sacm-${{",
+        ),
+        (
+            "an SBOM step before the comparisons",
+            move_block(good, SACM_SBOM_STEP, COMPARING_STEP_HEAD),
+            "the sacm SBOM step must come after the comparisons",
+        ),
+        (
+            "an SBOM step after the release is created",
+            format!("{}{SACM_CLI_SBOM_STEP}", swap(good, SACM_CLI_SBOM_STEP, "")),
+            "the sacm-cli SBOM step must come after the comparisons",
+        ),
+        (
+            "an SBOM step at another commit of `actions/attest`",
+            swap(
+                good,
+                "(LIB-QA-034)\n        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2\n        with:\n          subject-path: assets/sacm-cli-",
+                &format!(
+                    "(LIB-QA-034)\n        uses: actions/attest@{} # v4.2.2\n        with:\n          subject-path: assets/sacm-cli-",
+                    "0".repeat(40)
+                ),
+            ),
+            "the sacm-cli SBOM step must use `actions/attest` at the provenance step's commit",
+        ),
+    ]
+}
+
+#[test]
+fn lib_qa_034_the_checks_report_an_unpinned_toolchain_or_a_missing_attestation() {
+    let good = RELEASE_GOLDEN;
+    assert_eq!(
+        release_toolchain_problems(good),
+        Vec::<String>::new(),
+        "LIB-QA-034: the designed release.yml pins its toolchain"
+    );
+    assert_eq!(
+        sbom_attestation_problems(good),
+        Vec::<String>::new(),
+        "LIB-QA-034: the designed release.yml attests each SBOM to its crate"
+    );
+    assert_designed_release_keeps_the_earlier_rows(good);
+    assert_release_is_the_golden("LIB-QA-034");
+
+    let mut mutations = toolchain_mutations(good);
+    mutations.extend(toolchain_override_mutations(good));
+    assert_each_reported("LIB-QA-034", release_toolchain_problems, good, &mutations);
+    assert_each_reported(
+        "LIB-QA-034",
+        sbom_attestation_problems,
+        good,
+        &sbom_attestation_mutations(good),
+    );
+
+    // The sacm-cli SBOM attested twice and the sacm SBOM not at all: both
+    // are reported.
+    let twice = swap(
+        good,
+        "sbom-path: release-files/sacm-${{ needs.check.outputs.version }}.cdx.json",
+        "sbom-path: release-files/sacm-cli-${{ needs.check.outputs.version }}.cdx.json",
+    );
+    let problems = sbom_attestation_problems(&twice);
+    assert!(
+        problems.len() == 2 && problems.iter().all(|problem| problem.contains("found")),
+        "LIB-QA-034: one SBOM attested twice and the other not at all must give one problem \
+         each; found {problems:#?}"
+    );
+
+    // The names in the pages.
+    let page = format!(
+        "Set `RUSTUP_TOOLCHAIN` in the release pull request.\n\n```sh\ngh attestation verify \
+         sacm-X.Y.Z.crate --repo lasrod/libSACM {SBOM_PREDICATE}\n```\n"
+    );
+    let names = ["RUSTUP_TOOLCHAIN", SBOM_PREDICATE];
+    assert_eq!(
+        lacking(RELEASING, &page, &names),
+        Vec::<String>::new(),
+        "LIB-QA-034: a page with both names has no problem"
+    );
+    for (what, text, marker) in [
+        (
+            "another variable",
+            swap(&page, "RUSTUP_TOOLCHAIN", "RUSTUP_HOME"),
+            "RUSTUP_TOOLCHAIN",
+        ),
+        (
+            "no predicate type",
+            swap(&page, &format!(" {SBOM_PREDICATE}"), ""),
+            SBOM_PREDICATE,
+        ),
+        (
+            "another predicate type",
+            swap(&page, "cyclonedx.org/bom", "spdx.dev/Document"),
+            SBOM_PREDICATE,
+        ),
+    ] {
+        let problems = lacking(RELEASING, &text, &names);
+        assert!(
+            problems.len() == 1 && problems[0].contains(marker),
+            "LIB-QA-034: a page with {what} must be reported once, naming `{marker}`; found \
+             {problems:#?}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-SEC-018: the threat model on the repository tooling
+// ---------------------------------------------------------------------------
+
+/// The start of the "Out of scope" item on the repository tooling.
+const TOOLING_ITEM: &str = "- **Repository tooling.**";
+
+/// What the tooling item names: the rows of the fetch limits and of the
+/// agent write guard, and what the guard leaves open.
+const TOOLING_NAMES: [&str; 5] = [
+    "LIB-TOOL-002",
+    "LIB-TOOL-025",
+    "LIB-TOOL-003",
+    "Bash",
+    "agent types it does not list",
+];
+
+/// The list item of the section `heading` that starts with `start`, as one
+/// line: its lines joined by single spaces.
+fn list_item(text: &str, heading: &str, start: &str) -> Option<String> {
+    let section = markdown_section(text, heading)?;
+    let mut lines = section.lines().skip_while(|line| !line.starts_with(start));
+    let mut item = lines.next()?.trim().to_owned();
+    for line in lines.take_while(|line| line.starts_with(' ') && !line.trim().is_empty()) {
+        item.push(' ');
+        item.push_str(line.trim());
+    }
+    Some(item)
+}
+
+/// What the threat model's `text` lacks on the repository tooling and the
+/// release checks: the tooling item of "Out of scope" with its five names,
+/// LIB-QA-033 and LIB-QA-034 in the supply-chain table, and the SBOM
+/// attestation command under "Verifying a release".
+fn tooling_threat_model_problems(text: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    match list_item(text, "## Out of scope", TOOLING_ITEM) {
+        None => problems.push(format!(
+            "{THREAT_MODEL}: `## Out of scope` has no item starting `{TOOLING_ITEM}`"
+        )),
+        Some(item) => {
+            for name in TOOLING_NAMES {
+                require(
+                    &mut problems,
+                    names_id(&item, name),
+                    format!("{THREAT_MODEL}: the `{TOOLING_ITEM}` item does not name `{name}`"),
+                );
+            }
+        }
+    }
+    let table: Vec<String> = markdown_section(text, "## Supply chain")
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.trim_start().starts_with('|'))
+        .map(str::to_owned)
+        .collect();
+    for id in ["LIB-QA-033", "LIB-QA-034"] {
+        require(
+            &mut problems,
+            table.iter().any(|row| names_id(row, id)),
+            format!("{THREAT_MODEL}: the table of `## Supply chain` does not name {id}"),
+        );
+    }
+    require(
+        &mut problems,
+        markdown_section(text, "## Verifying a release")
+            .is_some_and(|section| names_id(&section, SBOM_PREDICATE)),
+        format!("{THREAT_MODEL}: `## Verifying a release` does not hold `{SBOM_PREDICATE}`"),
+    );
+    problems
+}
+
+#[test]
+fn lib_sec_018_the_threat_model_names_the_tooling_limits_and_the_release_checks() {
+    let threat_model = read_for(
+        "LIB-SEC-018",
+        THREAT_MODEL,
+        "it says what the repository tooling checks and what the agent write guard leaves open",
+    );
+    let problems = tooling_threat_model_problems(&threat_model);
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-018: {THREAT_MODEL}'s `{TOOLING_ITEM}` item must name LIB-TOOL-002, \
+         LIB-TOOL-025, LIB-TOOL-003, `Bash` and `agent types it does not list`; its \
+         supply-chain table LIB-QA-033 and LIB-QA-034; and `## Verifying a release` \
+         `{SBOM_PREDICATE}`. Found: {problems:#?}"
+    );
+}
+
+/// A threat model with what LIB-SEC-018 asks for, and nothing else.
+const TOOLING_PAGE: &str = "# Threat model
+
+## Supply chain
+
+| Link | Control | Row |
+|---|---|---|
+| Publishing | Trusted publishing, with one pinned toolchain | LIB-QA-021, LIB-QA-034 |
+| Release contents | SBOMs, provenance and SBOM attestations | LIB-QA-023, LIB-QA-033 |
+
+## Verifying a release
+
+```sh
+gh attestation verify sacm-X.Y.Z.crate --repo lasrod/libSACM
+gh attestation verify sacm-X.Y.Z.crate --repo lasrod/libSACM --predicate-type https://cyclonedx.org/bom
+```
+
+## Out of scope
+
+- **Your application.** Storage, access control, and how untrusted text is shown.
+- **Repository tooling.** xtask, the fuzz crate and the agent hooks are not shipped. What
+  xtask fetches is hash-pinned, over HTTPS, within a size and a time limit (LIB-TOOL-002,
+  LIB-TOOL-025). The agent write guard confines the Write and Edit calls of the four
+  project agents: not Bash, and not agent types it does not list (LIB-TOOL-003; accepted).
+- **Timing and other side channels.**
+";
+
+/// The tooling item's text after its first sentence.
+const TOOLING_LIMITS: &str = " What
+  xtask fetches is hash-pinned, over HTTPS, within a size and a time limit (LIB-TOOL-002,
+  LIB-TOOL-025). The agent write guard confines the Write and Edit calls of the four
+  project agents: not Bash, and not agent types it does not list (LIB-TOOL-003; accepted).
+";
+
+/// The pages that lack one name, or hold it in the wrong place.
+fn tooling_page_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    let predicate = " --predicate-type https://cyclonedx.org/bom";
+    vec![
+        (
+            "a longer id for LIB-TOOL-002",
+            swap(good, "LIB-TOOL-002", "LIB-TOOL-0020"),
+            "item does not name `LIB-TOOL-002`",
+        ),
+        (
+            "no LIB-TOOL-025",
+            swap(good, "\n  LIB-TOOL-025)", ")"),
+            "item does not name `LIB-TOOL-025`",
+        ),
+        (
+            "another row for LIB-TOOL-003",
+            swap(good, "LIB-TOOL-003", "LIB-TOOL-013"),
+            "item does not name `LIB-TOOL-003`",
+        ),
+        (
+            "no `Bash`",
+            swap(good, "not Bash, and ", ""),
+            "item does not name `Bash`",
+        ),
+        (
+            "no unlisted agent types",
+            swap(good, ", and not agent types it does not list", ""),
+            "item does not name `agent types it does not list`",
+        ),
+        (
+            "no LIB-QA-033",
+            swap(good, ", LIB-QA-033 |", " |"),
+            "`## Supply chain` does not name LIB-QA-033",
+        ),
+        (
+            "a longer id for LIB-QA-034",
+            swap(good, "LIB-QA-034", "LIB-QA-0340"),
+            "`## Supply chain` does not name LIB-QA-034",
+        ),
+        (
+            "no SBOM attestation command",
+            swap(good, predicate, ""),
+            "`## Verifying a release` does not hold",
+        ),
+        (
+            "LIB-QA-033 outside the table",
+            swap(good, ", LIB-QA-033 |", " |").replace(
+                "- **Timing and other side channels.**",
+                "- **Release contents.** Only what was packaged (LIB-QA-033).",
+            ),
+            "`## Supply chain` does not name LIB-QA-033",
+        ),
+        (
+            "the SBOM attestation command under another heading",
+            format!(
+                "{}\n```sh\ngh attestation verify{predicate}\n```\n",
+                swap(good, predicate, "")
+            ),
+            "`## Verifying a release` does not hold",
+        ),
+        (
+            "no tooling item",
+            swap(good, TOOLING_ITEM, "- **Tooling.**"),
+            "has no item starting",
+        ),
+        (
+            "the tooling item under another heading",
+            swap(good, "## Out of scope\n", "## What it does not trust\n"),
+            "has no item starting",
+        ),
+    ]
+}
+
+#[test]
+fn lib_sec_018_the_check_reports_a_missing_limit() {
+    let good = TOOLING_PAGE;
+    assert_eq!(
+        tooling_threat_model_problems(good),
+        Vec::<String>::new(),
+        "LIB-SEC-018: a page with the tooling item, the two rows and the command has no problem"
+    );
+    // The same item wrapped at another word.
+    let rewrapped = swap(good, "it does not list (", "it does not\n  list (");
+    assert_eq!(
+        tooling_threat_model_problems(&rewrapped),
+        Vec::<String>::new(),
+        "LIB-SEC-018: a name wrapped over two lines of the item is still named"
+    );
+    assert_each_reported(
+        "LIB-SEC-018",
+        tooling_threat_model_problems,
+        good,
+        &tooling_page_mutations(good),
+    );
+
+    // The tooling text outside the item: each of its five names is missing.
+    for (what, outside) in [
+        (
+            "in an item of its own",
+            swap(
+                good,
+                TOOLING_LIMITS,
+                &format!("\n- **Fetching and agents.**{TOOLING_LIMITS}"),
+            ),
+        ),
+        (
+            "in a paragraph after the list",
+            format!(
+                "{}\n{}",
+                swap(good, TOOLING_LIMITS, "\n"),
+                TOOLING_LIMITS.trim_start()
+            ),
+        ),
+    ] {
+        let problems = tooling_threat_model_problems(&outside);
+        assert!(
+            problems.len() == TOOLING_NAMES.len()
+                && TOOLING_NAMES.iter().all(|name| {
+                    problems
+                        .iter()
+                        .any(|problem| problem.contains(&format!("does not name `{name}`")))
+                }),
+            "LIB-SEC-018: the tooling text {what}, outside the `{TOOLING_ITEM}` item, must be \
+             reported once for each of its five names; found {problems:#?}"
+        );
+    }
 }

@@ -57,19 +57,21 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 | CI | Every action pinned to a commit SHA; a read-only token by default, not kept after checkout; no workflow expression expanded in a script; Dependabot keeps the pins fresh | LIB-QA-020, LIB-QA-031 |
 | Static analysis | CodeQL (Rust, Python and the workflows, with the extended security queries) and zizmor on the workflows, on every pull request; both are required to merge | LIB-QA-028, LIB-QA-029 |
 | Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main` | LIB-QA-022 |
-| Publishing | crates.io trusted publishing from `release.yml`, after the maintainer approves; no token stored in the repository. *Trusted Publishing only* has been on for both crates since 0.5.3 was published, so crates.io refuses an API token for them unless the maintainer turns it off to publish by hand (`docs/releasing.md`, "Without the workflow") | LIB-QA-021, LIB-QA-025 |
-| Release contents | A CycloneDX SBOM of each crate, and signed build provenance of each `.crate` | LIB-QA-023 |
+| Publishing | crates.io trusted publishing from `release.yml`, with one pinned toolchain, after the maintainer approves; no token stored in the repository. *Trusted Publishing only* has been on for both crates since 0.5.3 was published, so crates.io refuses an API token for them unless the maintainer turns it off to publish by hand (`docs/releasing.md`, "Without the workflow") | LIB-QA-021, LIB-QA-025, LIB-QA-034 |
+| Release contents | A CycloneDX SBOM of each crate, signed build provenance of each `.crate`, and a signed attestation binding each SBOM to its `.crate`. Only what the workflow packaged is published, attested and released | LIB-QA-023, LIB-QA-033, LIB-QA-034 |
 | Posture | OpenSSF Scorecard, weekly and on each push to `main` | LIB-QA-024 |
 
 ## Verifying a release
 
 From the first release after 0.5.2, each GitHub release carries the `.crate` files, their
 SBOMs and a provenance bundle. To check that a crate on crates.io came from this
-repository's release workflow:
+repository's release workflow and, from the release after 0.5.3, that its SBOM is attested
+to it:
 
 ```sh
 curl -sSfLO https://static.crates.io/crates/sacm/sacm-X.Y.Z.crate
 gh attestation verify sacm-X.Y.Z.crate --repo lasrod/libSACM
+gh attestation verify sacm-X.Y.Z.crate --repo lasrod/libSACM --predicate-type https://cyclonedx.org/bom
 ```
 
 The steps are in [releasing.md](releasing.md), step 7.
@@ -90,8 +92,10 @@ The steps are in [releasing.md](releasing.md), step 7.
   would (LIB-SEC-015).
 - **Hash seeds on `wasm32-unknown-unknown`.** The standard library has no random seed there,
   so chosen ids can slow id lookups; limit the input size (LIB-SEC-015).
-- **Repository tooling.** xtask, the fuzz crate and the agent hooks are not shipped; the
-  references xtask fetches are hash-pinned (LIB-TOOL-002).
+- **Repository tooling.** xtask, the fuzz crate and the agent hooks are not shipped. What
+  xtask fetches is hash-pinned, over HTTPS, within a size and a time limit (LIB-TOOL-002,
+  LIB-TOOL-025). The agent write guard confines the Write and Edit calls of the four
+  project agents: not Bash, and not agent types it does not list (LIB-TOOL-003; accepted).
 - **Timing and other side channels.**
 - **Open findings.** The review records in [security/](security/) list what is not fixed yet:
   a tolerant read's diagnostics can hold far more than the input (F16).
