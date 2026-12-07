@@ -1,8 +1,8 @@
 ---
 slice: 0110
 name: hostile-input
-state: in-progress
-step: verification
+state: done
+step: closed
 rows: [LIB-SEC-012, LIB-SEC-013, LIB-SEC-014, LIB-QA-026, LIB-QA-027, LIB-SEC-015, LIB-SEC-016]
 mode: pr
 ---
@@ -118,3 +118,5 @@ pub const VALIDATION_OUTPUT_LIMIT: Code; // SACM-SEC-004
   `validation.rs`, `diagnostic.rs`, `GUIDE.md`, the threat model and the row's source.
   The "Open findings" line sits under "Out of scope", the page's section for what is left
   to the user.
+- 2026-12-08 verification, round 2: PASS for LIB-SEC-012 and the slice
+  (`docs/verification/0110-hostile-input.md`). All seven rows are `verified`.
