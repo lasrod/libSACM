@@ -22,7 +22,8 @@ sacm 0.5.3 (SACM 2.3)
 | `sacm convert <in> -o <out>` | Converts a readable file to strict SACM 2.3, or refuses if that would lose content. |
 
 The CLI reads with the default `Limits` and no subclass declarations; use the library to
-raise the limits or declare subclasses.
+raise the limits or declare subclasses. It stops reading a file one byte past the size
+limit. File names are printed with control and format characters escaped.
 
 ## Exit codes
 
@@ -30,7 +31,7 @@ raise the limits or declare subclasses.
 |---|---|---|---|
 | 0 | Passed | `valid`, or `readable` with `--tolerant` | The round trip is faithful; `convert` wrote `<out>`. |
 | 1 | The check ran and failed | An Error diagnostic, or a strict refusal of a file a tolerant read opens | A refused strict save, output that does not read back, or a difference. `convert` neither creates nor changes `<out>`. |
-| 2 | The tool could not do the job | A usage error, an I/O error, or input neither mode opens | A usage error, an I/O error such as an output that cannot be written, or input the reader refuses. |
+| 2 | The tool could not do the job | A usage error, an I/O error, or input neither mode opens | A usage error, an I/O error such as an output that cannot be written, input the reader refuses, or strict output over the read limits, which is then not checked. |
 
 - **stdout** carries the result.
 - **stderr** carries only what stopped the command, such as
@@ -115,6 +116,7 @@ The contract (ADR 0023):
 - **Not stable:** message texts and the human format.
 - **stdout only.** Every result, an unreadable file included, is the JSON object on
   stdout, and stderr is empty. Only a usage error (exit 2) goes to stderr, as text.
+- **Escapes.** Control and format characters in a string are written as `\uXXXX`.
 
 ## `sacm roundtrip`
 
@@ -130,6 +132,11 @@ It prints `<file>: round trip ok`, or each problem and then
 - **`--strict`** reads the input in strict mode; input a strict read refuses exits 2.
 - **`-o <out>`** writes the strict output, only when the round trip is faithful. So
   `sacm roundtrip -o` converts a file to the strict form safely.
+- **`-o <out>` replaces `<out>` whole:** it is written beside `<out>` and renamed over it,
+  so a failure leaves the old file. `<out>` may be the input.
+- **Output over the read limits is not checked** (exit 2). The strict form is indented, so
+  a file written on few lines can grow past 32 MiB or 1,000,000 XML nodes; use the library
+  to raise the limits.
 
 ## `sacm convert`
 
@@ -147,7 +154,7 @@ emf-dialect.sacm.xmi: converted to brake.sacm.xmi
 - **Input.** Anything a tolerant read opens, such as a file in an older SACM revision's
   namespace or in the dialect EMF writes.
 - **Output.** `<out>` is written only when the strict save succeeds, the output reads back
-  with no Error and nothing differs.
+  with no Error and nothing differs. It replaces `<out>` whole, and `<out>` may be `<in>`.
 - **Report.** Every read Warning and Error first, one line each: what the conversion
   normalised, or why it refuses. Then `<in>: converted to <out>`, or each problem and
   `<in>: not converted: …`.

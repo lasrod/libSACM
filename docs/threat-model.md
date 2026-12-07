@@ -19,7 +19,8 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 - **Input.** Every byte given to `xmi::read`, in both modes, and every JSON value given to
   the `serde` implementations.
 - **Content.** Names, ids, references, preserved content and XMI metadata in a document.
-- **Files the CLI is given.** `sacm` reads and writes only the paths on its command line.
+- **Files the CLI is given.** `sacm` reads and writes only the paths on its command line,
+  and a temporary file beside an output it replaces.
 
 ## Defences against hostile input
 
@@ -31,6 +32,10 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 | Memory exhaustion by validation | `validate` stops at an output limit, 64 MiB by default, and says so with SACM-SEC-004; a strict write lists its schema errors under the same limit | LIB-SEC-012 |
 | Time exhaustion by an edit | Setting a reference end and deleting elements take time that grows with the document and with what they change, not with their product | LIB-SEC-013 |
 | Text that forges terminal or log lines | `Display` of a diagnostic or refusal escapes control and format characters | LIB-SEC-014 |
+| A file larger than the size limit, or endless, given to the CLI | `sacm` stops reading one byte past the limit | LIB-CLI-007 |
+| An output lost by a failed or in-place write | `sacm` writes beside the output and renames over it | LIB-CLI-008 |
+| File names that forge terminal lines | `sacm` escapes control and format characters in the names and arguments it prints | LIB-CLI-009 |
+| Memory exhaustion by a delete | A delete and its preview hold a holder's id once | LIB-SEC-017 |
 | A panic on input | Clippy denies `unwrap`, `expect`, `panic!` and indexing in the library; each exception names its invariant | LIB-QA-026 |
 | Inputs no test foresaw | Fuzzing on each pull request and weekly; crashes become regression tests | LIB-SEC-004 |
 | Well-formedness the parser misses | Checked after the parse | LIB-SEC-005, LIB-SEC-008 |
@@ -74,7 +79,8 @@ The steps are in [releasing.md](releasing.md), step 7.
 - **Document integrity.** libSACM neither signs nor verifies SACM files; sign or hash them
   outside it.
 - **Writing.** `xmi::write` has no limit: its output grows with the document you built. A
-  strict write's refusal lists schema errors within the validation limit.
+  strict write's refusal lists schema errors within the validation limit. `sacm roundtrip`
+  and `convert` exit 2 when their own output is over the read limits (LIB-CLI-010).
 - **Your application.** Storage, access control, and how untrusted text is shown.
 - **Values returned as text.** Ids, names and `message()` are returned as written; escape
   them before showing them.
@@ -87,8 +93,7 @@ The steps are in [releasing.md](releasing.md), step 7.
   references xtask fetches are hash-pinned (LIB-TOOL-002).
 - **Timing and other side channels.**
 - **Open findings.** The review records in [security/](security/) list what is not fixed yet:
-  a tolerant read's diagnostics and a delete preview can hold far more than the input (F16,
-  F17).
+  a tolerant read's diagnostics can hold far more than the input (F16).
 
 ## OpenSSF Scorecard
 

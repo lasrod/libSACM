@@ -10725,3 +10725,111 @@ acceptance = [
   "`lib_sec_016_every_finding_of_a_review_record_has_one_disposition` (`xtask/tests/supply_chain.rs`): for every `docs/security/review-*.md`, each id in the first column of the \"Findings\" table occurs in exactly one row of the \"Dispositions\" table (ids may share a row, and a qualifier in parentheses may split one id over two rows), no disposition names an id that is not a finding, and each \"Row\" cell is a matrix row id that exists or `not yet a row`.",
   "`lib_sec_016_the_index_lists_every_review_record_with_its_counts`: `docs/security/README.md` links each record, and the counts by severity in its line equal the record's \"Findings\" table; `docs/README.md` links `security/`. `lib_sec_016_the_checks_report_a_missing_disposition_or_row`: on synthetic text, a finding without a disposition, one named twice, an unknown finding id, an unknown row id and a wrong count are each reported.",
 ]
+
+[[row]]
+id = "LIB-CLI-007"
+area = "CLI"
+milestone = "M9"
+title = "`sacm` reads at most one byte past the size limit"
+requirement = "`validate`, `roundtrip` and `convert` read their input through one function that stops after `Limits::default().max_input_bytes() + 1` bytes. A file longer than the limit is refused by the tool with code SACM-SEC-003 and the message `the file is longer than the size limit of 33554432 bytes`, without being given to `xmi::read`; it is reported as an unreadable file is (exit 2; human on stderr, JSON `\"result\":\"unreadable\"` on stdout). A file of exactly the limit is read as before. `fs::read` no longer occurs in `main.rs`."
+source = "security review 2026-12-07 F3; `docs/threat-model.md`, \"Files the CLI is given\"; SACM 2.3 and XMI 2.5.1 set no limit; ADR 0023 amendment 3"
+kind = "security"
+status = "implemented"
+depends_on = ["LIB-CLI-002", "LIB-CLI-003", "LIB-CLI-004", "LIB-SEC-003"]
+code = ["crates/sacm-cli/src/main.rs"]
+tests = [
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_007_a_file_one_byte_over_the_limit_is_refused_and_one_at_the_limit_is_read",
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_007_json_for_a_file_over_the_limit_is_unreadable_with_sec_003",
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_007_an_endless_file_is_refused",
+]
+acceptance = [
+  "`lib_cli_007_a_file_one_byte_over_the_limit_is_refused_and_one_at_the_limit_is_read` (`crates/sacm-cli/tests/hardening.rs`): a clean file padded to 33,554,432 bytes validates with exit 0; padded to 33,554,433 bytes, `validate`, `roundtrip` and `convert -o out` exit 2 with stdout empty and stderr exactly `sacm: <file>: SACM-SEC-003 the file is longer than the size limit of 33554432 bytes`; `out` is not created.",
+  "`lib_cli_007_json_for_a_file_over_the_limit_is_unreadable_with_sec_003`: the exact JSON line with `\"result\":\"unreadable\"` and the refusal; exit 2; stderr empty. `lib_cli_007_an_endless_file_is_refused` (unix): `validate /dev/zero` exits 2 with that line within 60 s.",
+]
+
+[[row]]
+id = "LIB-CLI-008"
+area = "CLI"
+milestone = "M9"
+title = "`-o` replaces its output whole or not at all"
+requirement = "`roundtrip -o` and `convert -o` write the output to a new file in the output's directory (`.sacm-<process id>-<n>.tmp`, created with `create_new`) and rename it over the output. A failure at any step leaves an existing output byte-identical and removes the new file. An output that is the input is replaced the same way, so it is allowed. An existing regular output keeps its permissions; a read-only one is refused; a link is followed and its target replaced; an output that is not a regular file, a dangling link, or a path whose metadata cannot be read (the Windows `NUL` device) is written in place. Messages are unchanged."
+source = "security review 2026-12-07 F5; the maintainer, 2026-12-08: in-place convert is allowed; rust-library-craft \"Dependencies\" (std suffices); ADR 0023 amendment 3"
+kind = "security"
+status = "implemented"
+depends_on = ["LIB-CLI-003", "LIB-CLI-004"]
+code = ["crates/sacm-cli/src/main.rs"]
+tests = [
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_008_convert_in_place_replaces_the_file_with_its_strict_output",
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_008_a_refused_in_place_convert_leaves_the_file_unchanged",
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_008_an_existing_output_is_replaced_and_no_temporary_file_stays",
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_008_a_read_only_output_is_refused_and_kept",
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_008_an_output_that_is_a_link_or_a_device_is_written_through",
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_008_the_null_device_as_output_is_written_through",
+]
+acceptance = [
+  "`lib_cli_008_convert_in_place_replaces_the_file_with_its_strict_output` (`crates/sacm-cli/tests/hardening.rs`): `convert case.xmi -o case.xmi` and `roundtrip case.xmi -o case.xmi` exit 0, the bytes equal `xmi::write` of the read, and the directory holds `case.xmi` only. `lib_cli_008_a_refused_in_place_convert_leaves_the_file_unchanged`: exit 1, bytes unchanged, no other file.",
+  "`lib_cli_008_an_existing_output_is_replaced_and_no_temporary_file_stays`; `lib_cli_008_a_read_only_output_is_refused_and_kept`: exit 2, stderr starts `sacm: <OUT>: cannot write the output: `, bytes still `old`. `lib_cli_008_an_output_that_is_a_link_or_a_device_is_written_through` (unix): the link stays a link and its target holds the output; `/dev/null` stays a character device.",
+  "A unit test in `main.rs`: `replace_file` with a writer that fails after four bytes leaves the target unchanged, returns the error and leaves no `.sacm-` file. The existing unwritable-output tests of LIB-CLI-003 and LIB-CLI-004 pass unedited.",
+  "`lib_cli_008_the_null_device_as_output_is_written_through` (windows): `-o NUL` exits 0 and the directory holds the input only. The unix link test also covers a dangling link: it stays a link and its target is created.",
+]
+
+[[row]]
+id = "LIB-CLI-009"
+area = "CLI"
+milestone = "M9"
+title = "`sacm` escapes control and format characters in the names and arguments it prints"
+requirement = "In human output, every file name the tool prints (the line prefix, `converted to <OUT>`, `cannot write the output`) and the text of a usage error (line feeds kept) are written by LIB-SEC-014's rule: each character `char::escape_debug` escapes, in that form, except the two quotes and the backslash. In JSON, a string writes those same characters as `\\uXXXX` (lower-case hex, one per UTF-16 unit) besides today's escapes; the decoded value is unchanged and `format` stays 1. Operating-system error text is written as given."
+source = "security review 2026-12-07 F7 (file names); run in the slice 0111 design on Windows: U+202E, DEL and U+009B in a file name reached stdout raw, and clap echoed U+202E in an unexpected argument; LIB-SEC-014; ADR 0011 amendment 6; ADR 0023 amendment 3"
+kind = "security"
+status = "implemented"
+depends_on = ["LIB-CLI-002", "LIB-CLI-003", "LIB-CLI-004", "LIB-SEC-014"]
+code = ["crates/sacm-cli/src/main.rs", "crates/sacm-cli/src/json.rs"]
+tests = [
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_009_a_file_name_is_escaped_in_human_output",
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_009_a_missing_file_name_is_escaped_on_stderr",
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_009_json_writes_the_file_name_with_u_escapes",
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_009_a_usage_error_escapes_the_argument_it_quotes",
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_009_control_characters_in_a_file_name_are_escaped",
+]
+acceptance = [
+  "`lib_cli_009_a_file_name_is_escaped_in_human_output` (`crates/sacm-cli/tests/hardening.rs`): for a file named `a`, U+202E, `b`, U+007F, `.sacm.xmi`, `validate`, `roundtrip`, `convert -o` and an unwritable `-o` print the name as `a\\u{202e}b\\u{7f}.sacm.xmi` (and the output name likewise); no output holds a raw U+202E or U+007F. `lib_cli_009_a_missing_file_name_is_escaped_on_stderr`.",
+  "`lib_cli_009_json_writes_the_file_name_with_u_escapes`: the exact line with `\"file\":\"a\\u202eb\\u007f.sacm.xmi\"`; parsed, `file` equals the real name. `lib_cli_009_a_usage_error_escapes_the_argument_it_quotes`: exit 2, stderr holds `b\\u{202e}` and `Usage: sacm validate` on more than one line, and no raw U+202E. `lib_cli_009_control_characters_in_a_file_name_are_escaped` (unix): ESC and a line feed in a name print escaped on one line.",
+]
+
+[[row]]
+id = "LIB-CLI-010"
+area = "CLI"
+milestone = "M9"
+title = "An output over the read limits is \"not checked\", not \"failed\""
+requirement = "When the strict reload in `roundtrip` or `convert` is refused as `ReadError::LimitExceeded`, the command exits 2, writes to stderr the one line `sacm: <file>: cannot check the strict output, <N> bytes long: SACM-SEC-003 <the refusal>`, writes no `round trip failed` or `not converted` line, and writes no `-o` file. Any other reload refusal is exit 1 as before. The README, the exit-code tables and the two long helps say so."
+source = "security review 2026-12-07 F15; run in the slice 0111 design: a valid 2,313,858-byte file on one line writes 40,152,147 bytes, and a flat 27,789,164-byte file writes more than 1,000,000 nodes; `xmi::write`, \"# Output size\"; the maintainer, 2026-12-08: exit 2 rather than a raised limit; ADR 0023 amendment 3"
+kind = "cli"
+status = "implemented"
+depends_on = ["LIB-CLI-003", "LIB-CLI-004", "LIB-SEC-003", "LIB-COMPAT-024"]
+code = ["crates/sacm-cli/src/main.rs"]
+tests = [
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_010_an_output_over_the_size_limit_is_not_checked_and_exits_2",
+]
+acceptance = [
+  "`lib_cli_010_an_output_over_the_size_limit_is_not_checked_and_exits_2` (`crates/sacm-cli/tests/hardening.rs`): a one-line file of 250 nested ArgumentPackages and 25,000 Claims validates with exit 0; `roundtrip -o out.xmi` and `convert -o out.xmi` exit 2 with stdout empty and stderr exactly the line, N from `xmi::write`; `out.xmi` is not created.",
+  "A unit test in `main.rs`: `check_reload` on a `LimitExceeded` from a node limit of 1 gives exit 2 and the line on stderr; on malformed output it still gives exit 1 and `does not read back`. The long help pinned in `tests/convert.rs` follows the new help.",
+]
+
+[[row]]
+id = "LIB-SEC-017"
+area = "SEC"
+milestone = "M9"
+title = "A delete holds a holder's id once, however many of its references dangle"
+requirement = "The dangling references a delete plans share one copy of each holder's id, in a preview, in an applied delete and in a delete its reference policy refuses. `DanglingReference::holder()`, its `Debug`, equality, hash and serialized form are unchanged."
+source = "security review 2026-12-07 F17; measured in the slice 0111 design: 1,240,834 bytes of input made a preview hold 2.1 GB and allocate 4.2 GB, and a refused delete allocate 2.1 GB; SACM 2.3 and XMI 2.5.1 set no limit"
+kind = "security"
+status = "implemented"
+depends_on = ["LIB-EDIT-004", "LIB-EDIT-019", "LIB-SEC-013", "LIB-PERF-005"]
+code = ["crates/sacm/src/edit/preview.rs", "crates/sacm/src/edit/delete.rs", "crates/sacm/src/edit/delete_by_walk.rs"]
+tests = [
+  "crates/sacm/tests/delete_memory.rs::lib_sec_017_a_delete_holds_a_holders_id_once",
+]
+acceptance = [
+  "`lib_sec_017_a_delete_holds_a_holders_id_once` (`crates/sacm/tests/delete_memory.rs`, counting allocator): an AssertedInference with a 65,536-byte id names 2,000 Claims of a nested package; deleting that package recursively. A preview that scrubs references lists 2,000 dangling references, grows live memory by at most 4 MiB and allocates at most 16 MiB (unfixed: 131 MB and 265 MB); a refused delete allocates at most 8 MiB (unfixed: 132 MB); an applied delete at most 16 MiB (unfixed: 136 MB).",
+  "The dangling-reference samples of `tests/serde.rs`, `tests/preview.rs` and the LIB-PERF-005 comparison pass unedited.",
+]

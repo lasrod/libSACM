@@ -3,6 +3,7 @@
 //! 0039).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use super::plan::{Plan, Removal};
 use super::{DanglingReference, EditError};
@@ -711,6 +712,9 @@ impl<'d> Removed<'d> {
         let mut dangling = Vec::new();
         for (_, holder) in holders {
             let package = nearest_package(holder);
+            // One copy of the holder's id, however many of its references
+            // dangle (LIB-SEC-017).
+            let shared = Arc::new(holder.id().clone());
             for &end in ReferenceEnd::ALL {
                 let mut seen: BTreeSet<&ElementId> = BTreeSet::new();
                 for id in holder.references(end) {
@@ -721,7 +725,7 @@ impl<'d> Removed<'d> {
                         continue;
                     }
                     dangling.push(DanglingReference {
-                        holder: holder.id().clone(),
+                        holder: Arc::clone(&shared),
                         end,
                         id: id.clone(),
                         crosses_package: nearest_package(owner) != package,

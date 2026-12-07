@@ -17,6 +17,8 @@ use std::fmt::Write as _;
 
 use sacm::diagnostic::{Diagnostic, SourceLocation};
 
+use crate::is_escaped;
+
 /// Why a file could not be checked: a refusal by `xmi::read`, or an I/O
 /// error, which has no code and no location.
 pub(crate) struct Refusal {
@@ -122,8 +124,10 @@ fn optional(out: &mut String, text: Option<&str>) {
 
 /// Appends `text` as a JSON string, escaped per RFC 8259 §7: `"` and `\`,
 /// the short forms of backspace, form feed, line feed, carriage return and
-/// tab, and `\u00xx` for every other character below U+0020. Everything else
-/// is written as it is.
+/// tab, and `\uXXXX` for every other character below U+0020 and for every
+/// control and format character [`is_escaped`] names (LIB-CLI-009), one per
+/// UTF-16 unit. Everything else is written as it is. The decoded value is
+/// `text` either way.
 fn string(out: &mut String, text: &str) {
     out.push('"');
     for c in text.chars() {
@@ -136,8 +140,10 @@ fn string(out: &mut String, text: &str) {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             // Writing to a `String` cannot fail.
-            c if c < '\u{20}' => {
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            c if c < '\u{20}' || is_escaped(c) => {
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    let _ = write!(out, "\\u{unit:04x}");
+                }
             }
             c => out.push(c),
         }
@@ -161,7 +167,14 @@ mod tests {
         assert_eq!(escaped("q\"b\\s"), r#""q\"b\\s""#);
         assert_eq!(
             escaped("\u{8}\u{c}\n\r\t\u{0}\u{1}\u{1f} \u{7f}"),
-            r#""\b\f\n\r\t\u0000\u0001\u001f "#.to_owned() + "\u{7f}\""
+            r#""\b\f\n\r\t\u0000\u0001\u001f \u007f""#
+        );
+        // LIB-CLI-009: a control or format character is `\uXXXX`, one per
+        // UTF-16 unit; U+E0001 is a format character outside the BMP.
+        let u = r"\u";
+        assert_eq!(
+            escaped("a\u{202e}\u{9b}\u{e0001}'"),
+            format!("\"a{u}202e{u}009b{u}db40{u}dc01'\"")
         );
     }
 

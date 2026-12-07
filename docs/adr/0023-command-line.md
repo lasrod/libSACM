@@ -107,3 +107,19 @@ when that would lose content (ADR 0044).
 - **Kept content** that SACM 2.3 lacks is refused, not discarded. A later explicit discard
   (LIB-EDIT-016, deferred) can add an opt-in flag without a break (the maintainer,
   2026-11-23).
+
+## Amendment 3 (the maintainer, 2026-12-08; LIB-CLI-007 to LIB-CLI-010, slice 0111)
+
+Hardening, from the security review of 2026-12-07 (F3, F5, F7, F15).
+
+- **Bounded read.** `sacm` reads an input through a reader that stops one byte past the
+  default size limit, and refuses a longer file itself as SACM-SEC-003.
+- **Output by rename.** `-o` writes a new file beside the output and renames it over it.
+  An output that is the input is allowed. An output that is not a regular file is written
+  in place.
+- **Escaping.** Printed file names and usage errors follow the rule of ADR 0011
+  amendment 6. JSON writes the same characters as `\uXXXX`, which leaves `format` at 1.
+- **Output over the read limits.** When the strict reload is refused for a read limit, the
+  command exits 2: the check was not done.
+- **Rejected:** raising the limit for the reload. The tool would then write files that
+  `sacm validate` refuses to open.
