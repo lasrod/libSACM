@@ -2,7 +2,8 @@
 
 The answer and the evidence for each of the 67 "passing" criteria of the
 [OpenSSF Best Practices badge](https://www.bestpractices.dev/en/criteria/0), ready to paste
-into the form. On 2026-12-08: 55 Met, 12 N/A, 0 Unmet. libSACM has no badge yet.
+into the form. On 2026-12-08: 55 Met, 12 N/A, 0 Unmet. libSACM holds the passing badge
+since 2026-12-08: [project 17722](https://www.bestpractices.dev/projects/17722).
 
 ## Unmet
 
