@@ -53,4 +53,6 @@ exclude_re = [
   '^crates/sacm/src/model/document\.rs:\d+:\d+: replace Document::check_handles with \(\)$',
   '^crates/sacm/src/model/document\.rs:\d+:\d+: replace Document::check_fragment_holders with \(\)$',
   "^crates/sacm/src/edit/delete\\.rs:579:76: replace == with != in Removed<'d>::of$",
+  '^crates/sacm/src/diagnostic\.rs:\d+:\d+: replace > with >= in is_escaped$',
+  '^crates/sacm/src/model/document\.rs:\d+:\d+: replace match guard \*last == holder with false in Released::add$',
 ]

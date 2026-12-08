@@ -46,8 +46,8 @@ lists what it trusts, how it defends itself, and what it leaves to you.
   clippy denies those APIs in its code (LIB-QA-017, LIB-QA-027). It uses the platform only
   for the standard hash maps' random seed. Links to other documents are kept as written and
   never followed (ADR 0040).
-- **No `unsafe`.** `unsafe_code = "forbid"` holds for the whole workspace. Dependencies may
-  use it.
+- **No `unsafe`.** `unsafe_code = "forbid"` holds for the whole workspace (LIB-QA-035).
+  Dependencies may use it.
 
 ## Supply chain
 
@@ -58,7 +58,7 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 | Static analysis | CodeQL (Rust, Python and the workflows, with the extended security queries) and zizmor on the workflows, on every pull request; both are required to merge | LIB-QA-028, LIB-QA-029 |
 | Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main` | LIB-QA-022 |
 | Publishing | crates.io trusted publishing from `release.yml`, with one pinned toolchain, after the maintainer approves; no token stored in the repository. *Trusted Publishing only* has been on for both crates since 0.5.3 was published, so crates.io refuses an API token for them unless the maintainer turns it off to publish by hand (`docs/releasing.md`, "Without the workflow") | LIB-QA-021, LIB-QA-025, LIB-QA-034 |
-| Release contents | A CycloneDX SBOM of each crate, signed build provenance of each `.crate`, and a signed attestation binding each SBOM to its `.crate`. Only what the workflow packaged is published, attested and released | LIB-QA-023, LIB-QA-033, LIB-QA-034 |
+| Release contents | A CycloneDX SBOM of each crate and signed build provenance of each `.crate`, from 0.5.3; from the release after 0.5.3, a signed attestation binding each SBOM to its `.crate`, and only what the workflow packaged is published, attested and released (rehearsed by hand; first run at that release) | LIB-QA-023, LIB-QA-033, LIB-QA-034 |
 | Posture | OpenSSF Scorecard, weekly and on each push to `main` | LIB-QA-024 |
 
 ## Verifying a release
@@ -85,8 +85,8 @@ The steps are in [releasing.md](releasing.md), step 7.
   strict write's refusal lists schema errors within the validation limit. `sacm roundtrip`
   and `convert` exit 2 when their own output is over the read limits (LIB-CLI-010).
 - **Your application.** Storage, access control, and how untrusted text is shown.
-- **Values returned as text.** Ids, names and `message()` are returned as written; escape
-  them before showing them.
+- **Values returned as text.** Ids, names, `message()` and argument values are returned as
+  written; escape them before showing them.
 - **Long values.** No single name, text or attribute value has a length limit of its own:
   in a read, the input size limit (32 MiB by default) bounds it (the maintainer,
   2026-12-08). Cap the length of the values you show or store.
@@ -101,21 +101,20 @@ The steps are in [releasing.md](releasing.md), step 7.
   project agents: not Bash, and not agent types it does not list (LIB-TOOL-003; accepted).
 - **Timing and other side channels.**
 - **Open findings.** The review records in [security/](security/) list what is not fixed yet:
-  a tolerant read's diagnostics can hold far more than the input (F16).
+  in either mode, a read counts a diagnostic's text but not its fixed size, so its
+  diagnostics can take far more memory than the input; a 4 MB file of preserved elements
+  peaked at 1,326 MiB (`xmi::read`, "Limits") (F16).
 
 ## OpenSSF Scorecard
 
-[Latest results](https://scorecard.dev/viewer/?uri=github.com/lasrod/libSACM). The first
-published run, on 2026-12-06, scored 6.7 of 10. The checks below 10, and why:
+[Latest results](https://scorecard.dev/viewer/?uri=github.com/lasrod/libSACM).
+On 2026-12-08 the run on `main` at `0b83a63` scored 7.7 of 10; the first published run, on
+2026-12-06, scored 6.7. The checks below 10 in the 2026-12-08 run, and why:
 
 | Check | Score | Why |
 |---|---|---|
 | Code-Review | 0 | Accepted: one maintainer merges after CI and an independent verifier agent; a second human review is not required (the maintainer, 2026-12-06) |
 | Contributors | 0 | Accepted: one maintainer, and no contributing organisation |
-| Branch-Protection | 3 | `main` requires the CI checks and forbids force pushes and deletion, but requires no approving review (as Code-Review) |
+| Branch-Protection | 3 | `main` requires 16 CI checks, among them CodeQL and zizmor, and a ruleset requires CodeQL results; force pushes and deletion are forbidden, but no approving review is required (as Code-Review) |
 | Maintained | 0 | The repository was created on 2026-11-06; Scorecard scores activity only from 90 days |
-| CII-Best-Practices | 0 | No OpenSSF Best Practices badge |
-| SAST | 0 | CodeQL default setup (Rust, Python, Actions) was enabled on 2026-12-06; Scorecard looks for it on recently merged pull requests |
-| CI-Tests | 8 | Scorecard found CI tests on 7 of 8 recently merged pull requests |
-| Packaging | -1 | No result in that run, made before 0.5.3: Scorecard counts a publishing workflow once it has run successfully, and `release.yml` first did so for 0.5.3 (LIB-QA-025) |
-| Signed-Releases | -1 | No result in that run, made before 0.5.3, when no release had assets. From 0.5.3, each release carries `sacm-X.Y.Z.sigstore.json`, which Scorecard counts as a signature |
+| CII-Best-Practices | 5 | The OpenSSF Best Practices passing badge, since 2026-12-08 ([project 17722](https://www.bestpractices.dev/projects/17722)); Scorecard scores the silver and gold levels higher |

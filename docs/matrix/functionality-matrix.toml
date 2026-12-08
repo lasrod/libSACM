@@ -1398,7 +1398,7 @@ requirement = "A `Diagnostic` carries a stable code, a severity (info, warning, 
 source = "D-DIAG; D-SEV; docs/sacm/diagnostics.md; ADR 0011; assurance-forge libs/sacm validation/diagnostic.h, validation/codes.h"
 kind = "api"
 status = "verified"
-notes = "Slice 0064: the order gains the template and arguments as keys 8 and 9 (ADR 0030 amendment 3); re-check there."
+notes = "Slice 0064: the order gains the template and arguments as keys 8 and 9 (ADR 0030 amendment 3); re-check there. Slice 0110: `Display` escapes control and format characters (LIB-SEC-014); `lib_diag_001_display_writes_quotes_and_backslashes_unchanged` replaces the test that pinned a raw tab; re-check there."
 verification = "docs/verification/0014-m1-errors-diagnostics-round2.md"
 acceptance = [
   "Each accessor returns exactly what the diagnostic was built with: `code`, `severity`, `requirement_id`, `clause` (Some and None), `affected`, `location` (Some and None), `message`.",
@@ -2582,7 +2582,7 @@ tests = [
 ]
 verification = "docs/verification/0054-real-files.md"
 code = ["crates/sacm-cli/src/main.rs", "crates/sacm-cli/src/json.rs", "crates/sacm-cli/README.md", "docs/adr/0023-command-line.md"]
-notes = "Slice 0041: a test input broke §11.4 homogeneity or held two descriptions, which SACM23-VAL-011/012 now report; the input was changed, not the assertion; re-check there. Strict by default: the maintainer, 2026-11-16 (slice 0054), after the review found a tolerant read could report a non-conforming file as valid. Slice 0063: refusals carry codes, templates and arguments (LIB-API-017); re-check there. Slice 0072: read limits (LIB-SEC-003), other SACM namespaces (LIB-COMPAT-004) and ISO-8859-1 (LIB-COMPAT-016); re-check there."
+notes = "Slice 0041: a test input broke §11.4 homogeneity or held two descriptions, which SACM23-VAL-011/012 now report; the input was changed, not the assertion; re-check there. Strict by default: the maintainer, 2026-11-16 (slice 0054), after the review found a tolerant read could report a non-conforming file as valid. Slice 0063: refusals carry codes, templates and arguments (LIB-API-017); re-check there. Slice 0072: read limits (LIB-SEC-003), other SACM namespaces (LIB-COMPAT-004) and ISO-8859-1 (LIB-COMPAT-016); re-check there. Slice 0111: a file over the size limit is refused before `xmi::read` (LIB-CLI-007); names and JSON strings escape control and format characters (LIB-CLI-009); re-check there."
 
 [[row]]
 id = "LIB-CLI-003"
@@ -2614,7 +2614,7 @@ tests = [
   "crates/sacm-cli/tests/roundtrip.rs::lib_cli_003_strict_changes_neither_the_exit_code_nor_the_output",
 ]
 code = ["crates/sacm-cli/src/main.rs", "docs/adr/0023-command-line.md"]
-notes = "Slice 0038 (M1 audit): `--strict` was documented but untested; a test is added; re-check required. Slice 0041: a test input broke §11.4 homogeneity or held two descriptions, which SACM23-VAL-011/012 now report; the input was changed, not the assertion; re-check there."
+notes = "Slice 0038 (M1 audit): `--strict` was documented but untested; a test is added; re-check required. Slice 0041: a test input broke §11.4 homogeneity or held two descriptions, which SACM23-VAL-011/012 now report; the input was changed, not the assertion; re-check there. Slice 0111: a strict output over the read limits exits 2, not 1 (LIB-CLI-010); `-o` replaces by a rename (LIB-CLI-008); names print escaped (LIB-CLI-009); re-check there."
 
 [[row]]
 id = "LIB-DOC-001"
@@ -6270,6 +6270,7 @@ tests = [
 status = "verified"
 verification = "docs/verification/0075a-emf-dialect.md"
 depends_on = ["LIB-CLI-003", "SACM23-XMI-008", "LIB-COMPAT-004", "LIB-COMPAT-002"]
+notes = "Slice 0111: a strict output over the read limits exits 2 with one stderr line, not 1 (LIB-CLI-010); `-o` replaces by a rename and needs a directory that allows creating a file (LIB-CLI-008); names print escaped (LIB-CLI-009); re-check there."
 acceptance = [
   "In `crates/sacm-cli/tests/convert.rs`, run in `tests/data`, with the expected lines taken from the library: `lib_cli_004_a_clean_file_converts_to_its_strict_output`: `clean.sacm.xmi`: exit 0; stdout exactly `clean.sacm.xmi: converted to <OUT>`. `<OUT>` bytes equal `xmi::write(strict)`, and are identical across runs.",
   "`lib_cli_004_an_emf_file_converts_and_lists_each_read_warning`: New fixture `emf-dialect.sacm.xmi`, a copy of G1 with its comment naming LIB-CLI-004. Exit 0. stdout is the non-Info read diagnostics, then the converted line; no Info line. `<OUT>` equals G2.",
@@ -10216,7 +10217,7 @@ id = "LIB-QA-023"
 area = "QA"
 milestone = "M8"
 title = "Each release carries SBOMs and build provenance"
-requirement = "Before anything is published, the `check` job writes a CycloneDX 1.5 JSON SBOM of `sacm` and of `sacm-cli` with a pinned cargo-cyclonedx (all features, all targets, no dev-dependencies), and the release notes from the CHANGELOG's `## [X.Y.Z]` section, failing if that section is missing. After the publish, the `github-release` job downloads the two `.crate` files crates.io serves, checks each against the index's sha256, signs one SLSA provenance attestation of them with `actions/attest`, and creates the GitHub release `vX.Y.Z` titled `sacm X.Y.Z` as a draft with the two `.crate` files, the two SBOMs and the Sigstore bundle, then publishes it. `docs/releasing.md` and `docs/threat-model.md` say how a user verifies a crate."
+requirement = "Before anything is published, the `check` job writes a CycloneDX 1.5 JSON SBOM of `sacm` and of `sacm-cli` with a pinned cargo-cyclonedx (all features, all targets, no dev-dependencies), and the release notes from the CHANGELOG's `## [X.Y.Z]` section, failing if that section is missing. After the publish, the `github-release` job downloads the two `.crate` files crates.io serves, checks each against the index's sha256, signs one SLSA provenance attestation of them with `actions/attest`, and creates the GitHub release `vX.Y.Z` titled `sacm X.Y.Z` as a draft with the two `.crate` files, the two SBOMs and the Sigstore bundle, then publishes it. `docs/releasing.md` and `docs/threat-model.md` say how a user verifies a crate. The release step moves the two SBOMs into the assets by name, never by a glob, so a file `SHA256SUMS` does not list is not released."
 source = "OpenSSF Scorecard checks SBOM and Signed-Releases; `actions/attest` README; cargo-cyclonedx README (\"Omit dev-dependencies, which cannot affect the final executable\"); the maintainer, 2026-12-05 (item 4)."
 kind = "quality"
 status = "verified"
@@ -10233,7 +10234,9 @@ tests = [
 acceptance = [
   "`lib_qa_023_each_release_carries_sboms_and_provenance` (`xtask/tests/supply_chain.rs`): `check` installs cargo-cyclonedx at a pinned version and runs `cargo cyclonedx --format json --spec-version 1.5 --all-features --target all`; `github-release` has permissions exactly `contents: write`, `id-token: write`, `attestations: write`, `artifact-metadata: write`, no `actions/checkout`, an `actions/attest@…` step on the `.crate` files, a sha256 check against the index, `gh release create … --draft` and then `gh release edit … --draft=false`; `docs/releasing.md` names the five asset names and `gh attestation verify`.",
   "Recorded once by the lead: the SBOM command run locally writes `crates/sacm/sacm.cdx.json` and `crates/sacm-cli/sacm-cli.cdx.json`.",
+  "`lib_qa_023_the_check_reports_sboms_moved_by_a_glob_or_not_at_all`: on the golden, no problem; reported are a glob beside the two named SBOMs, a glob after a quoted directory, and either SBOM not moved.",
 ]
+notes = "Slice 0113 (finding of verification 0113, LIB-QA-033): the SBOMs move by name; the test was added there; re-check there."
 
 [[row]]
 id = "LIB-QA-024"
@@ -10345,12 +10348,12 @@ area = "SEC"
 milestone = "M8"
 title = "The threat model's Scorecard section matches the published result"
 requirement = "`docs/threat-model.md`'s `## OpenSSF Scorecard` links the Scorecard viewer and dates the published result it explains, and in a `| Check | Score | Why |` table lists each check that scored below 10 with its score and why: Code-Review and Contributors as accepted gaps (human review stays optional), the others with the reason or the planned change. A test keeps the table to real Scorecard check names, each once, with scores from -1 to 10, and requires the accepted gaps; whether each score is current is the verifier's check against the live result."
-source = "OpenSSF Scorecard result https://api.securityscorecards.dev/projects/github.com/lasrod/libSACM (2026-12-06, 6.7, Scorecard v5.7.0 at 029bee3); ossf/scorecard docs/checks.md; the maintainer, 2026-12-06 (human code review stays optional)"
+source = "OpenSSF Scorecard result https://api.scorecard.dev/projects/github.com/lasrod/libSACM (2026-12-08, 7.7, Scorecard v5.7.0 at d7552fb, on `main` at 0b83a63; first published 2026-12-06, 6.7, at 029bee3); ossf/scorecard docs/checks.md; the maintainer, 2026-12-06 (human code review stays optional)"
 kind = "quality"
 status = "verified"
-verification = "docs/verification/0105-docs.md"
+verification = "docs/verification/0116-m9-close.md"
 depends_on = ["LIB-SEC-009", "LIB-QA-024"]
-notes = "Corrects slice 0104's table, written before the first published result: Fuzzing passes (10), Branch-Protection is read (3), and Maintained, Packaging and CI-Tests were missing. The check names move here from LIB-QA-024's test, which keeps the heading check its acceptance names."
+notes = "Corrects slice 0104's table, written before the first published result: Fuzzing passes (10), Branch-Protection is read (3), and Maintained, Packaging and CI-Tests were missing. The check names move here from LIB-QA-024's test, which keeps the heading check its acceptance names. Slice 0116 (M9 close): the table is brought up to the 2026-12-08 result (7.7) and the test requires the dated line; re-check there."
 code = [
   "docs/threat-model.md",
 ]
@@ -10361,6 +10364,7 @@ tests = [
 acceptance = [
   "`lib_sec_010_the_scorecard_section_names_real_checks_and_the_accepted_gaps` (`xtask/tests/supply_chain.rs`): the section links `https://scorecard.dev/viewer/?uri=github.com/lasrod/libSACM`; its first table's header is exactly `Check | Score | Why`; every row's Check is one of the 20 Scorecard checks, none twice; every Score is a whole number from -1 to 10 and every Why is non-empty; Code-Review and Contributors each have a row whose Why starts with `Accepted`.",
   "`lib_sec_010_the_scorecard_check_reports_each_wrong_section`: on synthetic sections, a good one gives no problem and each mutation the design lists gives a problem naming it.",
+  "Slice 0116: before its table, the section has a line that starts `On YYYY-MM-DD`, a real calendar date; the control reports a section with no such line, and one with `On 2026-13-08`.",
   "By review: the scores match the live result at verification time.",
 ]
 
@@ -10709,7 +10713,7 @@ id = "LIB-SEC-016"
 area = "SEC"
 milestone = "M9"
 title = "Security review records: every finding has a disposition"
-requirement = "`docs/security/README.md` is the index of security evidence: where each claim and its proof is, and one line per review record. Each record `docs/security/review-YYYY-MM-DD.md` says who reviewed what and how, what was not covered, and lists every finding with an id, a severity, and how it was confirmed (run, with the measurement, or by reading). Its \"Dispositions\" table names every finding of its \"Findings\" table exactly once, with a fix under a matrix row that exists, an acceptance that names the row documenting it, or `not yet a row` for planned work. A record is history: only its dispositions table changes afterwards."
+requirement = "`docs/security/README.md` is the index of security evidence: where each claim and its proof is, and one line per review record. Each record `docs/security/review-YYYY-MM-DD.md` says who reviewed what and how, what was not covered, and lists every finding with an id, a severity, and how it was confirmed (run, with the measurement, or by reading). Its \"Dispositions\" table names every finding of its \"Findings\" table exactly once, with a fix under a matrix row that exists, an acceptance that names the row documenting it, or `not yet a row` for planned work. A record is history: afterwards only its \"Dispositions\" table changes, and its \"Also found while fixing\" list gains items."
 source = "The maintainer, 2026-12-07: \"We want to build evidence for security so please ensure to document this properly.\"; security review 2026-12-07; OWASP SCVS and the OpenSSF Best Practices criteria ask for documented security review and vulnerability handling"
 kind = "quality"
 status = "verified"
@@ -10911,7 +10915,7 @@ id = "LIB-QA-031"
 area = "QA"
 milestone = "M9"
 title = "No checkout keeps the token, and no script expands a workflow expression"
-requirement = "Every `actions/checkout` step of every workflow has `persist-credentials: false`; no workflow pushes. No `run:` script holds `${{`: a value a script needs comes through `env:`, or from a variable the runner sets (`$GITHUB_WORKSPACE`)."
+requirement = "Every `actions/checkout` step of every workflow has `persist-credentials: false`, so the job's token is not left in the checkout's git configuration for a later step to push with. No `run:` script holds `${{`: a value a script needs comes through `env:`, or from a variable the runner sets (`$GITHUB_WORKSPACE`)."
 source = "security review 2026-12-07 F9; `actions/checkout` action.yml v7.0.1 (`persist-credentials`, `default: true`); zizmor audits `artipacked` and `template-injection`; OWASP Top 10 CI/CD Security Risks CICD-SEC-4 and CICD-SEC-6"
 kind = "quality"
 status = "verified"
@@ -10935,7 +10939,7 @@ id = "LIB-QA-032"
 area = "QA"
 milestone = "M9"
 title = "Both lockfiles are checked for advisories daily, and Dependabot waits seven days"
-requirement = "`.github/workflows/advisories.yml` runs `cargo deny check advisories` daily, and on demand, on the workspace's lockfile and on `fuzz/`'s; a failed run notifies the maintainer. Every update in `.github/dependabot.yml` (cargo at `/`, cargo at `/fuzz`, github-actions at `/`) has `cooldown` with `default-days` of 7 or more; security updates are not delayed. `docs/threat-model.md` names both."
+requirement = "`.github/workflows/advisories.yml` runs `cargo deny check advisories` daily, and on demand, on the workspace's lockfile and on `fuzz/`'s; GitHub notifies the user who last changed the schedule, the maintainer, of a failed run. Every update in `.github/dependabot.yml` (cargo at `/`, cargo at `/fuzz`, github-actions at `/`) has `cooldown` with `default-days` of 7 or more; security updates are not delayed. `docs/threat-model.md` names both."
 source = "security review 2026-12-07 F10; cargo-deny-action README v2.1.5 (`manifest-path`, `command`); GitHub docs, Dependabot options reference, `cooldown` (\"only available for *version* updates, not *security* updates\"); zizmor audit `dependabot-cooldown`; OWASP SCVS"
 kind = "quality"
 status = "verified"
@@ -11029,6 +11033,7 @@ acceptance = [
   "`lib_tool_025_a_transfer_over_the_time_limit_is_refused`: with `=http` and `max_seconds` 1, a local server that accepts and never answers fails with curl's status 28 within 10 s.",
   "`lib_tool_025_the_suite_is_extracted_again_when_the_archive_is_present`: with the archive in place and an `xmlconf/` holding a changed `xmlconf.xml` and an extra file, nothing is downloaded, the extractor runs once, the extra file is gone, the catalog is the extractor's, and the outcome is `AlreadyPresent`. `lib_tool_025_a_failed_extraction_leaves_no_suite_directory`: the error is the extractor's and `xmlconf/` does not exist, even if the extractor wrote into it.",
   "The `curl_download` tests of LIB-TOOL-002 and LIB-TOOL-012 pass with `curl_download_within` and `=file` or `=http`; `lib_sec_006_fetch_suite_changes_nothing_when_the_archive_and_the_suite_are_present` is replaced by the first suite test above, and the other LIB-SEC-006 suite tests pass.",
+  "By review (verifier): `Command::new(\"curl\")` occurs once in `xtask/src`, in `curl_download_within`, and every fetch command passes `curl_download`.",
 ]
 
 [[row]]
@@ -11090,7 +11095,7 @@ source = "The maintainer, 2026-12-07: \"Prepare the answers\"; `criteria/criteri
 kind = "quality"
 status = "verified"
 verification = "docs/verification/0114-security-docs.md"
-depends_on = ["LIB-SEC-019", "LIB-SEC-016"]
+depends_on = ["LIB-SEC-019", "LIB-SEC-016", "LIB-QA-028", "LIB-QA-032"]
 code = ["docs/security/openssf-best-practices.md", "README.md", "CONTRIBUTING.md", "docs/security/README.md", "docs/README.md"]
 tests = [
   "xtask/tests/supply_chain.rs::lib_sec_020_the_page_answers_every_passing_criterion_once_in_order",
@@ -11117,7 +11122,7 @@ source = "OWASP XML External Entity Prevention Cheat Sheet, \"General Guidance\"
 kind = "security"
 status = "verified"
 verification = "docs/verification/0114-security-docs.md"
-depends_on = ["LIB-COMPAT-003", "LIB-SEC-001"]
+depends_on = ["LIB-COMPAT-003", "LIB-SEC-001", "SACM23-XMI-001", "LIB-QA-017", "LIB-QA-027"]
 code = ["crates/sacm/src/xmi.rs", "crates/sacm/src/xmi/roots.rs"]
 tests = [
   "crates/sacm/tests/xinclude.rs::lib_sec_021_an_xinclude_element_is_kept_as_written_and_its_target_is_never_read",
@@ -11175,3 +11180,51 @@ acceptance = [
   "`lib_doc_017_the_link_check_reports_each_kind_of_broken_link`: on a synthetic set of files and texts, independent of the working tree, reported are a missing relative file, a link that leaves the repository, a `/`-rooted path, an existing file that is not tracked, a missing `blob/main` file, a missing `tree/main` directory, a missing heading on a relative link, on a same-file link and on a `blob/main` URL, a missing image, and a missing `blob/main` file in a `.rs` file; not reported are a tracked file, a directory, an existing heading, a heading with inline code and punctuation (`## D33 — XMI 2.5.1 asks` as `#d33--xmi-251-asks`), the second of two equal headings as `-1`, an `<a id>` anchor, a fragment on a non-Markdown file, `?plain=1#L5`, a `blob/v0.5.0/` URL to a missing file, another site, `mailto:`, a link in a code span and one in fenced code, and a link in the skipped template.",
   "By review (verifier): `docs/style.md` says, in its Rules, to link a file of this repository by a relative path and a file of another repository at a pinned commit, and in its Checks that this test checks the links; the LIB-DOC-016 tests are unchanged and pass.",
 ]
+
+[[row]]
+id = "LIB-SEC-022"
+area = "SEC"
+milestone = "M9"
+title = "What a read's diagnostics take is measured and bounded"
+requirement = "A test with a counting allocator reads, at the default limits and in both modes, 999,998 preserved empty elements and a file just under 32 MiB of Claims each holding 255 distinct unknown two-letter attributes; each read's peak live memory is at most a stated bound, recorded in `xmi::read` (\"# Limits\") beside the strict flat-Claims peak. `docs/threat-model.md` and `docs/security/owasp.md` (V15.2.2) state the bound, and F16 gets a disposition under this row."
+source = "security review 2026-12-07 F16; `xmi::read` \"# Limits\" (2026-11-29: 4 MB of preserved elements peaked at 1,326 MiB, a 33.4 MB strict read at 1,154 MiB); ADR 0041 amendment 1; OWASP ASVS 5.0 V15.2.2; M9 close audit 2026-12-08"
+kind = "security"
+status = "candidate"
+depends_on = ["LIB-SEC-003", "LIB-SEC-007", "LIB-COMPAT-003"]
+notes = "Measure first (review-2026-12-07, Dispositions). If the attribute shape is far above the strict baseline, the budget also counts a fixed cost per diagnostic; that refuses inputs read today in both modes, a Breaking change, so decide before 0.6.0 or take it in a later minor. Run the real corpus (`cargo xtask fetch-corpus`) first to see how many diagnostics real files make."
+
+[[row]]
+id = "LIB-QA-036"
+area = "QA"
+milestone = "M9"
+title = "Each SBOM is checked for advisories before it is attested"
+requirement = "`release.yml`'s `check` job scans each CycloneDX SBOM it writes with a scanner pinned by commit or hash, and fails before anything is published when it reports a vulnerability that `deny.toml` does not ignore with a reason."
+source = "docs/security/owasp.md, Gaps: SCVS 2.8 (\"Later: scan each SBOM in `release.yml` before it is attested\"); OWASP SCVS 1.0 control 2.8; M9 close audit 2026-12-08"
+kind = "quality"
+status = "candidate"
+depends_on = ["LIB-QA-023", "LIB-QA-033"]
+notes = "Low: cargo-deny already checks `Cargo.lock`, which the SBOM is made from. The gain is SCVS 2.8 as written."
+
+[[row]]
+id = "LIB-QA-037"
+area = "QA"
+milestone = "M9"
+title = "The first release after 0.5.3 runs the comparisons and the SBOM attestations"
+requirement = "The next release is published by `release.yml` with LIB-QA-033 and LIB-QA-034 in place: `github-release` passes its four `sha256sum --check` lines and signs the provenance and the two SBOM attestations, and for each crate downloaded from crates.io, `gh attestation verify <crate> --repo lasrod/libSACM` and the same with `--predicate-type https://cyclonedx.org/bom` pass."
+source = "docs/verification/0113-release-tooling.md, \"Unproven until a release\"; LIB-QA-025 (the same pattern for the first release from CI); M9 close audit 2026-12-08"
+kind = "quality"
+status = "candidate"
+depends_on = ["LIB-QA-033", "LIB-QA-034"]
+notes = "Recorded once by the lead after the release (run URL and the verify outputs). Plan it with the 0.6.0 release."
+
+[[row]]
+id = "LIB-TOOL-026"
+area = "TOOL"
+milestone = "M9"
+title = "`cargo xtask` checks the tree it is run in"
+requirement = "`cargo xtask` takes the repository root from the directory it is run in (the nearest ancestor holding `docs/matrix/functionality-matrix.toml`), not from the path it was compiled at, and `matrix check` prints the root it checked."
+source = "M9 close audit, 2026-12-08: built from a worktree with a shared target directory, `cargo xtask matrix check` in the main tree checked the worktree (`OK: 319 rows`, the tree has 320); `xtask/src/lib.rs` takes the root from `env!(\"CARGO_MANIFEST_DIR\")`."
+kind = "tooling"
+status = "candidate"
+depends_on = ["LIB-TOOL-001"]
+notes = "Until then, give a worktree its own target directory, or run `cargo clean -p xtask` before the gate."

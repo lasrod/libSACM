@@ -20,9 +20,16 @@ All notable changes to this project are documented here. The format follows
 - `validate` stops once its findings count 64 MiB and reports SACM-SEC-004; a strict write's
   `Invalid` refusal lists schema errors under the same limit. Before, a 247 KB document
   could make 131 MB of findings [LIB-SEC-012].
-- `Display` of a diagnostic, `ReadError`, `WriteError` and `EditError` escapes every control
-  and format character, a tab included, as `{:?}` does, so displayed text cannot forge
-  terminal or log lines [LIB-SEC-014].
+- `Display` of a diagnostic, `ReadError`, `WriteError` and `EditError` writes every
+  character `char::escape_debug` escapes (controls, a tab included, format characters,
+  separators other than the space, combining marks and unassigned code points) in that
+  escaped form, except quotes and backslashes, so displayed text
+  cannot forge terminal or log lines [LIB-SEC-014].
+- `sacm roundtrip` and `convert` exit 2, not 1, with one line on stderr, when the strict
+  output is over the read limits [LIB-CLI-010].
+- `-o` is refused when the output's directory does not allow creating a file, and on Windows
+  for an alternate data stream (`file:stream`); a replaced output keeps its permission bits,
+  not its owner [LIB-CLI-008].
 
 ### Added
 
@@ -44,12 +51,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- `sacm roundtrip` and `convert` exit 2, with one line on stderr, when the strict output is
-  over the read limits; they exited 1 as a failed round trip [LIB-CLI-010].
-- `sacm` prints file names and usage errors with control and format characters escaped, and
-  writes them as `\uXXXX` in JSON [LIB-CLI-009].
-- `-o` needs permission to create a file in the output's directory; a replaced output keeps
-  its permission bits, not its owner [LIB-CLI-008].
+- `sacm` prints file names and usage errors with every character `char::escape_debug`
+  escapes, except quotes and backslashes, written escaped, and writes them as `\uXXXX` in
+  JSON [LIB-CLI-009].
 
 ### Fixed
 

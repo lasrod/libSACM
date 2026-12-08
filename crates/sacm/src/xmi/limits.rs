@@ -61,9 +61,10 @@ use crate::model::{Document, ElementId};
 /// - **The size and node limits are each file's own,** namespace copies
 ///   included: a written file can be larger, and reads back under limits that
 ///   admit it (ADR 0041 D3).
-/// - **Memory.** The size, depth, binding and node limits bound what a read
-///   allocates. The bindings in scope that the parser copies count against the
-///   node limit.
+/// - **Memory.** The size, depth, binding and node limits bound the parsed tree,
+///   and the budget below bounds the text a read keeps; a diagnostic's fixed size
+///   is not counted (finding F16). The bindings in scope that the parser copies
+///   count against the node limit.
 /// - **Time.** The attribute limit bounds it: the parser checks each attribute of
 ///   an element against the earlier ones, so at the default it makes at most 255
 ///   comparisons per attribute (LIB-SEC-007).

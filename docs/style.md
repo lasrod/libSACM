@@ -59,6 +59,10 @@ Exempt, because they are history and stay as written:
 - **By test.** `cargo test -p xtask --test docs_style` checks the four-line rule in the
   entry documents, the user guide and the SACM primer, that rustdoc holds no diagram, that the
   entry documents link the matrix, and that the guide's code runs as doctests.
+- **More pages, by test.** The same test checks the four-line rule in `docs/threat-model.md`
+  (LIB-SEC-009), `docs/qualified-toolchain.md` (LIB-DOC-016) and the security pages
+  `docs/security/owasp.md` (LIB-SEC-019) and `docs/security/openssf-best-practices.md`
+  (LIB-SEC-020).
 - **Links, by test.** The same test checks that every Markdown link to this repository,
   and every `blob/main` or `tree/main` URL in `crates/*/src/`, names a tracked file,
   directory or heading (LIB-DOC-017).
