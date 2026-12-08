@@ -21,8 +21,9 @@ All notable changes to this project are documented here. The format follows
   `Invalid` refusal lists schema errors under the same limit. Before, a 247 KB document
   could make 131 MB of findings [LIB-SEC-012].
 - `Display` of a diagnostic, `ReadError`, `WriteError` and `EditError` writes every
-  character `char::escape_debug` escapes (controls, a tab included, format characters and
-  combining marks) in that escaped form, except quotes and backslashes, so displayed text
+  character `char::escape_debug` escapes (controls, a tab included, format characters,
+  separators other than the space, combining marks and unassigned code points) in that
+  escaped form, except quotes and backslashes, so displayed text
   cannot forge terminal or log lines [LIB-SEC-014].
 - `sacm roundtrip` and `convert` exit 2, not 1, with one line on stderr, when the strict
   output is over the read limits [LIB-CLI-010].
@@ -50,8 +51,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- `sacm` prints file names and usage errors with control and format characters and
-  combining marks escaped, and writes them as `\uXXXX` in JSON [LIB-CLI-009].
+- `sacm` prints file names and usage errors with every character `char::escape_debug`
+  escapes written escaped, and writes them as `\uXXXX` in JSON [LIB-CLI-009].
 
 ### Fixed
 

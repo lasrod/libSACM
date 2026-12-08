@@ -89,3 +89,9 @@ Quality row: acceptance by the lead. M9 close audit of 2026-12-08; the maintaine
 - 2026-12-08 lead: M9 26/26 verified. Audit applied as above; matrix 324 rows OK. The
   local `cargo xtask` had been built from a worktree sharing the target directory and
   checked that tree; `cargo clean -p xtask` fixed it (LIB-TOOL-026).
+- 2026-12-08 builder: items 1-6 done; the lead added the two `exclude_re` entries.
+- 2026-12-08 verify round 1: FAIL on one sentence. The lead's LIB-QA-031 wording said no
+  later step can push with the job's token; a step given the token through `env:` can
+  (`release.yml`). Fixed with the verifier's text, with four non-blocking wording fixes
+  (escaping lists, V15.2.2, LIB-SEC-010's source). `main` merged (PR #159, the badge); the
+  OpenSSF page's done steps are marked; its "About" step stays open.

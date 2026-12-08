@@ -23,8 +23,11 @@ sacm 0.5.3 (SACM 2.3)
 
 The CLI reads with the default `Limits` and no subclass declarations; use the library to
 raise the limits or declare subclasses. It stops reading a file one byte past the size
-limit. File names are printed with control and format characters and combining marks
-escaped.
+limit.
+
+File names are printed with every character Rust's `char::escape_debug` escapes written
+escaped: controls, format characters, separators other than the space, combining marks and
+unassigned code points.
 
 ## Exit codes
 
@@ -117,8 +120,8 @@ The contract (ADR 0023):
 - **Not stable:** message texts and the human format.
 - **stdout only.** Every result, an unreadable file included, is the JSON object on
   stdout, and stderr is empty. Only a usage error (exit 2) goes to stderr, as text.
-- **Escapes.** Besides the escapes JSON requires, control and format characters and
-  combining marks in a string are written as `\uXXXX`; a parser returns the same string.
+- **Escapes.** Besides the escapes JSON requires, every character `char::escape_debug`
+  escapes in a string is written as `\uXXXX`; a parser returns the same string.
 
 ## `sacm roundtrip`
 

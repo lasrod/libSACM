@@ -12,18 +12,11 @@ the repository: `know_secure_design` and `know_common_errors`.
 
 ## By hand
 
-1. **Start the entry.** Sign in at <https://www.bestpractices.dev> with GitHub and add the
-   project `https://github.com/lasrod/libSACM`.
-2. **Paste.** For each criterion below, choose the answer and paste the justification.
-3. **Confirm the two personal answers.** Read the "details" of `know_secure_design` and
-   `know_common_errors` on the form; answer Met only if they describe you.
-4. **Describe the repository.** Its "About" text on GitHub is empty: add one line that
+1. **Done 2026-12-08.** The entry, the answers, the two personal answers, the README badge
+   and the Scorecard table: [project 17722](https://www.bestpractices.dev/projects/17722).
+2. **Describe the repository.** Its "About" text on GitHub is empty: add one line that
    says what libSACM is.
-5. **Show the badge.** Add the badge the site gives to `README.md`, beside the Scorecard
-   badge, and note the project's number here.
-6. **Update the Scorecard table.** When Scorecard next runs, bring the `CII-Best-Practices`
-   line of the threat model's "OpenSSF Scorecard" section up to date (LIB-SEC-010).
-7. **Keep it true.** Re-read the answers before each release. Four depend on the date:
+3. **Keep it true.** Re-read the answers before each release. Four depend on the date:
    `report_responses`, `enhancement_responses`, `vulnerability_report_response` and
    `vulnerabilities_fixed_60_days`.
 
