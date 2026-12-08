@@ -55,8 +55,8 @@ sacm = "0.5"
 The [crate documentation](https://docs.rs/sacm) has the entry points, a complete example
 and the rules. The [`sacm` README](crates/sacm/README.md) has the same example.
 
-The command-line tool installs the `sacm` binary; its commands are in the
-[`sacm-cli` README](crates/sacm-cli/README.md):
+The `sacm-cli` package installs the command-line tool, the `sacm` binary; its commands
+are in the [`sacm-cli` README](crates/sacm-cli/README.md):
 
 ```console
 $ cargo install sacm-cli

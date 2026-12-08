@@ -1,8 +1,8 @@
 ---
 slice: 0115
 name: link-check
-state: in-progress
-step: tests
+state: done
+step: closed
 rows: [LIB-DOC-017]
 mode: pr
 ---
@@ -32,3 +32,8 @@ the specification defects page pointed to the wrong place; check the whole repos
   passes, its links fixed in ad3d40b); snapshot `red-0115.tar`.
 - 2026-12-08 implementation: hand mutation left 9 survivors from 6 gaps in the control;
   the lead approved added control cases (additions only) to kill them.
+- 2026-12-08 the maintainer: the root README's `cargo install sacm-cli` paragraph rides in
+  this slice (57119f5).
+- 2026-12-08 verify: round 1 PASS
+  ([record](../verification/0115-link-check.md)); four wording items fixed with the
+  verifier's text; surviving hand mutants and unchecked forms to `docs/follow-ups.md`.

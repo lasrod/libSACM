@@ -13,8 +13,10 @@ when they have it.
   two or more columns of facts, one complete example over three partial ones.
 - **Link sparingly.** The [functionality matrix](matrix/functionality-matrix.md) is the
   inventory; a document need not list everything. Link the one place that holds the detail.
-- **Links that last.** Link a file of this repository by a relative path, and a file of
-  another repository by a URL at a pinned commit, not a branch.
+- **Links that last.** Link a file of this repository by a relative path, except in a
+  crate README or rustdoc, which are read on crates.io and docs.rs: there use
+  `https://github.com/lasrod/libSACM/blob/main/<path>`. Link a file of another repository
+  at a pinned commit, not a branch.
 - **Claim only what is verified.** State in the present tense only what the matrix shows
   as `verified`. Name planned work as planned, or leave it out.
 - **SACM terms only.** Use the standard's names for its concepts.
@@ -56,6 +58,8 @@ Exempt, because they are history and stay as written:
 
 - **By test.** `cargo test -p xtask --test docs_style` checks the four-line rule in the
   entry documents, the user guide and the SACM primer, that rustdoc holds no diagram, that the
-  entry documents link the matrix, that the guide's code runs as doctests, and that every
-  link to a file or heading of this repository resolves (LIB-DOC-017).
+  entry documents link the matrix, and that the guide's code runs as doctests.
+- **Links, by test.** The same test checks that every Markdown link to this repository,
+  and every `blob/main` or `tree/main` URL in `crates/*/src/`, names a tracked file,
+  directory or heading (LIB-DOC-017).
 - **By review.** The verifier reads each document against this guide.
