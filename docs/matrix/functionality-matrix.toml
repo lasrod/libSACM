@@ -11148,3 +11148,30 @@ acceptance = [
   "`lib_qa_035_the_workspace_forbids_unsafe_and_every_member_inherits_the_lints` (`xtask/tests/repo_checks.rs`), on the real manifests, with the members read from `[workspace] members`.",
   "`lib_qa_035_the_check_reports_a_weakened_or_uninherited_lint`: on synthetic manifests, reported are `unsafe_code = \"deny\"`, `\"warn\"`, the key removed, a member without `[lints]`, and a member with `workspace = false`.",
 ]
+
+[[row]]
+id = "LIB-DOC-017"
+area = "DOC"
+milestone = "M9"
+title = "Every link in the repository resolves"
+requirement = "A test fails the gate when a Markdown file the repository tracks links to a file, directory or heading that does not exist, or when a Markdown link or a Rust source under `crates/*/src/` names a file of this repository on `main` by a GitHub URL that does not exist. Bare URLs in Markdown text are not checked, and links to other sites are not fetched. `docs/style.md` says how to link and that the links are checked."
+source = "The maintainer, 2026-12-08: the links at the end of `docs/sacm/reference/specification-defects.md` pointed to the wrong URL; check the whole repository. Before this row only `docs/qualified-toolchain.md` was checked (LIB-DOC-016)."
+kind = "docs"
+status = "verified"
+verification = "docs/verification/0115-link-check.md"
+depends_on = ["LIB-DOC-016"]
+code = ["xtask/tests/docs_style.rs", "docs/style.md", "docs/sacm/reference/specification-defects.md"]
+tests = [
+  "xtask/tests/docs_style.rs::lib_doc_017_every_link_in_the_repository_resolves",
+  "xtask/tests/docs_style.rs::lib_doc_017_the_link_check_reports_each_kind_of_broken_link",
+]
+acceptance = [
+  "**Files.** Every file `git ls-files` lists that ends in `.md`, except the templates in one named constant, each with its reason; the only one is `.claude/skills/sacm-slice/references/verification-record.md`, whose links resolve from `docs/verification/`, where it is copied. Every `.rs` file under `crates/*/src/`, for rule 2 only, anywhere in the file. A failure to run `git` fails the test.",
+  "**Links.** In Markdown, the destinations of links and images as `pulldown-cmark` gives them, so code spans and fenced code are not checked. Each broken link is reported as `<file>:<line>: <destination>`, in file order.",
+  "**Rule 1, relative links.** A destination with no URL scheme that does not start with `#`: its path, without `?query` and `#fragment`, resolved from the linking file's directory, names a tracked file or a directory that holds one. A path that leaves the repository or starts with `/` is reported.",
+  "**Rule 2, URLs of this repository.** For `https://github.com/lasrod/libSACM/blob/main/<path>` and `.../tree/main/<path>`, `<path>` without query, fragment and a trailing `/` names a tracked file or a directory that holds one. Other revisions (tags, commits, branches) and other sites are not checked.",
+  "**Rule 3, headings.** A non-empty `#fragment` on a link whose target is a tracked `.md` file (rule 1, rule 2 with no query, or a same-file `#...`) names an anchor of that file: a heading's text lowercased, keeping letters, digits, `-`, `_` and spaces, spaces turned to `-`, the second of equal anchors given `-1`, the third `-2`; or the `id` or `name` of an HTML `<a>`. The fragment is compared lowercased.",
+  "`lib_doc_017_every_link_in_the_repository_resolves` (`xtask/tests/docs_style.rs`): on the working tree, nothing is reported; the message lists every broken link.",
+  "`lib_doc_017_the_link_check_reports_each_kind_of_broken_link`: on a synthetic set of files and texts, independent of the working tree, reported are a missing relative file, a link that leaves the repository, a `/`-rooted path, an existing file that is not tracked, a missing `blob/main` file, a missing `tree/main` directory, a missing heading on a relative link, on a same-file link and on a `blob/main` URL, a missing image, and a missing `blob/main` file in a `.rs` file; not reported are a tracked file, a directory, an existing heading, a heading with inline code and punctuation (`## D33 — XMI 2.5.1 asks` as `#d33--xmi-251-asks`), the second of two equal headings as `-1`, an `<a id>` anchor, a fragment on a non-Markdown file, `?plain=1#L5`, a `blob/v0.5.0/` URL to a missing file, another site, `mailto:`, a link in a code span and one in fenced code, and a link in the skipped template.",
+  "By review (verifier): `docs/style.md` says, in its Rules, to link a file of this repository by a relative path and a file of another repository at a pinned commit, and in its Checks that this test checks the links; the LIB-DOC-016 tests are unchanged and pass.",
+]
