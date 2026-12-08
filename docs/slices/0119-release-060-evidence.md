@@ -1,8 +1,8 @@
 ---
 slice: 0119
 name: release-060-evidence
-state: in-progress
-step: tests
+state: done
+step: closed
 rows: [LIB-QA-037]
 mode: pr
 ---
@@ -36,3 +36,6 @@ Quality row: acceptance by the lead. LIB-QA-025 (the same pattern for 0.5.3).
   Implementation: threat model (`Release contents` row, "Verifying a release") and OWASP
   (CICD-SEC-9, SCVS 2.4/2.5) say "from 0.6.0"; the "first run at that release" parenthesis
   went. `cargo test -p xtask` green.
+- 2026-12-09 verification (08194bb): PASS
+  ([record](../verification/0119-release-060-evidence.md)); every release fact re-checked by
+  the verifier; the whole-page OWASP check to follow-ups.
