@@ -97,6 +97,7 @@ Inputs: the step-1 tests, as the lead confirmed them, and the design brief.
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo clippy -p sacm -- -D warnings
 cargo test --workspace --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 cargo xtask matrix check

@@ -10847,7 +10847,8 @@ title = "CodeQL runs from a workflow in the repository, with the extended securi
 requirement = "`.github/workflows/codeql.yml` analyses `actions`, `python` and `rust` with `github/codeql-action` (`build-mode: none`, `queries: security-extended`) on every pull request, on each push to `main` and weekly. The pull request trigger has no branch or path filter, so each `Analyze (<language>)` check always reports. The token is read-only except `security-events: write` in the one job. GitHub's default setup is off, and the three checks are required on `main`. `docs/threat-model.md` names the control."
 source = "security review 2026-12-07, \"Settings checked\" (CodeQL default setup); M9 goal (the maintainer, 2026-12-07): \"static analysis (CodeQL and a workflow analyser) as required checks\"; GitHub docs, CodeQL query suites (`security-extended`); GitHub docs, \"Upload with CodeQL results rejected due to default setup\"; OpenSSF Scorecard check SAST"
 kind = "quality"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0112-ci-sast.md"
 depends_on = ["LIB-QA-020"]
 code = [".github/workflows/codeql.yml", "docs/threat-model.md"]
 tests = [
@@ -10868,7 +10869,8 @@ title = "zizmor checks the workflows on every pull request"
 requirement = "The `zizmor` job of `ci.yml` runs `zizmorcore/zizmor-action`, pinned to a commit, with `advanced-security: false`, so any finding fails the job. It always runs (no `needs:`, `if:` or `continue-on-error:`) and is a required check on `main`. The zizmor version is the one the pinned action locks by hash. A finding is fixed, or ignored inline with `# zizmor: ignore[<audit>] <reason>`; there is no zizmor configuration file. `docs/threat-model.md` names the control."
 source = "M9 goal (the maintainer, 2026-12-07); OWASP Top 10 CI/CD Security Risks (CICD-SEC-4, poisoned pipeline execution); zizmor-action README v0.9.2 (\"the action will **not** fail when `zizmor` produces findings\" with Advanced Security; `version`: \"the newest stable release this action knows about\"); zizmor usage, \"Exit codes\" and \"Ignoring results\""
 kind = "quality"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0112-ci-sast.md"
 depends_on = ["LIB-QA-020", "LIB-QA-031", "LIB-QA-032"]
 code = [".github/workflows/ci.yml", "docs/threat-model.md", "CONTRIBUTING.md"]
 tests = [
@@ -10891,7 +10893,8 @@ title = "Clippy also runs on the default features of `sacm`"
 requirement = "CI's `clippy` job and the documented local gate (`CONTRIBUTING.md`) run `cargo clippy -p sacm -- -D warnings` besides the all-features run. It has no `--all-targets`, because `sacm`'s test targets turn `test-support` on."
 source = "security review 2026-12-07, \"Also found while fixing\": \"Clippy ran only with all features, so a warning on the default features went unseen\"; slice 0110 log; LIB-QA-001"
 kind = "quality"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0112-ci-sast.md"
 depends_on = ["LIB-QA-001"]
 code = [".github/workflows/ci.yml", "CONTRIBUTING.md"]
 tests = [
@@ -10911,7 +10914,8 @@ title = "No checkout keeps the token, and no script expands a workflow expressio
 requirement = "Every `actions/checkout` step of every workflow has `persist-credentials: false`; no workflow pushes. No `run:` script holds `${{`: a value a script needs comes through `env:`, or from a variable the runner sets (`$GITHUB_WORKSPACE`)."
 source = "security review 2026-12-07 F9; `actions/checkout` action.yml v7.0.1 (`persist-credentials`, `default: true`); zizmor audits `artipacked` and `template-injection`; OWASP Top 10 CI/CD Security Risks CICD-SEC-4 and CICD-SEC-6"
 kind = "quality"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0112-ci-sast.md"
 depends_on = ["LIB-QA-020"]
 code = [".github/workflows/ci.yml", ".github/workflows/fuzz.yml", ".github/workflows/mutants.yml", "docs/threat-model.md"]
 tests = [
@@ -10934,7 +10938,8 @@ title = "Both lockfiles are checked for advisories daily, and Dependabot waits s
 requirement = "`.github/workflows/advisories.yml` runs `cargo deny check advisories` daily, and on demand, on the workspace's lockfile and on `fuzz/`'s; a failed run notifies the maintainer. Every update in `.github/dependabot.yml` (cargo at `/`, cargo at `/fuzz`, github-actions at `/`) has `cooldown` with `default-days` of 7 or more; security updates are not delayed. `docs/threat-model.md` names both."
 source = "security review 2026-12-07 F10; cargo-deny-action README v2.1.5 (`manifest-path`, `command`); GitHub docs, Dependabot options reference, `cooldown` (\"only available for *version* updates, not *security* updates\"); zizmor audit `dependabot-cooldown`; OWASP SCVS"
 kind = "quality"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0112-ci-sast.md"
 depends_on = ["LIB-QA-003", "LIB-QA-020"]
 code = [".github/workflows/advisories.yml", ".github/dependabot.yml", "docs/threat-model.md"]
 tests = [
@@ -11045,4 +11050,101 @@ tests = [
 acceptance = [
   "`lib_sec_018_the_threat_model_names_the_tooling_limits_and_the_release_checks` (`xtask/tests/supply_chain.rs`): the item of \"Out of scope\" that starts `- **Repository tooling.**` names `LIB-TOOL-002`, `LIB-TOOL-025`, `LIB-TOOL-003`, `Bash` and `agent types it does not list`; the supply-chain table names `LIB-QA-033` and `LIB-QA-034`; \"Verifying a release\" holds `--predicate-type https://cyclonedx.org/bom`.",
   "`lib_sec_018_the_check_reports_a_missing_limit`: on synthetic text, each of the eight names removed is reported, and so is the tooling text placed outside the \"Repository tooling\" item. `lib_sec_009_the_threat_model_keeps_the_four_line_rule` and the LIB-SEC-016 checks pass.",
+]
+
+[[row]]
+id = "LIB-SEC-019"
+area = "SEC"
+milestone = "M9"
+title = "The OWASP mapping gives every item a disposition"
+requirement = "`docs/security/owasp.md` maps libSACM to the OWASP XML Security Cheat Sheet, the XML External Entity Prevention Cheat Sheet, the Top 10 CI/CD Security Risks, SCVS 1.0 level 1 and ASVS 5.0. Each item is one table line with a disposition (`Met`, `Not applicable` or `Gap`), what libSACM does or why not, and its evidence. Every gap is listed under \"Gaps\" with a severity and a plan. The summary counts equal the tables. A cited row exists, and is `verified` unless marked \"(not yet verified)\". `docs/security/README.md` and `docs/README.md` link the page."
+source = "The maintainer, 2026-12-07: the four OWASP references that apply, \"each item gets a control with a test, or a stated reason it does not apply\"; the five sources as fetched on 2026-12-08 (OWASP/CheatSheetSeries, OWASP Top 10 CI/CD Security Risks, SCVS 1.0 CSV, ASVS v5.0.0 CSV); `docs/style.md`"
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0114-security-docs.md"
+depends_on = ["LIB-SEC-016", "LIB-SEC-009", "LIB-TOOL-001"]
+code = ["docs/security/owasp.md", "docs/security/README.md", "docs/README.md"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_sec_019_the_owasp_page_has_its_sections_in_order",
+  "xtask/tests/supply_chain.rs::lib_sec_019_every_item_has_a_disposition_and_its_evidence",
+  "xtask/tests/supply_chain.rs::lib_sec_019_the_page_lists_the_published_items",
+  "xtask/tests/supply_chain.rs::lib_sec_019_the_counts_and_the_gaps_match_the_tables",
+  "xtask/tests/supply_chain.rs::lib_sec_019_cited_rows_exist_and_are_verified_unless_marked",
+  "xtask/tests/supply_chain.rs::lib_sec_019_the_security_index_and_the_docs_map_link_the_page",
+  "xtask/tests/supply_chain.rs::lib_sec_019_the_checks_report_each_defect_of_a_mapping",
+  "xtask/tests/docs_style.rs::lib_sec_019_the_owasp_page_keeps_the_four_line_rule",
+]
+acceptance = [
+  "`lib_sec_019_the_owasp_page_has_its_sections_in_order`, `lib_sec_019_every_item_has_a_disposition_and_its_evidence`, `lib_sec_019_the_page_lists_the_published_items` (`xtask/tests/supply_chain.rs`): the page has its nine headings; each of the five item tables has the header `Item | Disposition | What libSACM does, or why not | Evidence`; a `Met` line's evidence names a matrix row or starts `By review:`; CICD-SEC-1 to 10, the 36 SCVS level 1 controls and each ASVS chapter V1 to V17 are present.",
+  "`lib_sec_019_the_counts_and_the_gaps_match_the_tables`, `lib_sec_019_cited_rows_exist_and_are_verified_unless_marked`, `lib_sec_019_the_security_index_and_the_docs_map_link_the_page`; `lib_sec_019_the_checks_report_each_defect_of_a_mapping` reports, on synthetic text, an unknown disposition, an empty cell, a `Met` line with no evidence, a gap missing from \"Gaps\", a wrong count or total, an unknown row id, an unverified row cited bare, and a missing item.",
+  "`xtask/tests/docs_style.rs::lib_sec_019_the_owasp_page_keeps_the_four_line_rule`, and every relative link resolves. By review: each item name against its fetched source, and no claim beyond what the cited row says.",
+]
+
+[[row]]
+id = "LIB-SEC-020"
+area = "SEC"
+milestone = "M9"
+title = "The OpenSSF Best Practices answers cover every passing criterion"
+requirement = "`docs/security/openssf-best-practices.md` gives, for each of the 67 passing criteria in the published order and group, its id, level, answer (`Met`, `N/A` or `Unmet`) and the justification to paste. \"Unmet\" comes first and lists every unmet criterion with its fix, or says there is none. \"By hand\" lists what only the maintainer can do. A `Met` answer has a URL; a URL into the repository's `main` names a path that exists. `README.md` says where to report bugs, and `CONTRIBUTING.md` says how to contribute. The two indexes link the page."
+source = "The maintainer, 2026-12-07: \"Prepare the answers\"; `criteria/criteria.yml` level 0 of `coreinfrastructure/best-practices-badge`, fetched 2026-12-08; OpenSSF Scorecard check CII-Best-Practices"
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0114-security-docs.md"
+depends_on = ["LIB-SEC-019", "LIB-SEC-016"]
+code = ["docs/security/openssf-best-practices.md", "README.md", "CONTRIBUTING.md", "docs/security/README.md", "docs/README.md"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_sec_020_the_page_answers_every_passing_criterion_once_in_order",
+  "xtask/tests/supply_chain.rs::lib_sec_020_each_answer_is_allowed_and_a_met_answer_has_a_url",
+  "xtask/tests/supply_chain.rs::lib_sec_020_every_repository_url_names_a_path_that_exists",
+  "xtask/tests/supply_chain.rs::lib_sec_020_unmet_criteria_are_listed_under_unmet_and_the_counts_agree",
+  "xtask/tests/supply_chain.rs::lib_sec_020_the_readme_and_contributing_say_how_to_report_and_contribute",
+  "xtask/tests/supply_chain.rs::lib_sec_020_the_security_index_and_the_docs_map_link_the_page",
+  "xtask/tests/supply_chain.rs::lib_sec_020_the_checks_report_each_defect_of_the_answers",
+  "xtask/tests/docs_style.rs::lib_sec_020_the_openssf_page_keeps_the_four_line_rule",
+]
+acceptance = [
+  "`lib_sec_020_the_page_answers_every_passing_criterion_once_in_order`, `lib_sec_020_each_answer_is_allowed_and_a_met_answer_has_a_url`, `lib_sec_020_every_repository_url_names_a_path_that_exists`, `lib_sec_020_unmet_criteria_are_listed_under_unmet_and_the_counts_agree` (`xtask/tests/supply_chain.rs`): the 67 pinned ids with level and group; `N/A` only where the criterion allows it; each repository URL names an existing path; the lead's counts equal the tables.",
+  "`lib_sec_020_the_checks_report_each_defect_of_the_answers` (control on synthetic text); `lib_sec_020_the_readme_and_contributing_say_how_to_report_and_contribute`; `lib_sec_020_the_security_index_and_the_docs_map_link_the_page`; `xtask/tests/docs_style.rs::lib_sec_020_the_openssf_page_keeps_the_four_line_rule`. By review: each answer against the criterion's text.",
+]
+
+[[row]]
+id = "LIB-SEC-021"
+area = "SEC"
+milestone = "M9"
+title = "An XInclude element is kept as written and never resolved"
+requirement = "`xmi::read` has no XInclude processing. An `xi:include` element (namespace `http://www.w3.org/2001/XInclude`) inside a SACM element is content that is not SACM 2.3 where it stands: kept as written as preserved content and reported with SACM-XMI-003, a Warning in tolerant mode and an Error in strict mode. Its `href` target is never read. A tolerant write writes the element back; a strict write refuses. As a document root it is refused with SACM-XMI-001 in both modes."
+source = "OWASP XML External Entity Prevention Cheat Sheet, \"General Guidance\": \"Keep XInclude disabled unless explicitly required; it can load resources independently of DTDs.\" (fetched 2026-12-08); LIB-COMPAT-003; LIB-QA-027"
+kind = "security"
+status = "verified"
+verification = "docs/verification/0114-security-docs.md"
+depends_on = ["LIB-COMPAT-003", "LIB-SEC-001"]
+code = ["crates/sacm/src/xmi.rs", "crates/sacm/src/xmi/roots.rs"]
+tests = [
+  "crates/sacm/tests/xinclude.rs::lib_sec_021_an_xinclude_element_is_kept_as_written_and_its_target_is_never_read",
+  "crates/sacm/tests/xinclude.rs::lib_sec_021_an_xinclude_root_is_refused_as_no_sacm_package",
+]
+acceptance = [
+  "`lib_sec_021_an_xinclude_element_is_kept_as_written_and_its_target_is_never_read` (`crates/sacm/tests/xinclude.rs`): two `xi:include` elements naming an existing SACM file give exactly two SACM-XMI-003 diagnostics in each mode, one element in the document, a tolerant write that holds both elements and nothing of the target, and a refused strict write.",
+  "`lib_sec_021_an_xinclude_root_is_refused_as_no_sacm_package`: refused in both modes with SACM-XMI-001.",
+]
+
+[[row]]
+id = "LIB-QA-035"
+area = "QA"
+milestone = "M9"
+title = "The workspace forbids `unsafe`, and every member inherits it"
+requirement = "The root `Cargo.toml` has `unsafe_code = \"forbid\"` under `[workspace.lints.rust]`, and every workspace member's manifest has `[lints]` with `workspace = true`, so the compiler refuses `unsafe` in `sacm`, `sacm-cli` and `xtask`. The fuzz crate is outside the workspace and is not shipped."
+source = "CLAUDE.md non-negotiable 5 (\"No `unsafe`\"); `docs/threat-model.md`; OWASP ASVS 5.0 V1.4.1; before this row only the threat model's wording was tested, not the manifests"
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0114-security-docs.md"
+depends_on = ["LIB-QA-001"]
+code = ["Cargo.toml"]
+tests = [
+  "xtask/tests/repo_checks.rs::lib_qa_035_the_workspace_forbids_unsafe_and_every_member_inherits_the_lints",
+  "xtask/tests/repo_checks.rs::lib_qa_035_the_check_reports_a_weakened_or_uninherited_lint",
+]
+acceptance = [
+  "`lib_qa_035_the_workspace_forbids_unsafe_and_every_member_inherits_the_lints` (`xtask/tests/repo_checks.rs`), on the real manifests, with the members read from `[workspace] members`.",
+  "`lib_qa_035_the_check_reports_a_weakened_or_uninherited_lint`: on synthetic manifests, reported are `unsafe_code = \"deny\"`, `\"warn\"`, the key removed, a member without `[lints]`, and a member with `workspace = false`.",
 ]

@@ -39,8 +39,8 @@ what that covers and how it is checked.
 | | |
 |---|---|
 | Released | 0.5.3, on 2026-12-06: 0.5.2 with faster writes, validation and deletes on large documents, a fix for generated ids that XMI metadata names, and releases published from CI with signed tags, SBOMs and build provenance. The API is pre-1.0 and not stable yet. |
-| Done | Milestones M0 to M7: the foundation through the compliance claims, then the 1.0 candidate's API, guide, primer, examples, property tests, fuzzing, coverage and semver checks. |
-| Next | 1.0, once consumers have tried 0.5. In progress: M8, large cases. |
+| Done | Milestones M0 to M8: the foundation through the compliance claims, the 1.0 candidate's API, guide, primer, examples, property tests, fuzzing, coverage and semver checks, then large cases. |
+| Next | 1.0, once consumers have tried 0.5. In progress: M9, security hardening ([evidence](docs/security/)). |
 
 The [functionality matrix](docs/matrix/functionality-matrix.md) shows what is verified,
 requirement by requirement; nothing else is claimed.
@@ -92,6 +92,7 @@ Agents with fixed roles do most of the work; the maintainer reviews and merges. 
 - [Using libSACM in a qualified toolchain](docs/qualified-toolchain.md): for safety tooling; libSACM is not qualified, and this says what evidence it offers.
 - [Architecture](docs/architecture.md) and [decision records](docs/adr/).
 - [Documentation style](docs/style.md).
+- [Issues](https://github.com/lasrod/libSACM/issues): report a bug or ask for a feature.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 - libSACM follows the design of the C++ SACM library in
   [assurance-forge](https://github.com/lasrod/assurance-forge), by the same author.

@@ -29,6 +29,11 @@
 //!   to its crate.
 //! - LIB-SEC-018: the threat model says what the repository tooling checks
 //!   and what the agent write guard leaves open.
+//! - LIB-SEC-019: `docs/security/owasp.md` gives every item of the OWASP
+//!   references a disposition and its evidence; its counts, its gaps and the
+//!   rows it cites hold (slice 0114).
+//! - LIB-SEC-020: `docs/security/openssf-best-practices.md` answers each of
+//!   the 67 passing criteria once, in order, with a URL that resolves.
 //!
 //! The checks read the YAML line by line, as `repo_checks.rs` does. The
 //! LIB-QA-020 checks are also pinned by synthetic text; nothing on disk is changed.
@@ -5920,4 +5925,2157 @@ fn lib_sec_018_the_check_reports_a_missing_limit() {
              reported once for each of its five names; found {problems:#?}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-SEC-019: the OWASP mapping (slice 0114)
+// ---------------------------------------------------------------------------
+
+/// The OWASP mapping.
+const OWASP_PAGE: &str = "docs/security/owasp.md";
+
+/// The `OpenSSF` Best Practices answers.
+const OPENSSF_PAGE: &str = "docs/security/openssf-best-practices.md";
+
+/// The references the OWASP mapping covers: its section names, in order.
+const OWASP_REFERENCES: [&str; 5] = [
+    "XML Security Cheat Sheet",
+    "XML External Entity Prevention Cheat Sheet",
+    "Top 10 CI/CD Security Risks",
+    "SCVS 1.0, level 1",
+    "ASVS 5.0",
+];
+
+/// The `#` and `##` headings of the OWASP mapping, in order.
+const OWASP_HEADINGS: [&str; 9] = [
+    "# OWASP mapping",
+    "## How to read this page",
+    "## XML Security Cheat Sheet",
+    "## XML External Entity Prevention Cheat Sheet",
+    "## Top 10 CI/CD Security Risks",
+    "## SCVS 1.0, level 1",
+    "## ASVS 5.0",
+    "## Gaps",
+    "## Sources",
+];
+
+/// The header of a table of items.
+const MAPPING_HEADER: [&str; 4] = [
+    "Item",
+    "Disposition",
+    "What libSACM does, or why not",
+    "Evidence",
+];
+
+/// The header of the summary table.
+const SUMMARY_HEADER: [&str; 5] = ["Reference", "Items", "Met", "Not applicable", "Gap"];
+
+/// The header of the table of gaps.
+const GAPS_HEADER: [&str; 4] = ["Item", "Severity", "What is missing", "Plan"];
+
+/// The dispositions of an item, in the order the summary counts them.
+const DISPOSITIONS: [&str; 3] = ["Met", "Not applicable", "Gap"];
+
+/// The severities of a gap.
+const GAP_SEVERITIES: [&str; 3] = ["Low", "Medium", "High"];
+
+/// How the plan of a gap starts.
+const GAP_PLANS: [&str; 3] = ["Later:", "Accepted:", "Planned:"];
+
+/// What follows a cited row that is not `verified`.
+const NOT_YET_VERIFIED: &str = " (not yet verified)";
+
+/// The words of the lead's counts, after each number.
+const MAPPING_COUNT_WORDS: [&str; 4] = ["items", "met", "not applicable", "gaps"];
+
+/// The level 1 controls of SCVS 1.0, in the order of its CSV.
+const SCVS_LEVEL_1: [&str; 36] = [
+    "1.1", "1.2", "1.3", "1.4", "1.7", "2.1", "2.3", "2.7", "2.8", "2.9", "2.12", "2.14", "3.1",
+    "3.2", "3.3", "3.7", "3.17", "3.18", "4.1", "4.2", "4.11", "4.13", "4.14", "4.15", "4.16",
+    "4.18", "4.19", "5.1", "5.4", "5.6", "5.7", "5.11", "5.12", "6.3", "6.6", "6.7",
+];
+
+/// The number of risks of the Top 10 CI/CD Security Risks.
+const CICD_RISKS: u32 = 10;
+
+/// The number of chapters of ASVS 5.0.
+const ASVS_CHAPTERS: u32 = 17;
+
+/// The status of each matrix row in the matrix's TOML `text`, by row id.
+fn matrix_row_statuses(text: &str) -> BTreeMap<String, String> {
+    let matrix: toml::Table = text
+        .parse()
+        .unwrap_or_else(|e| panic!("parse {MATRIX}: {e}"));
+    matrix
+        .get("row")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let id = row.get("id").and_then(toml::Value::as_str)?;
+            let status = row.get("status").and_then(toml::Value::as_str)?;
+            Some((id.to_owned(), status.to_owned()))
+        })
+        .collect()
+}
+
+/// The header and the lines below it of the first table of the section
+/// `heading` of `page`, if the section exists and has a table.
+fn section_table(page: &str, heading: &str) -> Option<(Vec<String>, Vec<Vec<String>>)> {
+    let rows = table_rows(&markdown_section(page, heading)?);
+    let (header, rows) = rows.split_first()?;
+    Some((header.clone(), rows.to_vec()))
+}
+
+/// The cell `at` of a table line, or nothing.
+fn cell(row: &[String], at: usize) -> &str {
+    row.get(at).map_or("", String::as_str)
+}
+
+/// The text of `page` before its first `##` heading.
+fn lead(page: &str) -> &str {
+    page.find("\n## ").map_or(page, |at| &page[..at])
+}
+
+/// The matrix row id `rest` starts with: `SACM23-` or `LIB-`, capital
+/// letters, `-` and exactly three digits.
+fn row_id_at(rest: &str) -> Option<&str> {
+    let prefix = ["SACM23-", "LIB-"]
+        .into_iter()
+        .find(|prefix| rest.starts_with(prefix))?;
+    let after = &rest[prefix.len()..];
+    let area = after.bytes().take_while(u8::is_ascii_uppercase).count();
+    let number = after[area..].strip_prefix('-')?;
+    let digits = number.bytes().take_while(u8::is_ascii_digit).count();
+    (area > 0 && digits == 3).then(|| &rest[..prefix.len() + area + 1 + digits])
+}
+
+/// The matrix row ids `text` cites, in order, each with whether
+/// ` (not yet verified)` follows it. An id inside a longer word is not one.
+fn cited_rows(text: &str) -> Vec<(String, bool)> {
+    text.char_indices()
+        .filter(|&(at, _)| {
+            !text[..at].ends_with(|before: char| before.is_ascii_alphanumeric() || before == '-')
+        })
+        .filter_map(|(at, _)| {
+            let id = row_id_at(&text[at..])?;
+            let marked = text[at + id.len()..].starts_with(NOT_YET_VERIFIED);
+            Some((id.to_owned(), marked))
+        })
+        .collect()
+}
+
+/// The numbers of the phrase `N <words[0]>, N <words[1]>, ...` that `rest`
+/// starts with, if it does and the phrase ends at a word's end.
+fn phrase_at(mut rest: &str, words: &[&str]) -> Option<Vec<usize>> {
+    let mut numbers = Vec::new();
+    for (n, word) in words.iter().enumerate() {
+        if n > 0 {
+            rest = rest.strip_prefix(", ")?;
+        }
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        numbers.push(rest[..digits].parse().ok()?);
+        rest = rest[digits..].strip_prefix(' ')?.strip_prefix(word)?;
+    }
+    (!rest.starts_with(|after: char| after.is_alphanumeric())).then_some(numbers)
+}
+
+/// The numbers of the first phrase `N <words[0]>, N <words[1]>, ...` in
+/// `text`, read with its white space normalised.
+fn counted_phrase(text: &str, words: &[&str]) -> Option<Vec<usize>> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    text.char_indices()
+        .filter(|&(at, c)| {
+            c.is_ascii_digit() && !text[..at].ends_with(|before: char| before.is_ascii_digit())
+        })
+        .find_map(|(at, _)| phrase_at(&text[at..], words))
+}
+
+/// The items of the section `reference` of a mapping, each with its
+/// disposition, in order; empty without the section or its table.
+fn mapping_items(page: &str, reference: &str) -> Vec<(String, String)> {
+    section_table(page, &format!("## {reference}"))
+        .map(|(_, rows)| rows)
+        .unwrap_or_default()
+        .iter()
+        .map(|row| (cell(row, 0).to_owned(), cell(row, 1).to_owned()))
+        .collect()
+}
+
+/// LIB-SEC-019: what is wrong with the items of a mapping `page` whose
+/// sections are `references`.
+///
+/// - Each section has a table with the header of `MAPPING_HEADER` and at
+///   least one line.
+/// - Each line has four cells, none empty, and a known disposition.
+/// - The evidence of a `Met` line names a matrix row id or starts with
+///   `By review:`.
+fn mapping_item_problems(page: &str, references: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for reference in references {
+        let Some((header, rows)) = section_table(page, &format!("## {reference}")) else {
+            problems.push(format!("`## {reference}` is missing or has no table"));
+            continue;
+        };
+        if header != MAPPING_HEADER {
+            problems.push(format!(
+                "the table of `## {reference}` must have the header {MAPPING_HEADER:?}; found \
+                 {header:?}"
+            ));
+            continue;
+        }
+        require(
+            &mut problems,
+            !rows.is_empty(),
+            format!("the table of `## {reference}` has no item"),
+        );
+        for row in &rows {
+            let (item, disposition, evidence) = (cell(row, 0), cell(row, 1), cell(row, 3));
+            if row.len() != MAPPING_HEADER.len() {
+                problems.push(format!(
+                    "{reference}: the line of `{item}` has {} cells, not {}",
+                    row.len(),
+                    MAPPING_HEADER.len()
+                ));
+            } else if !DISPOSITIONS.contains(&disposition) {
+                problems.push(format!(
+                    "{reference}: `{item}` has the unknown disposition `{disposition}`; one of \
+                     {DISPOSITIONS:?}"
+                ));
+            } else if row.iter().any(String::is_empty) {
+                problems.push(format!(
+                    "{reference}: the line of `{item}` has an empty cell"
+                ));
+            } else if disposition == "Met"
+                && !evidence.starts_with("By review:")
+                && cited_rows(evidence).is_empty()
+            {
+                problems.push(format!(
+                    "{reference}: `{item}` is Met with no evidence: `{evidence}` names no matrix \
+                     row and does not start with `By review:`"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// The counts of the section `reference` of a mapping, as the cells of its
+/// summary line: the items, then one count for each disposition.
+fn mapping_counts(page: &str, reference: &str) -> Vec<usize> {
+    let items = mapping_items(page, reference);
+    std::iter::once(items.len())
+        .chain(DISPOSITIONS.map(|disposition| {
+            items
+                .iter()
+                .filter(|(_, found)| found == disposition)
+                .count()
+        }))
+        .collect()
+}
+
+/// LIB-SEC-019: what is wrong with the counts of a mapping `page` whose
+/// sections are `references`.
+///
+/// - The table before the first section has the header of `SUMMARY_HEADER`,
+///   then one line for each section, in order, with the counts of its table,
+///   then `Total` with their sums, and no other line.
+/// - The text before the first section says `N items, N met, N not
+///   applicable, N gaps`, with the totals.
+fn mapping_count_problems(page: &str, references: &[&str]) -> Vec<String> {
+    let lead = lead(page);
+    let summary = table_rows(lead);
+    let Some((header, lines)) = summary.split_first() else {
+        return vec!["the page has no summary table before its first section".to_owned()];
+    };
+    if header != &SUMMARY_HEADER {
+        return vec![format!(
+            "the summary table must have the header {SUMMARY_HEADER:?}; found {header:?}"
+        )];
+    }
+    let mut total = vec![0usize; SUMMARY_HEADER.len() - 1];
+    let mut expected: Vec<Vec<String>> = Vec::new();
+    for reference in references {
+        let counts = mapping_counts(page, reference);
+        for (sum, count) in total.iter_mut().zip(&counts) {
+            *sum += count;
+        }
+        expected.push(summary_line(reference, &counts));
+    }
+    expected.push(summary_line("Total", &total));
+
+    let mut problems = Vec::new();
+    for (at, line) in expected.iter().enumerate() {
+        let found = lines.get(at);
+        require(
+            &mut problems,
+            found == Some(line),
+            format!(
+                "line {} of the summary table must be `{}`, as the tables below count; found {}",
+                at + 1,
+                line.join(" | "),
+                found.map_or_else(
+                    || "none".to_owned(),
+                    |found| format!("`{}`", found.join(" | "))
+                )
+            ),
+        );
+    }
+    for extra in lines.iter().skip(expected.len()) {
+        problems.push(format!(
+            "the summary table has the line `{}`, which is no section and not `Total`",
+            extra.join(" | ")
+        ));
+    }
+    let said = counted_phrase(lead, &MAPPING_COUNT_WORDS);
+    require(
+        &mut problems,
+        said.as_ref() == Some(&total),
+        format!(
+            "the lead paragraph must say `{} items, {} met, {} not applicable, {} gaps`, as \
+             `Total` does; found {said:?}",
+            total[0], total[1], total[2], total[3]
+        ),
+    );
+    problems
+}
+
+/// A line of the summary table: its name, then `counts`.
+fn summary_line(name: &str, counts: &[usize]) -> Vec<String> {
+    std::iter::once(name.to_owned())
+        .chain(counts.iter().map(usize::to_string))
+        .collect()
+}
+
+/// LIB-SEC-019: what is wrong with the `## Gaps` table of a mapping `page`
+/// whose sections are `references`.
+///
+/// - Its header is that of `GAPS_HEADER`.
+/// - Its first cells are exactly the items whose disposition is `Gap`, each
+///   once.
+/// - Each line has a severity of `GAP_SEVERITIES`, says what is missing, and
+///   has a plan that starts as one of `GAP_PLANS`.
+fn mapping_gap_problems(page: &str, references: &[&str]) -> Vec<String> {
+    let Some((header, rows)) = section_table(page, "## Gaps") else {
+        return vec!["`## Gaps` is missing or has no table".to_owned()];
+    };
+    if header != GAPS_HEADER {
+        return vec![format!(
+            "the table of `## Gaps` must have the header {GAPS_HEADER:?}; found {header:?}"
+        )];
+    }
+    let gaps: Vec<String> = references
+        .iter()
+        .flat_map(|reference| mapping_items(page, reference))
+        .filter(|(_, disposition)| disposition == "Gap")
+        .map(|(item, _)| item)
+        .collect();
+    let mut problems = Vec::new();
+    for gap in &gaps {
+        let listed = rows.iter().filter(|row| cell(row, 0) == gap).count();
+        require(
+            &mut problems,
+            listed == 1,
+            format!("the gap `{gap}` must be listed once under `## Gaps`; found {listed} times"),
+        );
+    }
+    for row in &rows {
+        let (item, severity, missing, plan) =
+            (cell(row, 0), cell(row, 1), cell(row, 2), cell(row, 3));
+        if !gaps.iter().any(|gap| gap == item) {
+            problems.push(format!(
+                "`{item}` is listed under `## Gaps`, but no item of that name has the \
+                 disposition `Gap`"
+            ));
+            continue;
+        }
+        require(
+            &mut problems,
+            GAP_SEVERITIES.contains(&severity),
+            format!("the gap `{item}` has the severity `{severity}`; one of {GAP_SEVERITIES:?}"),
+        );
+        require(
+            &mut problems,
+            !missing.is_empty(),
+            format!("the gap `{item}` does not say what is missing"),
+        );
+        require(
+            &mut problems,
+            GAP_PLANS.iter().any(|start| plan.starts_with(start)),
+            format!("the plan of the gap `{item}` must start with one of {GAP_PLANS:?}: `{plan}`"),
+        );
+    }
+    problems
+}
+
+/// LIB-SEC-019: the rows the page `name`, its text `text`, cites wrongly,
+/// given each matrix row's status: a row that does not exist, and a row that
+/// is not `verified` and is not followed by ` (not yet verified)`. A mark on
+/// a `verified` row is not a problem, so a row can be verified before the
+/// page is brought up to date.
+fn cited_row_problems(name: &str, text: &str, statuses: &BTreeMap<String, String>) -> Vec<String> {
+    let problems: BTreeSet<String> = cited_rows(text)
+        .into_iter()
+        .filter_map(|(id, marked)| match statuses.get(&id) {
+            None => Some(format!("{name} cites `{id}`, which is not a matrix row")),
+            Some(status) if status != "verified" && !marked => Some(format!(
+                "{name} cites `{id}`, whose status is `{status}`, without \
+                 `{}`",
+                NOT_YET_VERIFIED.trim_start()
+            )),
+            Some(_) => None,
+        })
+        .collect();
+    problems.into_iter().collect()
+}
+
+/// The ASVS chapters an item names: the number after each `V` that starts a
+/// word (`V1.2.3`, `V15`, `Rest of V2: ...`).
+fn asvs_chapters(item: &str) -> Vec<u32> {
+    item.match_indices('V')
+        .filter(|&(at, _)| !item[..at].ends_with(|before: char| before.is_alphanumeric()))
+        .filter_map(|(at, _)| {
+            let rest = &item[at + 1..];
+            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+            rest[..digits].parse().ok()
+        })
+        .collect()
+}
+
+/// LIB-SEC-019: what is wrong with the items of the three numbered
+/// references of the mapping `page`.
+///
+/// - Top 10 CI/CD Security Risks: each of `CICD-SEC-1` to `CICD-SEC-10`
+///   starts exactly one item, and every item starts with one of them.
+/// - SCVS 1.0, level 1: the first words of the items are exactly the 36
+///   level 1 control ids, each once.
+/// - ASVS 5.0: each chapter `V1` to `V17` is named by an item, and no item
+///   names another chapter.
+fn published_item_problems(page: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let items = |reference: &str| -> Vec<String> {
+        mapping_items(page, reference)
+            .into_iter()
+            .map(|(item, _)| item)
+            .collect()
+    };
+
+    let risks = items("Top 10 CI/CD Security Risks");
+    let risk_ids: Vec<String> = (1..=CICD_RISKS).map(|n| format!("CICD-SEC-{n}")).collect();
+    let risk_of = |item: &str| {
+        risk_ids
+            .iter()
+            .find(|id| item.starts_with(&format!("{id}:")))
+    };
+    for id in &risk_ids {
+        let found = risks
+            .iter()
+            .filter(|item| risk_of(item) == Some(id))
+            .count();
+        require(
+            &mut problems,
+            found == 1,
+            format!("`{id}:` must start exactly one item of the CI/CD risks; found {found}"),
+        );
+    }
+    for item in risks.iter().filter(|item| risk_of(item).is_none()) {
+        problems.push(format!(
+            "the CI/CD item `{item}` does not start with `CICD-SEC-1:` to `CICD-SEC-{CICD_RISKS}:`"
+        ));
+    }
+
+    let controls: Vec<String> = items("SCVS 1.0, level 1")
+        .iter()
+        .map(|item| item.split_whitespace().next().unwrap_or("").to_owned())
+        .collect();
+    for id in SCVS_LEVEL_1 {
+        let found = controls.iter().filter(|control| *control == id).count();
+        require(
+            &mut problems,
+            found == 1,
+            format!("the SCVS level 1 control `{id}` must start exactly one item; found {found}"),
+        );
+    }
+    for control in controls
+        .iter()
+        .filter(|control| !SCVS_LEVEL_1.contains(&control.as_str()))
+    {
+        problems.push(format!(
+            "the SCVS item starting `{control}` is no level 1 control of SCVS 1.0"
+        ));
+    }
+
+    let chapters: BTreeSet<u32> = items("ASVS 5.0")
+        .iter()
+        .flat_map(|item| asvs_chapters(item))
+        .collect();
+    for chapter in 1..=ASVS_CHAPTERS {
+        require(
+            &mut problems,
+            chapters.contains(&chapter),
+            format!("no ASVS item names chapter `V{chapter}`"),
+        );
+    }
+    for chapter in chapters
+        .iter()
+        .filter(|chapter| !(1..=ASVS_CHAPTERS).contains(chapter))
+    {
+        problems.push(format!(
+            "an ASVS item names `V{chapter}`, which is no chapter of ASVS 5.0"
+        ));
+    }
+    problems
+}
+
+/// The OWASP mapping; a missing page fails the test with LIB-SEC-019's
+/// message.
+fn owasp_page() -> String {
+    read_for(
+        "LIB-SEC-019",
+        OWASP_PAGE,
+        "it maps libSACM to the OWASP references",
+    )
+}
+
+/// The status of each matrix row; fails `row`'s test if they were not read.
+fn real_row_statuses(row: &str) -> BTreeMap<String, String> {
+    let statuses = matrix_row_statuses(&read_for(
+        row,
+        MATRIX,
+        "a page cites the rows that hold its evidence",
+    ));
+    assert!(
+        statuses.contains_key("LIB-SEC-016") && statuses.contains_key(row),
+        "{row}: setup: the matrix's rows were not read: {} found",
+        statuses.len()
+    );
+    statuses
+}
+
+#[test]
+fn lib_sec_019_the_owasp_page_has_its_sections_in_order() {
+    let page = owasp_page();
+    assert_eq!(
+        top_headings(&page),
+        OWASP_HEADINGS,
+        "LIB-SEC-019: the `#` and `##` headings of {OWASP_PAGE} must be exactly these, in order"
+    );
+}
+
+#[test]
+fn lib_sec_019_every_item_has_a_disposition_and_its_evidence() {
+    let problems = mapping_item_problems(&owasp_page(), &OWASP_REFERENCES);
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-019: each of the five tables of {OWASP_PAGE} must have the header \
+         {MAPPING_HEADER:?}, and each line a disposition of {DISPOSITIONS:?}, no empty cell, \
+         and, if `Met`, evidence that names a matrix row or starts with `By review:`. Found: \
+         {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_sec_019_the_page_lists_the_published_items() {
+    let problems = published_item_problems(&owasp_page());
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-019: {OWASP_PAGE} must list `CICD-SEC-1` to `CICD-SEC-10` once each, exactly \
+         the 36 level 1 controls of SCVS 1.0, and each ASVS chapter `V1` to `V17`. Found: \
+         {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_sec_019_the_counts_and_the_gaps_match_the_tables() {
+    let page = owasp_page();
+    let counts = mapping_count_problems(&page, &OWASP_REFERENCES);
+    assert!(
+        counts.is_empty(),
+        "LIB-SEC-019: each line of the summary table of {OWASP_PAGE} must equal the counts of \
+         its section, `Total` their sum, and the lead paragraph `Total`. Found: {counts:#?}"
+    );
+    let gaps = mapping_gap_problems(&page, &OWASP_REFERENCES);
+    assert!(
+        gaps.is_empty(),
+        "LIB-SEC-019: `## Gaps` of {OWASP_PAGE} must list exactly the items whose disposition \
+         is `Gap`, each once, with a severity of {GAP_SEVERITIES:?} and a plan starting with \
+         one of {GAP_PLANS:?}. Found: {gaps:#?}"
+    );
+}
+
+#[test]
+fn lib_sec_019_cited_rows_exist_and_are_verified_unless_marked() {
+    let statuses = real_row_statuses("LIB-SEC-019");
+    let owasp = owasp_page();
+    assert!(
+        cited_rows(&owasp).len() >= 100,
+        "LIB-SEC-019: setup: the rows {OWASP_PAGE} cites were not read: {} found",
+        cited_rows(&owasp).len()
+    );
+    let openssf = read_for(
+        "LIB-SEC-019",
+        OPENSSF_PAGE,
+        "the rows it cites are checked as the OWASP mapping's are (LIB-SEC-020)",
+    );
+    let problems: Vec<String> = [(OWASP_PAGE, owasp), (OPENSSF_PAGE, openssf)]
+        .iter()
+        .flat_map(|(name, text)| cited_row_problems(name, text, &statuses))
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-019: every row a security evidence page cites must be a matrix row, and \
+         `verified` unless followed by `{}`. Found: {problems:#?}",
+        NOT_YET_VERIFIED.trim_start()
+    );
+}
+
+#[test]
+fn lib_sec_019_the_security_index_and_the_docs_map_link_the_page() {
+    let index = read_for(
+        "LIB-SEC-019",
+        SECURITY_INDEX,
+        "it is the index of security evidence",
+    );
+    assert!(
+        link_destinations(&index)
+            .iter()
+            .any(|dest| dest == "owasp.md"),
+        "LIB-SEC-019: {SECURITY_INDEX} must link `owasp.md`"
+    );
+    let docs = read_for(
+        "LIB-SEC-019",
+        "docs/README.md",
+        "it is the documentation map",
+    );
+    assert!(
+        link_destinations(&docs)
+            .iter()
+            .any(|dest| dest == "security/owasp.md"),
+        "LIB-SEC-019: docs/README.md must link `security/owasp.md`"
+    );
+}
+
+/// The two sections of the synthetic mapping.
+const MAPPING_REFERENCES: [&str; 2] = ["First reference", "Second reference"];
+
+/// A synthetic mapping: two sections, one line of each disposition in each.
+const MAPPING: &str = "# A mapping
+
+What a reference asks, and what is done. On 2026-01-02: 6 items, 2 met,
+2 not applicable, 2 gaps.
+
+| Reference | Items | Met | Not applicable | Gap |
+|---|---|---|---|---|
+| First reference | 3 | 1 | 1 | 1 |
+| Second reference | 3 | 1 | 1 | 1 |
+| Total | 6 | 2 | 2 | 2 |
+
+## First reference
+
+| Item | Disposition | What libSACM does, or why not | Evidence |
+|---|---|---|---|
+| A1: parse | Met | Malformed input is refused | LIB-SEC-001 |
+| A2: sign | Not applicable | Nothing is signed | - |
+| A3: limit | Gap | No limit of its own | LIB-SEC-003 (not yet verified) |
+
+## Second reference
+
+| Item | Disposition | What libSACM does, or why not | Evidence |
+|---|---|---|---|
+| B1 | Met | One account can write | By review: settings read on 2026-01-02 |
+| B2 | Not applicable | No network access | LIB-QA-027 |
+| B3 | Gap | Missing: a second person | LIB-QA-021 |
+
+## Gaps
+
+| Item | Severity | What is missing | Plan |
+|---|---|---|---|
+| A3: limit | Low | A limit on one value | Later: decide |
+| B3 | Medium | A second person | Accepted: one maintainer |
+
+## Sources
+
+- The references.
+";
+
+/// The statuses of the rows the synthetic mapping cites.
+fn mapping_statuses() -> BTreeMap<String, String> {
+    [
+        ("LIB-SEC-001", "verified"),
+        ("LIB-SEC-003", "implemented"),
+        ("LIB-QA-021", "verified"),
+        ("LIB-QA-027", "verified"),
+    ]
+    .map(|(id, status)| (id.to_owned(), status.to_owned()))
+    .into()
+}
+
+#[test]
+fn lib_sec_019_the_checks_report_each_defect_of_a_mapping() {
+    let good = MAPPING;
+    let statuses = mapping_statuses();
+    let all = |page: &str| -> Vec<String> {
+        [
+            mapping_item_problems(page, &MAPPING_REFERENCES),
+            mapping_count_problems(page, &MAPPING_REFERENCES),
+            mapping_gap_problems(page, &MAPPING_REFERENCES),
+            cited_row_problems("page.md", page, &statuses),
+        ]
+        .concat()
+    };
+    assert_eq!(
+        all(good),
+        Vec::<String>::new(),
+        "LIB-SEC-019: a mapping whose items each have a disposition and evidence, whose counts \
+         match and whose gaps are listed has no problem"
+    );
+    // A mark on a verified row is never a problem.
+    let stale = swap(
+        good,
+        "| LIB-SEC-001 |",
+        "| LIB-SEC-001 (not yet verified) |",
+    );
+    assert_eq!(
+        all(&stale),
+        Vec::<String>::new(),
+        "LIB-SEC-019: `(not yet verified)` on a row that is verified by now is not a problem"
+    );
+    assert_each_reported(
+        "LIB-SEC-019",
+        |page| mapping_item_problems(page, &MAPPING_REFERENCES),
+        good,
+        &mapping_item_mutations(good),
+    );
+    assert_each_reported(
+        "LIB-SEC-019",
+        |page| mapping_count_problems(page, &MAPPING_REFERENCES),
+        good,
+        &mapping_count_mutations(good),
+    );
+    assert_each_reported(
+        "LIB-SEC-019",
+        |page| mapping_gap_problems(page, &MAPPING_REFERENCES),
+        good,
+        &mapping_gap_mutations(good),
+    );
+    assert_each_reported(
+        "LIB-SEC-019",
+        |page| cited_row_problems("page.md", page, &statuses),
+        good,
+        &[
+            (
+                "an unknown row id",
+                swap(good, "LIB-QA-027", "LIB-QA-999"),
+                "cites `LIB-QA-999`, which is not a matrix row",
+            ),
+            (
+                "an unverified row cited bare",
+                swap(good, "LIB-SEC-003 (not yet verified)", "LIB-SEC-003"),
+                "cites `LIB-SEC-003`, whose status is `implemented`, without",
+            ),
+            (
+                "an unverified row cited bare in the prose",
+                swap(good, "what is done.", "what is done (LIB-SEC-003)."),
+                "cites `LIB-SEC-003`, whose status is `implemented`, without",
+            ),
+            (
+                "a row of the standard that does not exist",
+                swap(good, "| - |", "| SACM23-XMI-999 |"),
+                "cites `SACM23-XMI-999`, which is not a matrix row",
+            ),
+        ],
+    );
+    assert_failing_row_control(good);
+    // An item added to a table and not to the counts: its section's line,
+    // `Total` and the lead paragraph are each out of date.
+    let added = swap(
+        good,
+        "| B2 | Not applicable | No network access | LIB-QA-027 |\n",
+        "| B2 | Not applicable | No network access | LIB-QA-027 |\n\
+         | B4 | Not applicable | No storage | - |\n",
+    );
+    let problems = mapping_count_problems(&added, &MAPPING_REFERENCES);
+    let markers = [
+        "line 2 of the summary table must be `Second reference | 4 | 1 | 2 | 1`",
+        "line 3 of the summary table must be `Total | 7 | 2 | 3 | 2`",
+        "the lead paragraph must say `7 items, 2 met, 3 not applicable, 2 gaps`",
+    ];
+    assert!(
+        problems.len() == markers.len()
+            && markers
+                .iter()
+                .zip(&problems)
+                .all(|(marker, problem)| problem.contains(marker)),
+        "LIB-SEC-019: an item added to a table and not to the counts must be reported for its \
+         section, for `Total` and for the lead paragraph; found {problems:#?}"
+    );
+    assert_reader_controls();
+    assert_published_item_controls();
+}
+
+/// LIB-SEC-019: every status but `verified` needs the mark, not
+/// `implemented` alone: a row whose status is `tests-failing`, cited bare in
+/// the synthetic mapping `good`, is reported.
+fn assert_failing_row_control(good: &str) {
+    let mut failing = mapping_statuses();
+    failing.insert("LIB-QA-030".to_owned(), "tests-failing".to_owned());
+    assert_each_reported(
+        "LIB-SEC-019",
+        |page| cited_row_problems("page.md", page, &failing),
+        good,
+        &[(
+            "a row whose tests fail cited bare",
+            swap(good, "| - |", "| LIB-QA-030 |"),
+            "cites `LIB-QA-030`, whose status is `tests-failing`, without",
+        )],
+    );
+}
+
+/// LIB-SEC-019: the readers the checks stand on read what they must and no
+/// more: row ids, the counts of a lead paragraph, ASVS chapters, a table
+/// without a line.
+fn assert_reader_controls() {
+    let cited: Vec<(String, bool)> = [("LIB-SEC-001", false), ("SACM23-XMI-019", true)]
+        .map(|(id, marked)| (id.to_owned(), marked))
+        .into();
+    assert_eq!(
+        cited_rows(
+            "LIB-SEC-001, LIB-SEC-0011, LIB--002, XLIB-SEC-003, X-LIB-SEC-004, lib-sec-005 and \
+             SACM23-XMI-019 (not yet verified)"
+        ),
+        cited,
+        "LIB-SEC-019: a row id has capital letters and exactly three digits, and starts a word"
+    );
+    assert_eq!(
+        counted_phrase(
+            "Of 7 items: 6 items, 3 met, 2 not applicable, 1 gaps.",
+            &MAPPING_COUNT_WORDS
+        ),
+        Some(vec![6, 3, 2, 1]),
+        "LIB-SEC-019: the counts are those of the first whole phrase"
+    );
+    assert_eq!(
+        counted_phrase(
+            "6 items, 3 met, 2 not applicable, 1 gapsize",
+            &MAPPING_COUNT_WORDS
+        ),
+        None,
+        "LIB-SEC-019: a phrase that ends inside a word gives no counts"
+    );
+    assert_eq!(
+        asvs_chapters("Rest of V15: V15.3.1, CV2, V7 Session Management"),
+        [15, 15, 7],
+        "LIB-SEC-019: a chapter is the number after a `V` that starts a word"
+    );
+    let empty = "# A mapping\n\n## First reference\n\n\
+                 | Item | Disposition | What libSACM does, or why not | Evidence |\n\
+                 |---|---|---|---|\n";
+    let problems = mapping_item_problems(empty, &["First reference"]);
+    assert!(
+        problems.len() == 1
+            && problems[0].contains("the table of `## First reference` has no item"),
+        "LIB-SEC-019: a table without a line must be reported once; found {problems:#?}"
+    );
+}
+
+/// Each defect of the items of the synthetic mapping `good`, and the marker
+/// of the one problem it must give.
+fn mapping_item_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    vec![
+        (
+            "an unknown disposition",
+            swap(good, "| A1: parse | Met |", "| A1: parse | Done |"),
+            "`A1: parse` has the unknown disposition `Done`",
+        ),
+        (
+            "a disposition in another case",
+            swap(good, "| B2 | Not applicable |", "| B2 | Not Applicable |"),
+            "`B2` has the unknown disposition `Not Applicable`",
+        ),
+        (
+            "an empty third cell",
+            swap(good, "| Nothing is signed |", "| |"),
+            "the line of `A2: sign` has an empty cell",
+        ),
+        (
+            "an empty evidence cell",
+            swap(good, "| LIB-QA-021 |", "| |"),
+            "the line of `B3` has an empty cell",
+        ),
+        (
+            "a `Met` line whose evidence names no row",
+            swap(good, "| LIB-SEC-001 |", "| The tests |"),
+            "`A1: parse` is Met with no evidence",
+        ),
+        (
+            "a `Met` line whose evidence is a dash",
+            swap(good, "| By review: settings read on 2026-01-02 |", "| - |"),
+            "`B1` is Met with no evidence",
+        ),
+        (
+            "a line with a cell too few",
+            swap(
+                good,
+                "| B2 | Not applicable | No network access |",
+                "| B2 | Not applicable |",
+            ),
+            "the line of `B2` has 3 cells",
+        ),
+        (
+            "a section without its table",
+            swap(
+                good,
+                "## Second reference\n\n| Item | Disposition | What libSACM does, or why not | \
+                 Evidence |\n|---|---|---|---|\n| B1 |",
+                "## Second reference\n\nB1 |",
+            )
+            .replace("\n| B2 |", "\nB2 |")
+            .replace("\n| B3 | Gap", "\nB3 | Gap"),
+            "`## Second reference` is missing or has no table",
+        ),
+        (
+            "a table with another header",
+            swap(
+                good,
+                "## First reference\n\n| Item | Disposition |",
+                "## First reference\n\n| Item | Status |",
+            ),
+            "the table of `## First reference` must have the header",
+        ),
+    ]
+}
+
+/// Each defect of the counts of the synthetic mapping `good`, and the marker
+/// of the one problem it must give.
+fn mapping_count_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    vec![
+        (
+            "a wrong count in one section",
+            swap(
+                good,
+                "| First reference | 3 | 1 | 1 | 1 |",
+                "| First reference | 3 | 2 | 1 | 1 |",
+            ),
+            "line 1 of the summary table must be `First reference | 3 | 1 | 1 | 1`",
+        ),
+        (
+            "a wrong number of items in one section",
+            swap(good, "| Second reference | 3 |", "| Second reference | 4 |"),
+            "line 2 of the summary table must be `Second reference | 3 | 1 | 1 | 1`",
+        ),
+        (
+            "a wrong total",
+            swap(
+                good,
+                "| Total | 6 | 2 | 2 | 2 |",
+                "| Total | 6 | 2 | 2 | 3 |",
+            ),
+            "line 3 of the summary table must be `Total | 6 | 2 | 2 | 2`",
+        ),
+        (
+            "a wrong count in the lead paragraph",
+            swap(good, "2 met,", "3 met,"),
+            "the lead paragraph must say `6 items, 2 met, 2 not applicable, 2 gaps`",
+        ),
+        (
+            "no counts in the lead paragraph",
+            swap(
+                good,
+                " On 2026-01-02: 6 items, 2 met,\n2 not applicable, 2 gaps.",
+                "",
+            ),
+            "the lead paragraph must say",
+        ),
+        (
+            "a summary line for no section",
+            swap(
+                good,
+                "| Total | 6 | 2 | 2 | 2 |\n",
+                "| Total | 6 | 2 | 2 | 2 |\n| Other | 1 | 1 | 0 | 0 |\n",
+            ),
+            "the summary table has the line `Other | 1 | 1 | 0 | 0`",
+        ),
+        (
+            "a summary table with another header",
+            swap(good, "| Reference | Items |", "| Source | Items |"),
+            "the summary table must have the header",
+        ),
+        (
+            "no summary table",
+            swap(
+                good,
+                "| Reference | Items | Met | Not applicable | Gap |\n|---|---|---|---|---|\n\
+                 | First reference | 3 | 1 | 1 | 1 |\n| Second reference | 3 | 1 | 1 | 1 |\n\
+                 | Total | 6 | 2 | 2 | 2 |\n",
+                "",
+            ),
+            "the page has no summary table",
+        ),
+    ]
+}
+
+/// Each defect of the gaps of the synthetic mapping `good`, and the marker
+/// of the one problem it must give.
+fn mapping_gap_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    vec![
+        (
+            "a gap missing from `Gaps`",
+            swap(
+                good,
+                "| B3 | Medium | A second person | Accepted: one maintainer |\n",
+                "",
+            ),
+            "the gap `B3` must be listed once under `## Gaps`; found 0 times",
+        ),
+        (
+            "a gap listed twice",
+            swap(
+                good,
+                "| A3: limit | Low | A limit on one value | Later: decide |\n",
+                "| A3: limit | Low | A limit on one value | Later: decide |\n\
+                 | A3: limit | Low | A limit on one value | Later: decide |\n",
+            ),
+            "the gap `A3: limit` must be listed once under `## Gaps`; found 2 times",
+        ),
+        (
+            "a `Gaps` line that is no gap",
+            swap(
+                good,
+                "| B3 | Medium |",
+                "| B1 | Low | Nothing | Later: nothing |\n| B3 | Medium |",
+            ),
+            "`B1` is listed under `## Gaps`",
+        ),
+        (
+            "a `Gaps` line that is no item",
+            swap(
+                good,
+                "| B3 | Medium |",
+                "| C9 | Low | Nothing | Later: nothing |\n| B3 | Medium |",
+            ),
+            "`C9` is listed under `## Gaps`",
+        ),
+        (
+            "an unknown severity",
+            swap(good, "| A3: limit | Low |", "| A3: limit | Minor |"),
+            "the gap `A3: limit` has the severity `Minor`",
+        ),
+        (
+            "nothing said to be missing",
+            swap(good, "| A second person |", "| |"),
+            "the gap `B3` does not say what is missing",
+        ),
+        (
+            "a plan that is none of the three",
+            swap(good, "| Later: decide |", "| Decide some day |"),
+            "the plan of the gap `A3: limit` must start with one of",
+        ),
+        (
+            "no plan",
+            swap(good, "| Accepted: one maintainer |", "| |"),
+            "the plan of the gap `B3` must start with one of",
+        ),
+        (
+            "a `Gaps` table with another header",
+            swap(good, "| Item | Severity |", "| Item | Risk |"),
+            "the table of `## Gaps` must have the header",
+        ),
+        (
+            "no `Gaps` section",
+            swap(good, "## Gaps\n", "## Open\n"),
+            "`## Gaps` is missing or has no table",
+        ),
+    ]
+}
+
+/// A synthetic mapping with every published item of the three numbered
+/// references, one line each.
+fn published_items_page() -> String {
+    let table = |reference: &str, items: Vec<String>| {
+        let lines: String = items.iter().map(|item| published_line(item)).collect();
+        format!(
+            "## {reference}\n\n| Item | Disposition | What libSACM does, or why not | Evidence \
+             |\n|---|---|---|---|\n{lines}\n"
+        )
+    };
+    let risks = (1..=CICD_RISKS)
+        .map(|n| format!("CICD-SEC-{n}: A risk"))
+        .collect();
+    let controls = SCVS_LEVEL_1
+        .iter()
+        .map(|id| format!("{id} A control"))
+        .collect();
+    // Chapters named as a requirement, as a list, as a rest and by a title.
+    let chapters = (1..=ASVS_CHAPTERS)
+        .map(|n| match n % 4 {
+            0 => format!("V{n} A chapter"),
+            1 => format!("V{n}.1.1"),
+            2 => format!("V{n}.1.1, V{n}.2.3 (level 3)"),
+            _ => format!("Rest of V{n}: V{n}.2.1 to V{n}.2.4"),
+        })
+        .collect();
+    format!(
+        "# A mapping\n\n{}{}{}",
+        table("Top 10 CI/CD Security Risks", risks),
+        table("SCVS 1.0, level 1", controls),
+        table("ASVS 5.0", chapters)
+    )
+}
+
+/// The line of the item `item` in `published_items_page`.
+fn published_line(item: &str) -> String {
+    format!("| {item} | Met | It is done | LIB-QA-001 |\n")
+}
+
+/// LIB-SEC-019: each missing, repeated or unpublished item is reported.
+fn assert_published_item_controls() {
+    let good = published_items_page();
+    assert_eq!(
+        published_item_problems(&good),
+        Vec::<String>::new(),
+        "LIB-SEC-019: a mapping with each CI/CD risk, each SCVS level 1 control and each ASVS \
+         chapter has no problem"
+    );
+    let without = |item: &str| swap(&good, &published_line(item), "");
+    let twice = |item: &str| {
+        let line = published_line(item);
+        swap(&good, &line, &format!("{line}{line}"))
+    };
+    let with = |after: &str, item: &str| {
+        let line = published_line(after);
+        swap(&good, &line, &format!("{line}{}", published_line(item)))
+    };
+    let mutations: [(&str, String, &str); 11] = [
+        (
+            "a missing `CICD-SEC-7`",
+            without("CICD-SEC-7: A risk"),
+            "`CICD-SEC-7:` must start exactly one item of the CI/CD risks; found 0",
+        ),
+        (
+            "a missing `CICD-SEC-1`, which `CICD-SEC-10` does not stand for",
+            without("CICD-SEC-1: A risk"),
+            "`CICD-SEC-1:` must start exactly one item of the CI/CD risks; found 0",
+        ),
+        (
+            "a CI/CD risk given twice",
+            twice("CICD-SEC-3: A risk"),
+            "`CICD-SEC-3:` must start exactly one item of the CI/CD risks; found 2",
+        ),
+        (
+            "a CI/CD item that is no risk",
+            with("CICD-SEC-10: A risk", "CICD-SEC-11: A risk"),
+            "the CI/CD item `CICD-SEC-11: A risk` does not start with",
+        ),
+        (
+            "a missing SCVS control",
+            without("4.11 A control"),
+            "the SCVS level 1 control `4.11` must start exactly one item; found 0",
+        ),
+        (
+            "a missing SCVS control whose id starts another",
+            without("1.1 A control"),
+            "the SCVS level 1 control `1.1` must start exactly one item; found 0",
+        ),
+        (
+            "an SCVS control given twice",
+            twice("2.8 A control"),
+            "the SCVS level 1 control `2.8` must start exactly one item; found 2",
+        ),
+        (
+            "an SCVS control that is not level 1",
+            with("1.4 A control", "1.5 A control"),
+            "the SCVS item starting `1.5` is no level 1 control",
+        ),
+        (
+            "a missing ASVS chapter named by a title",
+            without("V8 A chapter"),
+            "no ASVS item names chapter `V8`",
+        ),
+        (
+            "a missing ASVS chapter named by a requirement, which `V17` does not stand for",
+            without("V1.1.1"),
+            "no ASVS item names chapter `V1`",
+        ),
+        (
+            "an ASVS chapter that does not exist",
+            with("V17.1.1", "V18.1.1"),
+            "an ASVS item names `V18`",
+        ),
+    ];
+    assert_each_reported("LIB-SEC-019", published_item_problems, &good, &mutations);
+    let none = swap(&good, "## SCVS 1.0, level 1\n", "## SCVS 1.0\n");
+    assert_eq!(
+        published_item_problems(&none).len(),
+        SCVS_LEVEL_1.len(),
+        "LIB-SEC-019: without the SCVS section each of its controls is reported missing"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-SEC-020: the OpenSSF Best Practices answers (slice 0114)
+// ---------------------------------------------------------------------------
+
+/// The `#` and `##` headings of the `OpenSSF` answers, in order.
+const OPENSSF_HEADINGS: [&str; 10] = [
+    "# OpenSSF Best Practices: answers for the passing badge",
+    "## Unmet",
+    "## By hand",
+    "## Basics",
+    "## Change Control",
+    "## Reporting",
+    "## Quality",
+    "## Security",
+    "## Analysis",
+    "## Sources",
+];
+
+/// The 67 passing criteria, `(group, id, level)`, in the published order:
+/// `criteria/criteria.yml`, level 0, of `coreinfrastructure/best-practices-badge`,
+/// as fetched on 2026-12-08.
+const OPENSSF_CRITERIA: [(&str, &str, &str); 67] = [
+    ("Basics", "description_good", "MUST"),
+    ("Basics", "interact", "MUST"),
+    ("Basics", "contribution", "MUST"),
+    ("Basics", "contribution_requirements", "SHOULD"),
+    ("Basics", "floss_license", "MUST"),
+    ("Basics", "floss_license_osi", "SUGGESTED"),
+    ("Basics", "license_location", "MUST"),
+    ("Basics", "documentation_basics", "MUST"),
+    ("Basics", "documentation_interface", "MUST"),
+    ("Basics", "sites_https", "MUST"),
+    ("Basics", "discussion", "MUST"),
+    ("Basics", "english", "SHOULD"),
+    ("Basics", "maintained", "MUST"),
+    ("Change Control", "repo_public", "MUST"),
+    ("Change Control", "repo_track", "MUST"),
+    ("Change Control", "repo_interim", "MUST"),
+    ("Change Control", "repo_distributed", "SUGGESTED"),
+    ("Change Control", "version_unique", "MUST"),
+    ("Change Control", "version_semver", "SUGGESTED"),
+    ("Change Control", "version_tags", "SUGGESTED"),
+    ("Change Control", "release_notes", "MUST"),
+    ("Change Control", "release_notes_vulns", "MUST"),
+    ("Reporting", "report_process", "MUST"),
+    ("Reporting", "report_tracker", "SHOULD"),
+    ("Reporting", "report_responses", "MUST"),
+    ("Reporting", "enhancement_responses", "SHOULD"),
+    ("Reporting", "report_archive", "MUST"),
+    ("Reporting", "vulnerability_report_process", "MUST"),
+    ("Reporting", "vulnerability_report_private", "MUST"),
+    ("Reporting", "vulnerability_report_response", "MUST"),
+    ("Quality", "build", "MUST"),
+    ("Quality", "build_common_tools", "SUGGESTED"),
+    ("Quality", "build_floss_tools", "SHOULD"),
+    ("Quality", "test", "MUST"),
+    ("Quality", "test_invocation", "SHOULD"),
+    ("Quality", "test_most", "SUGGESTED"),
+    ("Quality", "test_continuous_integration", "SUGGESTED"),
+    ("Quality", "test_policy", "MUST"),
+    ("Quality", "tests_are_added", "MUST"),
+    ("Quality", "tests_documented_added", "SUGGESTED"),
+    ("Quality", "warnings", "MUST"),
+    ("Quality", "warnings_fixed", "MUST"),
+    ("Quality", "warnings_strict", "SUGGESTED"),
+    ("Security", "know_secure_design", "MUST"),
+    ("Security", "know_common_errors", "MUST"),
+    ("Security", "crypto_published", "MUST"),
+    ("Security", "crypto_call", "SHOULD"),
+    ("Security", "crypto_floss", "MUST"),
+    ("Security", "crypto_keylength", "MUST"),
+    ("Security", "crypto_working", "MUST"),
+    ("Security", "crypto_weaknesses", "SHOULD"),
+    ("Security", "crypto_pfs", "SHOULD"),
+    ("Security", "crypto_password_storage", "MUST"),
+    ("Security", "crypto_random", "MUST"),
+    ("Security", "delivery_mitm", "MUST"),
+    ("Security", "delivery_unsigned", "MUST"),
+    ("Security", "vulnerabilities_fixed_60_days", "MUST"),
+    ("Security", "vulnerabilities_critical_fixed", "SHOULD"),
+    ("Security", "no_leaked_credentials", "MUST"),
+    ("Analysis", "static_analysis", "MUST"),
+    (
+        "Analysis",
+        "static_analysis_common_vulnerabilities",
+        "SUGGESTED",
+    ),
+    ("Analysis", "static_analysis_fixed", "MUST"),
+    ("Analysis", "static_analysis_often", "SUGGESTED"),
+    ("Analysis", "dynamic_analysis", "SUGGESTED"),
+    ("Analysis", "dynamic_analysis_unsafe", "SUGGESTED"),
+    (
+        "Analysis",
+        "dynamic_analysis_enable_assertions",
+        "SUGGESTED",
+    ),
+    ("Analysis", "dynamic_analysis_fixed", "MUST"),
+];
+
+/// The 27 passing criteria that may be answered `N/A`.
+const OPENSSF_NA_ALLOWED: [&str; 27] = [
+    "documentation_basics",
+    "documentation_interface",
+    "release_notes",
+    "release_notes_vulns",
+    "vulnerability_report_private",
+    "vulnerability_report_response",
+    "build",
+    "build_common_tools",
+    "build_floss_tools",
+    "warnings",
+    "warnings_fixed",
+    "warnings_strict",
+    "crypto_published",
+    "crypto_call",
+    "crypto_floss",
+    "crypto_keylength",
+    "crypto_working",
+    "crypto_weaknesses",
+    "crypto_pfs",
+    "crypto_password_storage",
+    "crypto_random",
+    "static_analysis",
+    "static_analysis_common_vulnerabilities",
+    "static_analysis_fixed",
+    "static_analysis_often",
+    "dynamic_analysis_unsafe",
+    "dynamic_analysis_fixed",
+];
+
+/// The header of a table of answers.
+const ANSWERS_HEADER: [&str; 4] = ["Criterion", "Level", "Answer", "Justification to paste"];
+
+/// The answers to a criterion, in the order the lead counts them.
+const ANSWERS: [&str; 3] = ["Met", "N/A", "Unmet"];
+
+/// The start of a URL of a file or directory of the repository on `main`.
+const REPOSITORY_MAIN: [&str; 2] = [
+    "https://github.com/lasrod/libSACM/blob/main/",
+    "https://github.com/lasrod/libSACM/tree/main/",
+];
+
+/// Where the repository's issues are.
+const ISSUES_URL: &str = "https://github.com/lasrod/libSACM/issues";
+
+/// An answer of the page: the group it is under, and the cells of its line.
+struct Answer {
+    group: String,
+    /// The first cell, as written.
+    criterion: String,
+    level: String,
+    /// The answer given: the third cell.
+    given: String,
+    justification: String,
+}
+
+impl Answer {
+    /// The criterion's id: the first cell without its backticks, if it is
+    /// one code span.
+    fn id(&self) -> Option<&str> {
+        self.criterion
+            .strip_prefix('`')
+            .and_then(|rest| rest.strip_suffix('`'))
+            .filter(|id| !id.is_empty() && !id.contains('`'))
+    }
+
+    /// The first cell without backticks around it: the criterion the line
+    /// is counted under, in backticks or not.
+    fn name(&self) -> &str {
+        self.criterion.trim_matches('`')
+    }
+}
+
+/// The groups of `criteria`, in order, each once.
+fn criteria_groups<'a>(criteria: &[(&'a str, &str, &str)]) -> Vec<&'a str> {
+    let mut groups: Vec<&str> = Vec::new();
+    for &(group, _, _) in criteria {
+        if !groups.contains(&group) {
+            groups.push(group);
+        }
+    }
+    groups
+}
+
+/// The answers of `page`, in order: the lines of the table of each group of
+/// `criteria`. A group without a section or a table has none.
+fn answers(page: &str, criteria: &[(&str, &str, &str)]) -> Vec<Answer> {
+    criteria_groups(criteria)
+        .into_iter()
+        .flat_map(|group| {
+            section_table(page, &format!("## {group}"))
+                .map(|(_, rows)| rows)
+                .unwrap_or_default()
+                .into_iter()
+                .map(move |row| Answer {
+                    group: group.to_owned(),
+                    criterion: cell(&row, 0).to_owned(),
+                    level: cell(&row, 1).to_owned(),
+                    given: cell(&row, 2).to_owned(),
+                    justification: cell(&row, 3).to_owned(),
+                })
+        })
+        .collect()
+}
+
+/// LIB-SEC-020: what is wrong with the criteria `page` answers, against the
+/// pinned `criteria`.
+///
+/// - Each group has a table with the header of `ANSWERS_HEADER`.
+/// - Each first cell is a pinned id in backticks; each pinned id is answered
+///   once, under its group, with its level.
+/// - The ids are in the pinned order.
+fn criteria_problems(page: &str, criteria: &[(&str, &str, &str)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for group in criteria_groups(criteria) {
+        match section_table(page, &format!("## {group}")) {
+            None => problems.push(format!("`## {group}` is missing or has no table")),
+            Some((header, _)) => require(
+                &mut problems,
+                header == ANSWERS_HEADER,
+                format!(
+                    "the table of `## {group}` must have the header {ANSWERS_HEADER:?}; found \
+                     {header:?}"
+                ),
+            ),
+        }
+    }
+    let answers = answers(page, criteria);
+    for answer in &answers {
+        let pinned = answer
+            .id()
+            .and_then(|id| criteria.iter().find(|(_, pinned, _)| *pinned == id));
+        let Some((group, id, level)) = pinned else {
+            problems.push(format!(
+                "{}: the first cell `{}` is not a passing criterion's id in backticks",
+                answer.group, answer.criterion
+            ));
+            continue;
+        };
+        require(
+            &mut problems,
+            answer.group == *group,
+            format!(
+                "`{id}` is under `## {}`; its group is `{group}`",
+                answer.group
+            ),
+        );
+        require(
+            &mut problems,
+            answer.level == *level,
+            format!("`{id}` has the level `{}`; it is a {level}", answer.level),
+        );
+    }
+    let mut given: Vec<&str> = Vec::new();
+    for id in answers.iter().filter_map(Answer::id) {
+        if !given.contains(&id) {
+            given.push(id);
+        }
+    }
+    for &(_, id, _) in criteria {
+        let found = answers.iter().filter(|answer| answer.name() == id).count();
+        require(
+            &mut problems,
+            found == 1,
+            format!("the criterion `{id}` must be answered once; found {found} times"),
+        );
+    }
+    let pinned_order: Vec<&str> = criteria
+        .iter()
+        .map(|(_, id, _)| *id)
+        .filter(|id| given.contains(id))
+        .collect();
+    let page_order: Vec<&str> = given
+        .into_iter()
+        .filter(|id| pinned_order.contains(id))
+        .collect();
+    if let Some((found, pinned)) = page_order
+        .iter()
+        .zip(&pinned_order)
+        .find(|(found, pinned)| found != pinned)
+    {
+        problems.push(format!(
+            "the criteria are out of order: `{found}` stands where `{pinned}` belongs"
+        ));
+    }
+    problems
+}
+
+/// LIB-SEC-020: what is wrong with the answers of `page`: an answer that is
+/// none of `ANSWERS`, `N/A` on a criterion that is not in `na_allowed`, an
+/// empty justification, and a `Met` justification without an `https://` URL.
+fn answer_problems(
+    page: &str,
+    criteria: &[(&str, &str, &str)],
+    na_allowed: &[&str],
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    for answer in answers(page, criteria) {
+        let name = &answer.criterion;
+        if !ANSWERS.contains(&answer.given.as_str()) {
+            problems.push(format!(
+                "{name} has the unknown answer `{}`; one of {ANSWERS:?}",
+                answer.given
+            ));
+        } else if answer.given == "N/A" && !answer.id().is_some_and(|id| na_allowed.contains(&id)) {
+            problems.push(format!(
+                "{name} is answered `N/A`, which the criterion does not allow"
+            ));
+        } else if answer.justification.is_empty() {
+            problems.push(format!("{name} has no justification"));
+        } else if answer.given == "Met" && !answer.justification.contains("https://") {
+            problems.push(format!(
+                "{name} is answered `Met` without a URL (`https://`) in its justification"
+            ));
+        }
+    }
+    problems
+}
+
+/// The repository paths the URLs of `text` name on `main`: what follows
+/// `/blob/main/` or `/tree/main/`, up to the URL's end, without its query,
+/// its fragment and a sentence's punctuation. In order, each once.
+fn repository_paths(text: &str) -> Vec<String> {
+    let mut paths: Vec<(usize, String)> = REPOSITORY_MAIN
+        .iter()
+        .flat_map(|start| {
+            text.match_indices(start).map(|(at, _)| {
+                let rest = &text[at + start.len()..];
+                let end = rest
+                    .find(|c: char| c.is_whitespace() || "|)>]`\"'".contains(c))
+                    .unwrap_or(rest.len());
+                let url = &rest[..end];
+                let path = url.find(['#', '?']).map_or(url, |cut| &url[..cut]);
+                (
+                    at,
+                    path.trim_end_matches(['.', ',', ';', ':', '/']).to_owned(),
+                )
+            })
+        })
+        .collect();
+    paths.sort();
+    let mut seen = BTreeSet::new();
+    paths
+        .into_iter()
+        .map(|(_, path)| path)
+        .filter(|path| seen.insert(path.clone()))
+        .collect()
+}
+
+/// LIB-SEC-020: the repository URLs of `text` that name no path, or a path
+/// for which `exists` is false.
+fn repository_url_problems(text: &str, exists: impl Fn(&str) -> bool) -> Vec<String> {
+    repository_paths(text)
+        .into_iter()
+        .filter(|path| path.is_empty() || !exists(path))
+        .map(|path| {
+            format!(
+                "a URL names `{path}` on `main`, which is no file or directory of the repository"
+            )
+        })
+        .collect()
+}
+
+/// The criterion each list item of the Markdown `section` lists: its first
+/// code span. An item without a code span lists none.
+fn listed_criteria(section: &str) -> Vec<String> {
+    let mut items: Vec<String> = Vec::new();
+    let mut in_item = false;
+    for line in section.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+            items.push(trimmed.to_owned());
+            in_item = true;
+        } else if trimmed.is_empty() || !line.starts_with(' ') {
+            in_item = false;
+        } else if in_item {
+            if let Some(item) = items.last_mut() {
+                item.push(' ');
+                item.push_str(trimmed);
+            }
+        }
+    }
+    items
+        .iter()
+        .filter_map(|item| item.split('`').nth(1))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// LIB-SEC-020: what is wrong with the `## Unmet` section of `page`: a
+/// criterion answered `Unmet` that no list item of the section lists, a
+/// listed criterion that is not answered `Unmet`, and, with none unmet, a
+/// section that does not start with `None.`.
+fn unmet_problems(page: &str, criteria: &[(&str, &str, &str)]) -> Vec<String> {
+    let Some(section) = markdown_section(page, "## Unmet") else {
+        return vec!["`## Unmet` is missing".to_owned()];
+    };
+    let listed = listed_criteria(&section);
+    let unmet: Vec<String> = answers(page, criteria)
+        .iter()
+        .filter(|answer| answer.given == "Unmet")
+        .map(|answer| answer.id().unwrap_or(&answer.criterion).to_owned())
+        .collect();
+    let mut problems = Vec::new();
+    for id in &unmet {
+        let found = listed.iter().filter(|listed| *listed == id).count();
+        require(
+            &mut problems,
+            found == 1,
+            format!(
+                "`{id}` is answered `Unmet` and must be listed once under `## Unmet`, with its \
+                 fix; found {found} times"
+            ),
+        );
+    }
+    for id in listed.iter().filter(|id| !unmet.contains(id)) {
+        problems.push(format!(
+            "`{id}` is listed under `## Unmet` but is not answered `Unmet`"
+        ));
+    }
+    require(
+        &mut problems,
+        !unmet.is_empty() || section.trim_start().starts_with("None."),
+        "no criterion is answered `Unmet`, so `## Unmet` must start with `None.`",
+    );
+    require(
+        &mut problems,
+        unmet.is_empty() || !section.trim_start().starts_with("None."),
+        "`## Unmet` starts with `None.`, but a criterion is answered `Unmet`",
+    );
+    problems
+}
+
+/// LIB-SEC-020: whether the text of `page` before its first section says
+/// `N Met, N N/A, N Unmet` with the counts of its tables.
+fn answer_count_problems(page: &str, criteria: &[(&str, &str, &str)]) -> Vec<String> {
+    let answers = answers(page, criteria);
+    let counts: Vec<usize> = ANSWERS
+        .iter()
+        .map(|kind| {
+            answers
+                .iter()
+                .filter(|answer| answer.given == *kind)
+                .count()
+        })
+        .collect();
+    let said = counted_phrase(lead(page), &ANSWERS);
+    let mut problems = Vec::new();
+    require(
+        &mut problems,
+        said.as_ref() == Some(&counts),
+        format!(
+            "the lead paragraph must say `{} Met, {} N/A, {} Unmet`, as the tables count; found \
+             {said:?}",
+            counts[0], counts[1], counts[2]
+        ),
+    );
+    problems
+}
+
+/// The `OpenSSF` answers; a missing page fails the test with LIB-SEC-020's
+/// message.
+fn openssf_page() -> String {
+    read_for(
+        "LIB-SEC-020",
+        OPENSSF_PAGE,
+        "it holds the answers to the OpenSSF Best Practices criteria",
+    )
+}
+
+#[test]
+fn lib_sec_020_the_page_answers_every_passing_criterion_once_in_order() {
+    let page = openssf_page();
+    assert_eq!(
+        top_headings(&page),
+        OPENSSF_HEADINGS,
+        "LIB-SEC-020: the `#` and `##` headings of {OPENSSF_PAGE} must be exactly these, in order"
+    );
+    let found = answers(&page, &OPENSSF_CRITERIA).len();
+    let problems = criteria_problems(&page, &OPENSSF_CRITERIA);
+    assert!(
+        problems.is_empty() && found == OPENSSF_CRITERIA.len(),
+        "LIB-SEC-020: {OPENSSF_PAGE} must answer each of the {} passing criteria once, in the \
+         published order, under its group, with its level and its id in backticks; it has \
+         {found} answers. Found: {problems:#?}",
+        OPENSSF_CRITERIA.len()
+    );
+}
+
+#[test]
+fn lib_sec_020_each_answer_is_allowed_and_a_met_answer_has_a_url() {
+    let unpinned: Vec<&str> = OPENSSF_NA_ALLOWED
+        .into_iter()
+        .filter(|id| !OPENSSF_CRITERIA.iter().any(|(_, pinned, _)| pinned == id))
+        .collect();
+    assert!(
+        unpinned.is_empty(),
+        "LIB-SEC-020: setup: each criterion that allows `N/A` is a passing criterion; not one: \
+         {unpinned:?}"
+    );
+    let page = openssf_page();
+    assert_eq!(
+        answers(&page, &OPENSSF_CRITERIA).len(),
+        OPENSSF_CRITERIA.len(),
+        "LIB-SEC-020: setup: the answers of {OPENSSF_PAGE} were not read"
+    );
+    let problems = answer_problems(&page, &OPENSSF_CRITERIA, &OPENSSF_NA_ALLOWED);
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-020: each answer of {OPENSSF_PAGE} must be one of {ANSWERS:?}, `N/A` only \
+         where the criterion allows it, with a justification, and a `Met` justification must \
+         hold a URL. Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_sec_020_every_repository_url_names_a_path_that_exists() {
+    let page = openssf_page();
+    let paths = repository_paths(&page);
+    assert!(
+        paths.len() >= 10,
+        "LIB-SEC-020: setup: the repository URLs of {OPENSSF_PAGE} were not read: {paths:?}"
+    );
+    let problems = repository_url_problems(&page, |path| repository_root().join(path).exists());
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-020: each URL of {OPENSSF_PAGE} into the repository's `main` must name a file \
+         or directory that exists. Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_sec_020_unmet_criteria_are_listed_under_unmet_and_the_counts_agree() {
+    let page = openssf_page();
+    assert_eq!(
+        answers(&page, &OPENSSF_CRITERIA).len(),
+        OPENSSF_CRITERIA.len(),
+        "LIB-SEC-020: setup: the answers of {OPENSSF_PAGE} were not read"
+    );
+    let unmet = unmet_problems(&page, &OPENSSF_CRITERIA);
+    assert!(
+        unmet.is_empty(),
+        "LIB-SEC-020: `## Unmet` of {OPENSSF_PAGE} must list, in list items, exactly the \
+         criteria answered `Unmet`, or start with `None.`. Found: {unmet:#?}"
+    );
+    let counts = answer_count_problems(&page, &OPENSSF_CRITERIA);
+    assert!(
+        counts.is_empty(),
+        "LIB-SEC-020: the lead paragraph of {OPENSSF_PAGE} must give the counts of its tables. \
+         Found: {counts:#?}"
+    );
+}
+
+#[test]
+fn lib_sec_020_the_readme_and_contributing_say_how_to_report_and_contribute() {
+    let readme = read_for("LIB-SEC-020", "README.md", "it says where to report a bug");
+    assert!(
+        link_destinations(&readme)
+            .iter()
+            .any(|dest| dest == ISSUES_URL),
+        "LIB-SEC-020: README.md must link {ISSUES_URL}, where bugs are reported (OpenSSF \
+         `interact`)"
+    );
+    let contributing = read_for(
+        "LIB-SEC-020",
+        "CONTRIBUTING.md",
+        "it says how to contribute",
+    );
+    let Some(section) = markdown_section(&contributing, "## How to contribute") else {
+        panic!("LIB-SEC-020: CONTRIBUTING.md must have a `## How to contribute` section");
+    };
+    let links = link_destinations(&section);
+    let missing: Vec<&str> = [
+        ("the words `pull request`", section.contains("pull request")),
+        (
+            "a link to the issues",
+            links.iter().any(|dest| dest == ISSUES_URL),
+        ),
+        (
+            "a link to SECURITY.md",
+            links.iter().any(|dest| dest == "SECURITY.md"),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, found)| !found)
+    .map(|(what, _)| what)
+    .collect();
+    assert!(
+        missing.is_empty(),
+        "LIB-SEC-020: `## How to contribute` of CONTRIBUTING.md must say how to contribute \
+         (OpenSSF `contribution`); missing {missing:?}"
+    );
+}
+
+#[test]
+fn lib_sec_020_the_security_index_and_the_docs_map_link_the_page() {
+    let index = read_for(
+        "LIB-SEC-020",
+        SECURITY_INDEX,
+        "it is the index of security evidence",
+    );
+    assert!(
+        link_destinations(&index)
+            .iter()
+            .any(|dest| dest == "openssf-best-practices.md"),
+        "LIB-SEC-020: {SECURITY_INDEX} must link `openssf-best-practices.md`"
+    );
+    let docs = read_for(
+        "LIB-SEC-020",
+        "docs/README.md",
+        "it is the documentation map",
+    );
+    assert!(
+        link_destinations(&docs)
+            .iter()
+            .any(|dest| dest == "security/openssf-best-practices.md"),
+        "LIB-SEC-020: docs/README.md must link `security/openssf-best-practices.md`"
+    );
+}
+
+/// Three made-up criteria in two groups.
+const ANSWER_CRITERIA: [(&str, &str, &str); 3] = [
+    ("First", "alpha", "MUST"),
+    ("First", "beta", "SHOULD"),
+    ("Second", "gamma", "SUGGESTED"),
+];
+
+/// The made-up criterion that may be answered `N/A`.
+const ANSWER_NA_ALLOWED: [&str; 1] = ["beta"];
+
+/// Synthetic answers to the three made-up criteria.
+const ANSWER_PAGE: &str = "# Answers
+
+The answer for each of the 3 criteria. On 2026-01-02: 2 Met, 1 N/A,
+0 Unmet.
+
+## Unmet
+
+None. One answer is the maintainer's own: `alpha`.
+
+## First
+
+| Criterion | Level | Answer | Justification to paste |
+|---|---|---|---|
+| `alpha` | MUST | Met | The README says so: https://github.com/lasrod/libSACM/blob/main/README.md |
+| `beta` | SHOULD | N/A | Nothing is encrypted. |
+
+## Second
+
+| Criterion | Level | Answer | Justification to paste |
+|---|---|---|---|
+| `gamma` | SUGGESTED | Met | See \"Tests\" in https://github.com/lasrod/libSACM/tree/main/docs#tests |
+
+## Sources
+
+- The criteria, from <https://example.org/criteria>.
+";
+
+/// Whether `path` is a path of the synthetic repository. The empty path is
+/// its root, which exists, as the real repository's does.
+fn answer_path_exists(path: &str) -> bool {
+    ["", "README.md", "docs", "docs/a.md"].contains(&path)
+}
+
+#[test]
+fn lib_sec_020_the_checks_report_each_defect_of_the_answers() {
+    let good = ANSWER_PAGE;
+    let all = |page: &str| -> Vec<String> {
+        [
+            criteria_problems(page, &ANSWER_CRITERIA),
+            answer_problems(page, &ANSWER_CRITERIA, &ANSWER_NA_ALLOWED),
+            repository_url_problems(page, answer_path_exists),
+            unmet_problems(page, &ANSWER_CRITERIA),
+            answer_count_problems(page, &ANSWER_CRITERIA),
+        ]
+        .concat()
+    };
+    assert_eq!(
+        all(good),
+        Vec::<String>::new(),
+        "LIB-SEC-020: answers to each criterion once, in order, allowed, with URLs to paths \
+         that exist and the right counts have no problem"
+    );
+    assert_eq!(
+        repository_paths(good),
+        ["README.md", "docs"],
+        "LIB-SEC-020: the repository paths are read without a fragment"
+    );
+    assert_each_reported(
+        "LIB-SEC-020",
+        |page| criteria_problems(page, &ANSWER_CRITERIA),
+        good,
+        &criteria_mutations(good),
+    );
+    assert_each_reported(
+        "LIB-SEC-020",
+        |page| answer_problems(page, &ANSWER_CRITERIA, &ANSWER_NA_ALLOWED),
+        good,
+        &answer_mutations(good),
+    );
+    assert_repository_url_controls(good);
+    assert_unmet_controls(good);
+}
+
+/// Each defect of the criteria of the synthetic answers `good`, and the
+/// marker of the one problem it must give.
+fn criteria_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    let beta = "| `beta` | SHOULD | N/A | Nothing is encrypted. |\n";
+    let alpha = "| `alpha` | MUST | Met | The README says so: \
+                 https://github.com/lasrod/libSACM/blob/main/README.md |\n";
+    vec![
+        (
+            "a missing criterion",
+            swap(good, beta, ""),
+            "the criterion `beta` must be answered once; found 0 times",
+        ),
+        (
+            "a criterion given twice",
+            swap(good, beta, &format!("{beta}{beta}")),
+            "the criterion `beta` must be answered once; found 2 times",
+        ),
+        (
+            "a criterion out of order",
+            swap(good, &format!("{alpha}{beta}"), &format!("{beta}{alpha}")),
+            "the criteria are out of order: `beta` stands where `alpha` belongs",
+        ),
+        (
+            "a wrong level",
+            swap(good, "| `gamma` | SUGGESTED |", "| `gamma` | MUST |"),
+            "`gamma` has the level `MUST`; it is a SUGGESTED",
+        ),
+        (
+            "a criterion under another group",
+            swap(good, beta, "").replace(
+                "| `gamma` | SUGGESTED |",
+                "| `beta` | SHOULD | N/A | Nothing is encrypted. |\n| `gamma` | SUGGESTED |",
+            ),
+            "`beta` is under `## Second`; its group is `First`",
+        ),
+        (
+            "an id without backticks",
+            swap(good, "| `gamma` |", "| gamma |"),
+            "the first cell `gamma` is not a passing criterion's id in backticks",
+        ),
+        (
+            "a table with another header",
+            swap(
+                good,
+                "## Second\n\n| Criterion | Level | Answer | Justification to paste |",
+                "## Second\n\n| Criterion | Level | Answer | Why |",
+            ),
+            "the table of `## Second` must have the header",
+        ),
+    ]
+}
+
+/// Each defect of an answer of the synthetic answers `good`, and the marker
+/// of the one problem it must give.
+fn answer_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
+    vec![
+        (
+            "`N/A` where the criterion does not allow it",
+            swap(
+                good,
+                "| `gamma` | SUGGESTED | Met |",
+                "| `gamma` | SUGGESTED | N/A |",
+            ),
+            "`gamma` is answered `N/A`, which the criterion does not allow",
+        ),
+        (
+            "a `Met` without a URL",
+            swap(
+                good,
+                "The README says so: https://github.com/lasrod/libSACM/blob/main/README.md",
+                "The README says so",
+            ),
+            "`alpha` is answered `Met` without a URL",
+        ),
+        (
+            "a `Met` with an `http://` URL",
+            swap(
+                good,
+                "https://github.com/lasrod/libSACM/tree",
+                "http://github.com/lasrod/libSACM/tree",
+            ),
+            "`gamma` is answered `Met` without a URL",
+        ),
+        (
+            "an unknown answer",
+            swap(
+                good,
+                "| `beta` | SHOULD | N/A |",
+                "| `beta` | SHOULD | Partly |",
+            ),
+            "`beta` has the unknown answer `Partly`",
+        ),
+        (
+            "an empty justification",
+            swap(good, "| Nothing is encrypted. |", "| |"),
+            "`beta` has no justification",
+        ),
+    ]
+}
+
+/// LIB-SEC-020: a repository URL to a path that does not exist is reported.
+fn assert_repository_url_controls(good: &str) {
+    assert_each_reported(
+        "LIB-SEC-020",
+        |page| repository_url_problems(page, answer_path_exists),
+        good,
+        &[
+            (
+                "a URL to a file that does not exist",
+                swap(good, "blob/main/README.md", "blob/main/READYOU.md"),
+                "a URL names `READYOU.md` on `main`",
+            ),
+            (
+                "a URL to a directory that does not exist",
+                swap(good, "tree/main/docs#tests", "tree/main/doc#tests"),
+                "a URL names `doc` on `main`",
+            ),
+            (
+                "a URL to no path",
+                swap(good, "tree/main/docs#tests", "tree/main/#tests"),
+                "a URL names `` on `main`",
+            ),
+            (
+                "a URL to a missing file, in a link of the prose",
+                swap(
+                    good,
+                    "<https://example.org/criteria>",
+                    "[the list](https://github.com/lasrod/libSACM/blob/main/docs/b.md).",
+                ),
+                "a URL names `docs/b.md` on `main`",
+            ),
+        ],
+    );
+    // What ends a URL is not part of its path.
+    for (what, text) in [
+        (
+            "a query",
+            "https://github.com/lasrod/libSACM/blob/main/docs/a.md?plain=1",
+        ),
+        (
+            "a full stop",
+            "See https://github.com/lasrod/libSACM/blob/main/docs/a.md.",
+        ),
+        (
+            "a link's end",
+            "[a](https://github.com/lasrod/libSACM/blob/main/docs/a.md)",
+        ),
+        (
+            "a cell's end",
+            "| https://github.com/lasrod/libSACM/blob/main/docs/a.md|",
+        ),
+        (
+            "a directory's slash",
+            "https://github.com/lasrod/libSACM/tree/main/docs/a.md/",
+        ),
+    ] {
+        assert_eq!(
+            repository_paths(text),
+            ["docs/a.md"],
+            "LIB-SEC-020: the path of a repository URL ends before {what}"
+        );
+    }
+    assert_eq!(
+        repository_paths("https://github.com/lasrod/libSACM/issues and /commits/main"),
+        Vec::<String>::new(),
+        "LIB-SEC-020: a URL that is not under `blob/main` or `tree/main` names no path"
+    );
+}
+
+/// LIB-SEC-020: an unmet criterion that is not listed, a listed one that is
+/// not unmet, and a wrong count are reported.
+fn assert_unmet_controls(good: &str) {
+    let unmet = swap(
+        good,
+        "| `gamma` | SUGGESTED | Met |",
+        "| `gamma` | SUGGESTED | Unmet |",
+    );
+    let listed = swap(
+        &unmet,
+        "None. One answer is the maintainer's own: `alpha`.",
+        "- `gamma`: add the tests, in\n  `docs/a.md`.",
+    );
+    assert_eq!(
+        unmet_problems(&listed, &ANSWER_CRITERIA),
+        Vec::<String>::new(),
+        "LIB-SEC-020: an unmet criterion listed with its fix under `## Unmet` is no problem"
+    );
+    assert_each_reported(
+        "LIB-SEC-020",
+        |page| unmet_problems(page, &ANSWER_CRITERIA),
+        good,
+        &[
+            (
+                "an `Unmet` listed twice under `Unmet`",
+                swap(
+                    &unmet,
+                    "None. One answer is the maintainer's own: `alpha`.",
+                    "- `gamma`: add the tests.\n- `gamma`: add them again.",
+                ),
+                "`gamma` is answered `Unmet` and must be listed once under `## Unmet`, with its \
+                 fix; found 2 times",
+            ),
+            (
+                "an `Unmet` not listed under `Unmet`",
+                swap(
+                    &unmet,
+                    "None. One answer is the maintainer's own: `alpha`.",
+                    "One answer is open: `gamma`.",
+                ),
+                "`gamma` is answered `Unmet` and must be listed once under `## Unmet`",
+            ),
+            (
+                "an `Unmet` under a section that starts `None.`",
+                swap(
+                    &unmet,
+                    "None. One answer is the maintainer's own: `alpha`.",
+                    "None.\n\n- `gamma`: add the tests.",
+                ),
+                "`## Unmet` starts with `None.`, but a criterion is answered `Unmet`",
+            ),
+            (
+                "a criterion listed under `Unmet` that is met",
+                swap(
+                    good,
+                    "None. One answer is the maintainer's own: `alpha`.",
+                    "None.\n\n- `alpha`: write the README.",
+                ),
+                "`alpha` is listed under `## Unmet` but is not answered `Unmet`",
+            ),
+            (
+                "no `None.` with nothing unmet",
+                swap(good, "None. One answer", "One answer"),
+                "`## Unmet` must start with `None.`",
+            ),
+            (
+                "no `Unmet` section",
+                swap(good, "## Unmet\n", "## Open\n"),
+                "`## Unmet` is missing",
+            ),
+        ],
+    );
+    assert_each_reported(
+        "LIB-SEC-020",
+        |page| answer_count_problems(page, &ANSWER_CRITERIA),
+        good,
+        &[
+            (
+                "a wrong count of `Met`",
+                swap(good, "2 Met,", "3 Met,"),
+                "the lead paragraph must say `2 Met, 1 N/A, 0 Unmet`",
+            ),
+            (
+                "a count not brought up to date",
+                unmet.clone(),
+                "the lead paragraph must say `1 Met, 1 N/A, 1 Unmet`",
+            ),
+            (
+                "no counts",
+                swap(good, " On 2026-01-02: 2 Met, 1 N/A,\n0 Unmet.", ""),
+                "the lead paragraph must say",
+            ),
+        ],
+    );
 }

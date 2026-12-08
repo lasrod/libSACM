@@ -15,6 +15,13 @@ Include the version or commit, a minimal input that reproduces the issue, and wh
 you observed. You will get an acknowledgement within a week and, once confirmed, a
 fix timeline. Credit is given in the advisory unless you prefer otherwise.
 
+## Dependency updates
+
+A RustSec advisory for a dependency is handled within 14 days of its publication. Either
+the dependency is updated, or, when libSACM is not affected, the advisory is ignored in
+`deny.toml` with the reason. A daily scan finds new advisories (LIB-QA-032). Other updates
+are merged, or declined with the reason, within 30 days of Dependabot's weekly proposal.
+
 ## Supported versions
 
 Before 1.0, only the latest released minor version receives security fixes.

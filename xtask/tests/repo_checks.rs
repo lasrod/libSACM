@@ -8,8 +8,10 @@
 //! lint (LIB-QA-017), the CI gates that let a documentation-only push
 //! skip the code-only jobs (LIB-QA-018), and the quality jobs: the semver
 //! check (LIB-QA-006), coverage (LIB-QA-004) and fuzzing in `ci.yml` and the
-//! weekly `fuzz.yml` (LIB-SEC-004), and the clippy run on the default
-//! features of `sacm` in CI and in the documented gate (LIB-QA-030).
+//! weekly `fuzz.yml` (LIB-SEC-004), the clippy run on the default
+//! features of `sacm` in CI and in the documented gate (LIB-QA-030), and the
+//! `unsafe_code = "forbid"` lint that every workspace member inherits
+//! (LIB-QA-035).
 //!
 //! Workflow YAML structure is otherwise not pinned here: branch protection
 //! on `main` and review guard it (slice 0012). The LIB-QA-018 gates are
@@ -9206,4 +9208,271 @@ fn lib_qa_033_the_publish_script_refuses_what_this_workflow_did_not_package() {
          for an empty one, for an index it cannot read and for a package it makes \
          differently. Found: {problems:#?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-035: the workspace forbids `unsafe`, and every member inherits it
+// ---------------------------------------------------------------------------
+
+/// The members of the workspace whose root manifest is `root`: the strings of
+/// `[workspace] members`, in order. A member that is no string is skipped
+/// here and reported by `unsafe_lint_problems`.
+fn workspace_members(root: &toml::Table) -> Vec<String> {
+    lookup(root, &["workspace", "members"])
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// LIB-QA-035: what lets `unsafe` code into the workspace.
+///
+/// - The root manifest `root` sets `unsafe_code` to `"forbid"` under
+///   `[workspace.lints.rust]`, as a string or as `{ level = "forbid", .. }`.
+/// - `[workspace] members` lists at least one member, each a plain path: a
+///   glob would name crates this check cannot see.
+/// - Each member's manifest, found by `manifest`, has `[lints]` with
+///   `workspace = true`, so the member inherits the lint.
+fn unsafe_lint_problems(
+    root: &toml::Table,
+    manifest: impl Fn(&str) -> Option<toml::Table>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let level = lookup(root, &["workspace", "lints", "rust", "unsafe_code"]).and_then(|value| {
+        value
+            .as_str()
+            .or_else(|| value.get("level").and_then(toml::Value::as_str))
+    });
+    require(
+        &mut problems,
+        level == Some("forbid"),
+        "unsafe-forbid",
+        &format!(
+            "Cargo.toml [workspace.lints.rust] must set `unsafe_code = \"forbid\"`; found \
+             {level:?}"
+        ),
+    );
+    let listed = lookup(root, &["workspace", "members"])
+        .and_then(toml::Value::as_array)
+        .map_or(0, Vec::len);
+    let members = workspace_members(root);
+    require(
+        &mut problems,
+        !members.is_empty() && members.len() == listed,
+        "unsafe-members",
+        "Cargo.toml [workspace] must list its members, each as a string",
+    );
+    for member in &members {
+        if member.contains(['*', '?', '[']) {
+            problems.push(problem(
+                "unsafe-members",
+                format!("the workspace member `{member}` is a glob; name each member"),
+            ));
+            continue;
+        }
+        let Some(table) = manifest(member) else {
+            problems.push(problem(
+                "unsafe-member-lints",
+                format!("{member}/Cargo.toml is missing"),
+            ));
+            continue;
+        };
+        let inherits = lookup(&table, &["lints", "workspace"]).and_then(toml::Value::as_bool);
+        require(
+            &mut problems,
+            inherits == Some(true),
+            "unsafe-member-lints",
+            &format!(
+                "{member}/Cargo.toml must have `[lints]` with `workspace = true`, so it inherits \
+                 `unsafe_code = \"forbid\"`"
+            ),
+        );
+    }
+    problems
+}
+
+#[test]
+fn lib_qa_035_the_workspace_forbids_unsafe_and_every_member_inherits_the_lints() {
+    let root = toml_table("Cargo.toml");
+    let members = workspace_members(&root);
+    for member in ["crates/sacm", "crates/sacm-cli", "xtask"] {
+        assert!(
+            members.iter().any(|found| found == member),
+            "LIB-QA-035: setup: `{member}` must be read from `[workspace] members`; found \
+             {members:?}"
+        );
+    }
+    let problems = unsafe_lint_problems(&root, |member| {
+        read_optional(&format!("{member}/Cargo.toml")).map(|text| {
+            text.parse()
+                .unwrap_or_else(|e| panic!("parse {member}/Cargo.toml: {e}"))
+        })
+    });
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-035: the root Cargo.toml must forbid `unsafe_code` for the workspace, and every \
+         member of `[workspace] members` must inherit the workspace lints. Found: {problems:#?}"
+    );
+}
+
+/// A synthetic workspace root with two members.
+const UNSAFE_ROOT: &str = "[workspace]\nmembers = [\"crates/a\", \"tool\"]\n\n\
+    [workspace.lints.rust]\nunsafe_code = \"forbid\"\nmissing_docs = \"warn\"\n";
+
+/// A synthetic member manifest that inherits the workspace lints.
+const UNSAFE_MEMBER: &str = "[package]\nname = \"a\"\n\n[lints]\nworkspace = true\n";
+
+/// The problems of the synthetic workspace `root` whose member `crates/a`
+/// has the manifest `member`, if any; `tool` always inherits.
+fn synthetic_unsafe_problems(root: &str, member: Option<&str>) -> Vec<String> {
+    let parse = |text: &str| -> toml::Table {
+        text.parse()
+            .unwrap_or_else(|e| panic!("LIB-QA-035: setup: parse `{text}`: {e}"))
+    };
+    unsafe_lint_problems(&parse(root), |name| match name {
+        "crates/a" => member.map(parse),
+        "tool" => Some(parse(UNSAFE_MEMBER)),
+        _ => None,
+    })
+}
+
+#[test]
+fn lib_qa_035_the_check_reports_a_weakened_or_uninherited_lint() {
+    assert_eq!(
+        synthetic_unsafe_problems(UNSAFE_ROOT, Some(UNSAFE_MEMBER)),
+        Vec::<String>::new(),
+        "LIB-QA-035: a workspace that forbids `unsafe_code`, with members that inherit the \
+         lints, has no problem"
+    );
+    let as_table = UNSAFE_ROOT.replace(
+        "unsafe_code = \"forbid\"",
+        "unsafe_code = { level = \"forbid\", priority = 0 }",
+    );
+    assert_ne!(as_table, UNSAFE_ROOT, "LIB-QA-035: setup: the table form");
+    assert_eq!(
+        synthetic_unsafe_problems(&as_table, Some(UNSAFE_MEMBER)),
+        Vec::<String>::new(),
+        "LIB-QA-035: `unsafe_code = {{ level = \"forbid\", .. }}` forbids as the string does"
+    );
+
+    assert_unsafe_root_controls();
+    assert_unsafe_member_controls();
+}
+
+/// LIB-QA-035: each weakened or misplaced `unsafe_code` of the root manifest
+/// is reported.
+fn assert_unsafe_root_controls() {
+    let root_cases: [(&str, String); 7] = [
+        (
+            "`unsafe_code = \"deny\"`",
+            UNSAFE_ROOT.replace("\"forbid\"", "\"deny\""),
+        ),
+        (
+            "`unsafe_code = \"warn\"`",
+            UNSAFE_ROOT.replace("\"forbid\"", "\"warn\""),
+        ),
+        (
+            "`unsafe_code = \"allow\"`",
+            UNSAFE_ROOT.replace("\"forbid\"", "\"allow\""),
+        ),
+        (
+            "`unsafe_code = { level = \"deny\" }`",
+            UNSAFE_ROOT.replace("\"forbid\"", "{ level = \"deny\" }"),
+        ),
+        (
+            "the key removed",
+            UNSAFE_ROOT.replace("unsafe_code = \"forbid\"\n", ""),
+        ),
+        (
+            "the key under `[workspace.lints.clippy]`",
+            UNSAFE_ROOT.replace("[workspace.lints.rust]", "[workspace.lints.clippy]"),
+        ),
+        (
+            "the key under `[lints.rust]`, not the workspace's",
+            UNSAFE_ROOT.replace("[workspace.lints.rust]", "[lints.rust]"),
+        ),
+    ];
+    for (what, root) in &root_cases {
+        assert_ne!(
+            root, UNSAFE_ROOT,
+            "LIB-QA-035: setup: {what} changes the root"
+        );
+        assert_eq!(
+            problem_codes(&synthetic_unsafe_problems(root, Some(UNSAFE_MEMBER))),
+            ["unsafe-forbid"],
+            "LIB-QA-035: {what} in the root manifest must be reported, once"
+        );
+    }
+}
+
+/// LIB-QA-035: a member that does not inherit the workspace lints, and a
+/// list of members that cannot be checked, are reported.
+fn assert_unsafe_member_controls() {
+    let member_cases: [(&str, Option<String>); 5] = [
+        (
+            "a member without `[lints]`",
+            Some(UNSAFE_MEMBER.replace("[lints]\nworkspace = true\n", "")),
+        ),
+        (
+            "a member with `workspace = false`",
+            Some(UNSAFE_MEMBER.replace("workspace = true", "workspace = false")),
+        ),
+        (
+            "a member with `workspace = \"true\"`",
+            Some(UNSAFE_MEMBER.replace("workspace = true", "workspace = \"true\"")),
+        ),
+        (
+            "a member with lints of its own",
+            Some(UNSAFE_MEMBER.replace(
+                "[lints]\nworkspace = true\n",
+                "[lints.rust]\nunsafe_code = \"forbid\"\n",
+            )),
+        ),
+        ("a member with no manifest", None),
+    ];
+    for (what, member) in &member_cases {
+        assert_ne!(
+            member.as_deref(),
+            Some(UNSAFE_MEMBER),
+            "LIB-QA-035: setup: {what} changes the member"
+        );
+        let problems = synthetic_unsafe_problems(UNSAFE_ROOT, member.as_deref());
+        assert!(
+            problem_codes(&problems) == ["unsafe-member-lints"] && problems[0].contains("crates/a"),
+            "LIB-QA-035: {what} must be reported once, naming the member `crates/a`; found \
+             {problems:#?}"
+        );
+    }
+
+    let listing_cases: [(&str, String); 4] = [
+        (
+            "no `members`",
+            UNSAFE_ROOT.replace("members = [\"crates/a\", \"tool\"]\n", ""),
+        ),
+        (
+            "empty `members`",
+            UNSAFE_ROOT.replace("[\"crates/a\", \"tool\"]", "[]"),
+        ),
+        (
+            "a member that is no string",
+            UNSAFE_ROOT.replace("\"tool\"]", "\"tool\", 3]"),
+        ),
+        (
+            "a glob member",
+            UNSAFE_ROOT.replace("\"tool\"]", "\"tool\", \"crates/*\"]"),
+        ),
+    ];
+    for (what, root) in &listing_cases {
+        assert_ne!(
+            root, UNSAFE_ROOT,
+            "LIB-QA-035: setup: {what} changes the root"
+        );
+        assert_eq!(
+            problem_codes(&synthetic_unsafe_problems(root, Some(UNSAFE_MEMBER))),
+            ["unsafe-members"],
+            "LIB-QA-035: {what} must be reported, once: the members cannot be checked"
+        );
+    }
 }

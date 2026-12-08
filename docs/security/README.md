@@ -8,6 +8,8 @@ Where to find what libSACM claims about security, and the evidence for each clai
 | How do I report a vulnerability? | [SECURITY.md](../../SECURITY.md) |
 | How do I verify a release? | [threat-model.md](../threat-model.md), "Verifying a release" |
 | What has been reviewed, and what was found? | The review records below |
+| Which OWASP guidance is met, not applicable or still open? | [owasp.md](owasp.md) |
+| What does libSACM answer to the OpenSSF Best Practices criteria? | [openssf-best-practices.md](openssf-best-practices.md) |
 | Which requirement covers a defence, and is it verified? | The `LIB-SEC-*` and `LIB-QA-*` rows of the [functionality matrix](../matrix/functionality-matrix.md) |
 | What shows a row is met? | Its tests, named in the row, and its record in [verification/](../verification/) |
 
