@@ -58,15 +58,14 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 | Static analysis | CodeQL (Rust, Python and the workflows, with the extended security queries) and zizmor on the workflows, on every pull request; both are required to merge | LIB-QA-028, LIB-QA-029 |
 | Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main` | LIB-QA-022 |
 | Publishing | crates.io trusted publishing from `release.yml`, with one pinned toolchain, after the maintainer approves; no token stored in the repository. *Trusted Publishing only* has been on for both crates since 0.5.3 was published, so crates.io refuses an API token for them unless the maintainer turns it off to publish by hand (`docs/releasing.md`, "Without the workflow") | LIB-QA-021, LIB-QA-025, LIB-QA-034 |
-| Release contents | A CycloneDX SBOM of each crate and signed build provenance of each `.crate`, from 0.5.3; from the release after 0.5.3, a signed attestation binding each SBOM to its `.crate`, and only what the workflow packaged is published, attested and released (rehearsed by hand; first run at that release) | LIB-QA-023, LIB-QA-033, LIB-QA-034 |
+| Release contents | A CycloneDX SBOM of each crate and signed build provenance of each `.crate`, from 0.5.3; from 0.6.0, a signed attestation binding each SBOM to its `.crate`, and only what the workflow packaged is published, attested and released | LIB-QA-023, LIB-QA-033, LIB-QA-034 |
 | Posture | OpenSSF Scorecard, weekly and on each push to `main` | LIB-QA-024 |
 
 ## Verifying a release
 
 From the first release after 0.5.2, each GitHub release carries the `.crate` files, their
 SBOMs and a provenance bundle. To check that a crate on crates.io came from this
-repository's release workflow and, from the release after 0.5.3, that its SBOM is attested
-to it:
+repository's release workflow and, from 0.6.0, that its SBOM is attested to it:
 
 ```sh
 curl -sSfLO https://static.crates.io/crates/sacm/sacm-X.Y.Z.crate

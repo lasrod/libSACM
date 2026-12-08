@@ -653,3 +653,44 @@ fn lib_qa_025_the_fallback_item_ends_at_the_next_item() {
         "LIB-QA-025: no line holds the marker, so there is no item"
     );
 }
+
+#[test]
+fn lib_qa_037_the_docs_date_the_sbom_attestations_from_0_6_0() {
+    const THREAT_MODEL: &str = "docs/threat-model.md";
+    const OWASP: &str = "docs/security/owasp.md";
+    const STALE: &str = "from the release after 0.5.3";
+    const DATED: &str = "from 0.6.0";
+    let mut problems = Vec::new();
+
+    let threat_model = read(THREAT_MODEL);
+    if threat_model.contains(STALE) {
+        problems.push(format!("{THREAT_MODEL} still holds {STALE:?}"));
+    }
+    match threat_model
+        .lines()
+        .find(|line| line.starts_with("| Release contents |"))
+    {
+        None => problems.push(format!(
+            "{THREAT_MODEL} has no table row that starts `| Release contents |`"
+        )),
+        Some(row) if !row.contains(DATED) => problems.push(format!(
+            "{THREAT_MODEL}'s `| Release contents |` row does not name {DATED:?}: {row:?}"
+        )),
+        Some(_) => {}
+    }
+
+    let owasp = read(OWASP);
+    if owasp.contains(STALE) {
+        problems.push(format!("{OWASP} still holds {STALE:?}"));
+    }
+    if !owasp.contains(DATED) {
+        problems.push(format!("{OWASP} does not name {DATED:?}"));
+    }
+
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-037: the docs must date the SBOM attestations from 0.6.0, not from \
+         the release after 0.5.3; {} problem(s): {problems:#?}",
+        problems.len()
+    );
+}
