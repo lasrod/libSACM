@@ -1112,9 +1112,10 @@ struct Findings<'t, 'a> {
     /// (LIB-COMPAT-004).
     revision: Option<&'static str>,
     /// What the read keeps besides the parsed tree, counted against the size
-    /// limit (LIB-SEC-003; ADR 0041 D2, amendment 1).
+    /// limit (LIB-SEC-003, LIB-SEC-022; ADR 0041 D2, amendments 1 and 4).
     ///
-    /// The namespace text of preserved content and the text of each diagnostic.
+    /// The namespace text of preserved content and each diagnostic, 160 bytes
+    /// and its text.
     budget: Budget<'t>,
     /// The subclasses the application declared, by namespace URI and class
     /// name, which only a tolerant read reads (LIB-COMPAT-017, ADR 0044 D3).
@@ -1546,10 +1547,11 @@ impl Findings<'_, '_> {
     }
 
     /// Adds `diagnostic`, to be located at byte `offset` of the text, after
-    /// counting its text against the size limit there. The first one that
-    /// passes the limit refuses the read there: the error is returned, and
-    /// every caller returns it at once, so nothing is read or reported after
-    /// it (LIB-SEC-003, ADR 0041 amendment 1).
+    /// counting it, 160 bytes and its text, against the size limit there. The
+    /// first one that passes the limit refuses the read there: the error is
+    /// returned, and every caller returns it at once, so nothing is read or
+    /// reported after it (LIB-SEC-003, LIB-SEC-022; ADR 0041 amendments 1
+    /// and 4).
     fn push_at(&mut self, diagnostic: Diagnostic, offset: usize) -> Result<(), ReadError> {
         self.budget.keep_diagnostic(&diagnostic, offset)?;
         self.diagnostics.push((offset, diagnostic));

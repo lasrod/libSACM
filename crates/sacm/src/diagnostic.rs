@@ -223,7 +223,7 @@ catalog! {
     ///   hold in scope count against it.
     /// - **Size limit.** What the read keeps besides the parsed tree counts
     ///   against it, in one budget: the namespace text of preserved content
-    ///   and the text of its diagnostics.
+    ///   and each of its diagnostics, 160 bytes and its text (LIB-SEC-022).
     /// - **Refused in both modes** as
     ///   [`ReadError::LimitExceeded`](crate::xmi::ReadError::LimitExceeded)
     ///   (LIB-SEC-003, LIB-SEC-007).

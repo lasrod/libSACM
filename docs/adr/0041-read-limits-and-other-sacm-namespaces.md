@@ -4,7 +4,7 @@
   accounting in D2).
 - Date: 2026-11-19
 - Matrix rows: LIB-SEC-003, LIB-COMPAT-004, LIB-COMPAT-016; LIB-SEC-007 (amendment 2);
-  LIB-COMPAT-024 (amendment 3).
+  LIB-COMPAT-024 (amendment 3); LIB-SEC-022 (amendment 4).
 - Amends: ADR 0005 B2, ADR 0016 D6 (closed here), ADR 0030 amendment 3 (labels) and ADR 0035 D1.
 
 ## Context
@@ -162,3 +162,42 @@ at the first attribute over the limit (rejected: the other scan limits locate at
 
 *Amendment 3 status: accepted (the maintainer, 2026-11-29: refuse up front, in both modes;
 size and node limits stay each file's own).*
+
+## Amendment 4 (2026-12-08): each kept diagnostic counts 160 bytes (LIB-SEC-022, slice 0117)
+
+Finding F16 of the security review of 2026-12-07: amendment 1 counts a diagnostic's text
+arguments and affected ids, but not the diagnostic itself. Slice 0117 measured it (a counting
+allocator, a release build, both modes alike): a kept diagnostic takes 600 to 700 bytes and
+was counted 7 to 18. 999,998 preserved `<x/>`, 4 MB, peaked at 1,249 MiB; 17.8 MB of Terms
+with 254 unknown attributes each kept 2,965,450 diagnostics and peaked at 2,651 MiB, where
+32 MiB of plain Claims peak at 671 MiB. The real corpus gives at most 508 diagnostics per file.
+
+- **D12. A fixed cost per kept diagnostic.** Each diagnostic a read keeps counts 160 bytes
+  against the budget, besides its text (amendment 1), as one sum where it is emitted, in both
+  modes. The first that passes the limit refuses the read there with `SACM-SEC-003/kept-text`,
+  whose message ("the namespace text and diagnostics that the read keeps") already covers it.
+  So a read keeps at most `max_input_bytes / 160` diagnostics, 209,715 at the defaults. The
+  most diagnostics-heavy reads the budget admits peaked at about 170 to 260 MiB.
+- **D13. A constant.** 160 is `size_of::<Diagnostic>()` on a 64-bit target in 0.6.0. The
+  budget uses the constant, not `size_of`, so that a file reads or is refused alike on every
+  target; a 32-bit target's diagnostic is smaller. A test pins the size on 64-bit targets, so
+  a change to it is a decision on the charge. The constant is not public: `Limits` states it,
+  as validation states its own (LIB-SEC-012).
+- **Unchanged.** The count never decreases: a diagnostic dropped when a part is preserved
+  after all stays counted. Namespace text has no fixed cost.
+- **Not covered.** Preserved elements and attributes are counted by their namespace text only,
+  not by the structures that hold them (about 520 and 100 bytes each): 32 MiB of preserved
+  `<x>` of 256 attributes each peaked at 966 MiB. That is LIB-SEC-023.
+
+Consequences: breaking, in both modes. Input read today is refused once its diagnostics pass
+the budget, such as 999,998 preserved `<x/>`, refused at the 188,509th. No corpus file comes
+near: 508 diagnostics count about 0.1 MB. An application that sets the size limit close to its
+files' size may need to raise it.
+
+Alternatives considered: `size_of::<Diagnostic>()` (rejected: the outcome would depend on the
+target); the measured live size, about 650 bytes (rejected: it varies with the template and
+the allocator, and 160 already bounds the count); a separate limit on the number of
+diagnostics (rejected: a new setting where the one budget of amendment 1 suffices); stating a
+bound and changing nothing (rejected: 2.65 GiB from 17.8 MB).
+
+*Amendment 4 status: accepted (the maintainer, 2026-12-08).*
