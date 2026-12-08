@@ -1130,6 +1130,32 @@ mod tests {
         assert!(held.references.is_empty() && held.is_empty());
     }
 
+    /// An id named by more tokens than `references` counts is released once
+    /// per occurrence that went, by its first tokens, and no more: the
+    /// document's count of its references then drops only by what the
+    /// holder counted. Backs LIB-SEC-013.
+    #[test]
+    fn a_removed_end_releases_an_id_no_more_often_than_it_was_counted() {
+        let ids =
+            |ids: &[&str]| -> Vec<ElementId> { ids.iter().copied().map(ElementId::new).collect() };
+        // `target` names k three times and m twice; `references` counts k
+        // once and m twice.
+        let mut held = Preserved {
+            attributes: vec![unqualified("target", "k m k m k")],
+            references: ids(&["m", "k", "m"]),
+            ..Preserved::default()
+        };
+        assert_eq!(
+            held.remove_unqualified("target"),
+            ids(&["k", "m", "m"]),
+            "LIB-SEC-013: k is released once, by its first token, and m twice"
+        );
+        assert!(
+            held.references.is_empty() && held.is_empty(),
+            "LIB-SEC-013: every occurrence counted went with the attribute"
+        );
+    }
+
     #[test]
     fn a_holder_lacks_a_scope_when_a_child_fragment_does_and_completes_each() {
         let mut held = Preserved {
