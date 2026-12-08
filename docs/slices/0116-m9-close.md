@@ -1,8 +1,8 @@
 ---
 slice: 0116
 name: m9-close
-state: in-progress
-step: build
+state: done
+step: closed
 rows: [LIB-SEC-010]
 mode: pr
 ---
@@ -95,3 +95,6 @@ Quality row: acceptance by the lead. M9 close audit of 2026-12-08; the maintaine
   (`release.yml`). Fixed with the verifier's text, with four non-blocking wording fixes
   (escaping lists, V15.2.2, LIB-SEC-010's source). `main` merged (PR #159, the badge); the
   OpenSSF page's done steps are marked; its "About" step stays open.
+- 2026-12-08 verify round 2: PASS ([record](../verification/0116-m9-close.md)). Two
+  non-blocking items applied: the CLI keeps quotes and backslashes unescaped, and the site's
+  `vulnerability_report_response` answer is a maintainer step.

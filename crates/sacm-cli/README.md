@@ -25,9 +25,9 @@ The CLI reads with the default `Limits` and no subclass declarations; use the li
 raise the limits or declare subclasses. It stops reading a file one byte past the size
 limit.
 
-File names are printed with every character Rust's `char::escape_debug` escapes written
-escaped: controls, format characters, separators other than the space, combining marks and
-unassigned code points.
+File names are printed with every character Rust's `char::escape_debug` escapes, except
+`"`, `'` and `\`, written escaped: controls, format characters, separators other than the
+space, combining marks and unassigned code points.
 
 ## Exit codes
 
@@ -121,7 +121,8 @@ The contract (ADR 0023):
 - **stdout only.** Every result, an unreadable file included, is the JSON object on
   stdout, and stderr is empty. Only a usage error (exit 2) goes to stderr, as text.
 - **Escapes.** Besides the escapes JSON requires, every character `char::escape_debug`
-  escapes in a string is written as `\uXXXX`; a parser returns the same string.
+  escapes in a string, except `"`, `'` and `\`, is written as `\uXXXX`; a parser returns the
+  same string.
 
 ## `sacm roundtrip`
 

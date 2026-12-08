@@ -14,9 +14,11 @@ the repository: `know_secure_design` and `know_common_errors`.
 
 1. **Done 2026-12-08.** The entry, the answers, the two personal answers, the README badge
    and the Scorecard table: [project 17722](https://www.bestpractices.dev/projects/17722).
-2. **Describe the repository.** Its "About" text on GitHub is empty: add one line that
+2. **Correct one answer.** The site records `vulnerability_report_response` as Met; this
+   page answers N/A, as no report has been received. Set it to N/A on the form.
+3. **Describe the repository.** Its "About" text on GitHub is empty: add one line that
    says what libSACM is.
-3. **Keep it true.** Re-read the answers before each release. Four depend on the date:
+4. **Keep it true.** Re-read the answers before each release. Four depend on the date:
    `report_responses`, `enhancement_responses`, `vulnerability_report_response` and
    `vulnerabilities_fixed_60_days`.
 

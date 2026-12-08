@@ -52,7 +52,8 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - `sacm` prints file names and usage errors with every character `char::escape_debug`
-  escapes written escaped, and writes them as `\uXXXX` in JSON [LIB-CLI-009].
+  escapes, except quotes and backslashes, written escaped, and writes them as `\uXXXX` in
+  JSON [LIB-CLI-009].
 
 ### Fixed
 
