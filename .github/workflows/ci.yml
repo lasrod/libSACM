@@ -512,7 +512,8 @@ jobs:
         run: git diff "origin/${BASE_REF}...HEAD" > mutants.diff
       - env:
           SHARD: ${{ matrix.shard }}
-        run: cargo mutants --workspace --in-diff mutants.diff --shard "$SHARD/4" --sharding round-robin
+        # --copy-vcs: LIB-DOC-017's link test runs `git ls-files` (see mutants.yml).
+        run: cargo mutants --workspace --copy-vcs true --in-diff mutants.diff --shard "$SHARD/4" --sharding round-robin
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
