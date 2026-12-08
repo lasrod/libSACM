@@ -33,11 +33,15 @@
 //! - **The security evidence pages.** `docs/security/owasp.md` (LIB-SEC-019)
 //!   and `docs/security/openssf-best-practices.md` (LIB-SEC-020) keep the
 //!   four-line rule, and every relative link in them resolves.
+//! - **Every link resolves.** The links of every tracked Markdown file name a
+//!   tracked file, directory or heading, and the `blob/main` and `tree/main`
+//!   URLs of this repository in Markdown and in `crates/*/src/` name a
+//!   tracked file or directory (LIB-DOC-017).
 //!
 //! The paragraph classifier is a function over a document's lines; its rules
 //! are pinned by synthetic snippets. Nothing on disk is changed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -3253,4 +3257,745 @@ fn lib_sec_019_the_owasp_page_keeps_the_four_line_rule() {
 #[test]
 fn lib_sec_020_the_openssf_page_keeps_the_four_line_rule() {
     assert_evidence_page_style("LIB-SEC-020", OPENSSF_PAGE);
+}
+
+// ---------------------------------------------------------------------------
+// LIB-DOC-017: every link in the repository resolves
+// ---------------------------------------------------------------------------
+
+/// The tracked Markdown files whose links are not checked, each with its
+/// reason.
+const LINK_CHECK_TEMPLATES: [(&str, &str); 1] = [(
+    ".claude/skills/sacm-slice/references/verification-record.md",
+    "a template: its links resolve from docs/verification/, where it is copied",
+)];
+
+/// The broken links of a repository whose tracked files are `tracked`, in
+/// that order, each as `<file>:<line>: <destination>`, in file order.
+/// `text` gives a tracked file's text, or `None` if it cannot be read.
+///
+/// Checked are the tracked `.md` files except [`LINK_CHECK_TEMPLATES`]
+/// (rules 1 to 3), and the `.rs` files under `crates/*/src/` (rule 2 only).
+fn broken_links(tracked: &[String], text: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let repository = Repository::new(tracked, text);
+    let mut broken = Vec::new();
+    for file in tracked {
+        let is_template = LINK_CHECK_TEMPLATES.iter().any(|(path, _)| path == file);
+        if is_markdown(file) && !is_template {
+            if let Some(body) = text(file) {
+                broken.extend(repository.broken_markdown_links(file, &body));
+            }
+        } else if is_crate_source(file) {
+            if let Some(body) = text(file) {
+                broken.extend(repository.broken_source_links(file, &body));
+            }
+        }
+    }
+    broken
+}
+
+/// The URL of a file of this repository on `main`; `<this><path>`.
+const BLOB_MAIN: &str = "https://github.com/lasrod/libSACM/blob/main/";
+
+/// The URL of a directory of this repository on `main`; `<this><path>`.
+const TREE_MAIN: &str = "https://github.com/lasrod/libSACM/tree/main/";
+
+/// Whether the repository path `path` is a Markdown file.
+fn is_markdown(path: &str) -> bool {
+    Path::new(path).extension().is_some_and(|ext| ext == "md")
+}
+
+/// Whether the repository path `path` is a Rust source under `crates/*/src/`.
+fn is_crate_source(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    matches!(parts.as_slice(), ["crates", _, "src", ..])
+        && Path::new(path).extension().is_some_and(|ext| ext == "rs")
+}
+
+/// Whether `dest` starts with a URL scheme (`https:`, `mailto:`, ...).
+fn has_scheme(dest: &str) -> bool {
+    dest.split_once(':').is_some_and(|(scheme, _)| {
+        let mut chars = scheme.chars();
+        chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+            && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    })
+}
+
+/// `dest` split into its path, whether it has a `?query`, and its fragment
+/// (empty if none).
+fn split_destination(dest: &str) -> (&str, bool, &str) {
+    let (before, fragment) = dest.split_once('#').unwrap_or((dest, ""));
+    match before.split_once('?') {
+        Some((path, _)) => (path, true, fragment),
+        None => (before, false, fragment),
+    }
+}
+
+/// The repository path `path` names from the file `file`, or `None` if it
+/// leaves the repository.
+fn resolve_from(file: &str, path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = file.split('/').collect();
+    parts.pop();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            name => parts.push(name),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// The line of the byte `offset` in a text whose lines start at
+/// `line_starts`, from 1.
+fn line_at(line_starts: &[usize], offset: usize) -> usize {
+    line_starts.partition_point(|start| *start <= offset)
+}
+
+/// The byte offsets at which the lines of `text` start.
+fn line_starts(text: &str) -> Vec<usize> {
+    std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(at, _)| at + 1))
+        .collect()
+}
+
+/// The anchor of a heading of text `heading`, before duplicates are numbered:
+/// lowercased, keeping letters, digits, `-`, `_` and spaces, spaces as `-`.
+fn heading_slug(heading: &str) -> String {
+    heading
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
+        .map(|c| if c == ' ' { '-' } else { c })
+        .collect()
+}
+
+/// The `id` and `name` values of the `<a>` tags in the HTML `html`.
+fn html_anchors(html: &str) -> Vec<String> {
+    let mut anchors = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at + 1..];
+        let tag = &rest[..rest.find('>').unwrap_or(rest.len())];
+        let Some(attributes) = tag
+            .strip_prefix(['a', 'A'])
+            .filter(|attrs| attrs.starts_with(char::is_whitespace))
+        else {
+            continue;
+        };
+        anchors.extend(
+            ["id", "name"]
+                .into_iter()
+                .filter_map(|key| attribute_value(attributes, key)),
+        );
+    }
+    anchors
+}
+
+/// The value of the attribute `key` in the attributes `attributes` of a tag.
+fn attribute_value(attributes: &str, key: &str) -> Option<String> {
+    let mut rest = attributes;
+    while let Some(at) = rest.find(key) {
+        let before = &rest[..at];
+        let after = rest[at + key.len()..].trim_start();
+        rest = &rest[at + key.len()..];
+        if !before.is_empty() && !before.ends_with(char::is_whitespace) {
+            continue;
+        }
+        let Some(value) = after.strip_prefix('=').map(str::trim_start) else {
+            continue;
+        };
+        return Some(match value.chars().next() {
+            Some(quote @ ('"' | '\'')) => value[1..].split(quote).next().unwrap_or("").to_owned(),
+            _ => value
+                .split(|c: char| c.is_whitespace() || c == '>' || c == '/')
+                .next()
+                .unwrap_or("")
+                .to_owned(),
+        });
+    }
+    None
+}
+
+/// The anchors of the Markdown `text`: its headings' anchors, the second of
+/// equal ones given `-1`, the third `-2`, and the `id` and `name` of its HTML
+/// `<a>` tags; all lowercased.
+fn markdown_anchors(text: &str) -> BTreeSet<String> {
+    use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+    let mut anchors = BTreeSet::new();
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let mut heading: Option<String> = None;
+    for event in Parser::new_ext(text, link_check_options()) {
+        match event {
+            Event::Start(Tag::Heading { .. }) => heading = Some(String::new()),
+            Event::End(TagEnd::Heading(_)) => {
+                if let Some(text) = heading.take() {
+                    let slug = heading_slug(&text);
+                    let count = seen.entry(slug.clone()).or_insert(0);
+                    anchors.insert(if *count == 0 {
+                        slug
+                    } else {
+                        format!("{slug}-{count}")
+                    });
+                    *count += 1;
+                }
+            }
+            Event::Text(part) | Event::Code(part) => {
+                if let Some(text) = heading.as_mut() {
+                    text.push_str(&part);
+                }
+            }
+            Event::Html(html) | Event::InlineHtml(html) => {
+                anchors.extend(html_anchors(&html).iter().map(|a| a.to_lowercase()));
+            }
+            _ => {}
+        }
+    }
+    anchors
+}
+
+/// The Markdown extensions GitHub renders that change what is a link.
+fn link_check_options() -> pulldown_cmark::Options {
+    use pulldown_cmark::Options;
+    Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+}
+
+/// The tracked files and directories of a repository, and the anchors of its
+/// Markdown files.
+struct Repository<'a> {
+    files: BTreeSet<&'a str>,
+    directories: BTreeSet<&'a str>,
+    text: &'a dyn Fn(&str) -> Option<String>,
+    anchors: std::cell::RefCell<BTreeMap<String, BTreeSet<String>>>,
+}
+
+impl<'a> Repository<'a> {
+    fn new(tracked: &'a [String], text: &'a dyn Fn(&str) -> Option<String>) -> Self {
+        let files: BTreeSet<&str> = tracked.iter().map(String::as_str).collect();
+        let mut directories = BTreeSet::from([""]);
+        for file in &files {
+            let mut end = file.len();
+            while let Some(slash) = file[..end].rfind('/') {
+                directories.insert(&file[..slash]);
+                end = slash;
+            }
+        }
+        Self {
+            files,
+            directories,
+            text,
+            anchors: std::cell::RefCell::default(),
+        }
+    }
+
+    /// Whether `path`, without a trailing `/`, names a tracked file or a
+    /// directory that holds one.
+    fn exists(&self, path: &str) -> bool {
+        let path = path.trim_end_matches('/');
+        self.files.contains(path) || self.directories.contains(path)
+    }
+
+    /// Whether the tracked Markdown file `file` has the anchor `fragment`,
+    /// compared lowercased.
+    fn has_anchor(&self, file: &str, fragment: &str) -> bool {
+        let mut anchors = self.anchors.borrow_mut();
+        anchors
+            .entry(file.to_owned())
+            .or_insert_with(|| {
+                (self.text)(file)
+                    .map(|text| markdown_anchors(&text))
+                    .unwrap_or_default()
+            })
+            .contains(&fragment.to_lowercase())
+    }
+
+    /// Whether `fragment` names an anchor of the tracked `target`, or need
+    /// not: it is empty, or `target` is not a Markdown file.
+    fn fragment_resolves(&self, target: &str, fragment: &str) -> bool {
+        fragment.is_empty() || !is_markdown(target) || self.has_anchor(target, fragment)
+    }
+
+    /// Whether the link `dest` in the Markdown file `file` resolves (rules 1
+    /// to 3).
+    fn markdown_link_resolves(&self, file: &str, dest: &str) -> bool {
+        if let Some(rest) = dest
+            .strip_prefix(BLOB_MAIN)
+            .or_else(|| dest.strip_prefix(TREE_MAIN))
+        {
+            let (path, query, fragment) = split_destination(rest);
+            let path = path.trim_end_matches('/');
+            return self.exists(path) && (query || self.fragment_resolves(path, fragment));
+        }
+        if has_scheme(dest) {
+            return true;
+        }
+        let (path, _, fragment) = split_destination(dest);
+        if dest.starts_with('#') {
+            return self.fragment_resolves(file, fragment);
+        }
+        if path.starts_with('/') {
+            return false;
+        }
+        resolve_from(file, path)
+            .is_some_and(|target| self.exists(&target) && self.fragment_resolves(&target, fragment))
+    }
+
+    /// The broken links of the Markdown file `file` of text `text`.
+    fn broken_markdown_links(&self, file: &str, text: &str) -> Vec<String> {
+        use pulldown_cmark::{Event, LinkType, Parser, Tag};
+        let starts = line_starts(text);
+        Parser::new_ext(text, link_check_options())
+            .into_offset_iter()
+            .filter_map(|(event, range)| match event {
+                Event::Start(
+                    Tag::Link {
+                        link_type,
+                        dest_url,
+                        ..
+                    }
+                    | Tag::Image {
+                        link_type,
+                        dest_url,
+                        ..
+                    },
+                ) if link_type != LinkType::Email => Some((range.start, dest_url)),
+                _ => None,
+            })
+            .filter(|(_, dest)| !self.markdown_link_resolves(file, dest))
+            .map(|(offset, dest)| format!("{file}:{}: {dest}", line_at(&starts, offset)))
+            .collect()
+    }
+
+    /// The `blob/main` and `tree/main` URLs of the Rust source `file` of text
+    /// `text` that name no tracked file or directory (rule 2 only).
+    fn broken_source_links(&self, file: &str, text: &str) -> Vec<String> {
+        let mut broken = Vec::new();
+        for (index, line) in text.lines().enumerate() {
+            let mut rest = line;
+            while let Some(at) = rest.find("https://github.com/") {
+                let candidate = &rest[at..];
+                let end = candidate
+                    .find(|c: char| c.is_whitespace() || "\"'<>()[]`".contains(c))
+                    .unwrap_or(candidate.len());
+                let url = candidate[..end].trim_end_matches(['.', ',', ';', ':']);
+                rest = &candidate[end..];
+                let Some(path) = url
+                    .strip_prefix(BLOB_MAIN)
+                    .or_else(|| url.strip_prefix(TREE_MAIN))
+                else {
+                    continue;
+                };
+                let (path, _, _) = split_destination(path);
+                if !self.exists(path) {
+                    broken.push(format!("{file}:{}: {url}", index + 1));
+                }
+            }
+        }
+        broken
+    }
+}
+
+/// The files `git ls-files` lists, sorted; a failure to run `git` fails the
+/// test.
+fn tracked_files() -> Vec<String> {
+    let output = std::process::Command::new("git")
+        .args(["ls-files", "-z"])
+        .current_dir(repository_root())
+        .output()
+        .unwrap_or_else(|e| panic!("LIB-DOC-017: cannot run `git ls-files`: {e}"));
+    assert!(
+        output.status.success(),
+        "LIB-DOC-017: `git ls-files` failed ({}): {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let list = String::from_utf8(output.stdout).unwrap_or_else(|e| {
+        panic!("LIB-DOC-017: `git ls-files` printed a path that is not UTF-8: {e}")
+    });
+    let mut files: Vec<String> = list
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn lib_doc_017_every_link_in_the_repository_resolves() {
+    let tracked = tracked_files();
+    assert!(
+        tracked.iter().any(|path| path == STYLE_GUIDE),
+        "LIB-DOC-017: `git ls-files` must list {STYLE_GUIDE}; it listed {} files",
+        tracked.len()
+    );
+    let broken = broken_links(&tracked, &read_optional);
+    assert!(
+        broken.is_empty(),
+        "LIB-DOC-017: every link must name a tracked file, directory or heading (docs/style.md); \
+         {} broken:\n{}",
+        broken.len(),
+        broken.join("\n")
+    );
+}
+
+/// One case of the LIB-DOC-017 control: its name, its Markdown block, and the
+/// destination reported for it, if any.
+type LinkCase = (&'static str, String, Option<String>);
+
+#[test]
+#[allow(clippy::too_many_lines)] // one table of cases, read top to bottom
+fn lib_doc_017_the_link_check_reports_each_kind_of_broken_link() {
+    const DOC: &str = "docs/links.md";
+    const GUIDE_DOC: &str = "docs/guide.md";
+    const RUST: &str = "crates/sacm/src/xmi/mod.rs";
+    const OTHER_RUST: &str = "xtask/src/main.rs";
+    const NOTES: &str = "docs/sub/notes.txt";
+    const TEMPLATE: &str = ".claude/skills/sacm-slice/references/verification-record.md";
+    const BLOB: &str = "https://github.com/lasrod/libSACM/blob/main";
+    const TREE: &str = "https://github.com/lasrod/libSACM/tree/main";
+
+    assert_eq!(
+        LINK_CHECK_TEMPLATES.map(|(path, _)| path),
+        [TEMPLATE],
+        "LIB-DOC-017: the skipped templates must be exactly the verification record template"
+    );
+    assert!(
+        LINK_CHECK_TEMPLATES
+            .iter()
+            .all(|(_, reason)| !reason.trim().is_empty()),
+        "LIB-DOC-017: each skipped template must give its reason"
+    );
+
+    let guide = "# Guide\n\
+                 \n\
+                 ## Getting started\n\
+                 \n\
+                 ## D33 — XMI 2.5.1 asks\n\
+                 \n\
+                 ## Reading `sacm::xmi`\n\
+                 \n\
+                 ## Read [the primer](../README.md) first\n\
+                 \n\
+                 ## Example\n\
+                 \n\
+                 One.\n\
+                 \n\
+                 ## Example\n\
+                 \n\
+                 Two.\n\
+                 \n\
+                 Setext title\n\
+                 ============\n\
+                 \n\
+                 <p><a id=\"custom-anchor\"></a></p>\n\
+                 \n\
+                 Text <a name=\"named-anchor\"></a> here.\n\
+                 \n\
+                 ## lib_doc-017 rules\n";
+
+    let not_reported =
+        |name: &'static str, block: &str| -> LinkCase { (name, block.to_owned(), None) };
+    let reported = |name: &'static str, block: String, dest: &str| -> LinkCase {
+        (name, block, Some(dest.to_owned()))
+    };
+    let cases: Vec<LinkCase> = vec![
+        not_reported("the document's own heading", "# Links"),
+        // Reported.
+        reported(
+            "a missing relative file",
+            "[m](missing.md)".into(),
+            "missing.md",
+        ),
+        reported(
+            "a link that leaves the repository",
+            "[o](../../outside.md)".into(),
+            "../../outside.md",
+        ),
+        reported(
+            "a `/`-rooted path",
+            "[r](/docs/guide.md)".into(),
+            "/docs/guide.md",
+        ),
+        reported(
+            "an existing file that is not tracked",
+            "[u](untracked.md)".into(),
+            "untracked.md",
+        ),
+        reported(
+            "a missing `blob/main` file",
+            format!("[b]({BLOB}/docs/missing.md)"),
+            &format!("{BLOB}/docs/missing.md"),
+        ),
+        reported(
+            "a missing `tree/main` directory",
+            format!("[t]({TREE}/docs/no-such-dir/)"),
+            &format!("{TREE}/docs/no-such-dir/"),
+        ),
+        reported(
+            "a missing heading on a relative link",
+            "[h](guide.md#no-such-heading)".into(),
+            "guide.md#no-such-heading",
+        ),
+        reported(
+            "a missing heading on a same-file link",
+            "[h](#no-such-heading)".into(),
+            "#no-such-heading",
+        ),
+        reported(
+            "a missing heading on a `blob/main` URL",
+            format!("[h]({BLOB}/docs/guide.md#no-such-heading)"),
+            &format!("{BLOB}/docs/guide.md#no-such-heading"),
+        ),
+        reported("a missing image", "![i](missing.png)".into(), "missing.png"),
+        reported(
+            "a reference link to a missing file",
+            "[r][missing-ref]".into(),
+            "missing-ref.md",
+        ),
+        // Not reported.
+        not_reported("a tracked file", "[t](guide.md)"),
+        not_reported("a directory", "[d](sub/)"),
+        not_reported("a directory without a trailing `/`", "[d](sub)"),
+        not_reported("an existing heading", "[h](guide.md#getting-started)"),
+        not_reported(
+            "a heading with inline code and punctuation",
+            "[h](guide.md#d33--xmi-251-asks)",
+        ),
+        not_reported(
+            "a heading with inline code",
+            "[h](guide.md#reading-sacmxmi)",
+        ),
+        not_reported(
+            "a heading with link text",
+            "[h](guide.md#read-the-primer-first)",
+        ),
+        not_reported(
+            "the second of two equal headings as `-1`",
+            "[h](guide.md#example-1)",
+        ),
+        not_reported("a setext heading", "[h](guide.md#setext-title)"),
+        not_reported("an `<a id>` anchor", "[a](guide.md#custom-anchor)"),
+        not_reported("an `<a name>` anchor", "[a](guide.md#named-anchor)"),
+        not_reported(
+            "a fragment compared lowercased",
+            "[h](guide.md#Getting-Started)",
+        ),
+        not_reported("an empty fragment", "[h](guide.md#)"),
+        not_reported("an existing heading of the same file", "[h](#links)"),
+        not_reported(
+            "a fragment on a non-Markdown file",
+            "[f](../crates/sacm/src/lib.rs#L5)",
+        ),
+        not_reported(
+            "an existing `blob/main` file",
+            &format!("[b]({BLOB}/docs/guide.md)"),
+        ),
+        not_reported(
+            "an existing heading on a `blob/main` URL",
+            &format!("[b]({BLOB}/docs/guide.md#getting-started)"),
+        ),
+        not_reported(
+            "an existing `tree/main` directory",
+            &format!("[t]({TREE}/docs/sub/)"),
+        ),
+        not_reported(
+            "`?plain=1#L5`",
+            &format!("[p]({BLOB}/docs/guide.md?plain=1#L5)"),
+        ),
+        not_reported(
+            "a `blob/v0.5.0/` URL to a missing file",
+            "[v](https://github.com/lasrod/libSACM/blob/v0.5.0/docs/missing.md)",
+        ),
+        not_reported("another site", "[s](https://example.com/docs/missing.md)"),
+        not_reported("`mailto:`", "[m](mailto:maintainer@example.com)"),
+        not_reported("a link in a code span", "`[c](missing.md)`"),
+        not_reported("a link in fenced code", "```text\n[c](missing.md)\n```"),
+        not_reported("the reference definition", "[missing-ref]: missing-ref.md"),
+        reported(
+            "a link that leaves the repository and names a tracked file's name",
+            "[o](../../README.md)".into(),
+            "../../README.md",
+        ),
+        not_reported(
+            "a heading with `-` and `_`",
+            "[h](guide.md#lib_doc-017-rules)",
+        ),
+        not_reported("an e-mail autolink", "<user@example.com>"),
+    ];
+
+    // The linking document: the cases' blocks, one blank line apart; each
+    // case's lines are recorded.
+    let mut doc = String::new();
+    let mut lines_of: Vec<std::ops::RangeInclusive<usize>> = Vec::new();
+    let mut next = 1;
+    for (_, block, _) in &cases {
+        if !doc.is_empty() {
+            doc.push_str("\n\n");
+            next += 1;
+        }
+        let count = block.lines().count();
+        lines_of.push(next..=next + count - 1);
+        next += count;
+        doc.push_str(block);
+    }
+    doc.push('\n');
+
+    let rust = format!(
+        "//! The XMI module.\n\
+         //!\n\
+         //! See <{BLOB}/docs/guide.md> and the\n\
+         //! [missing page]({BLOB}/docs/missing-from-rust.md).\n\
+         //! A relative [link](missing.md) is not checked in Rust.\n\
+         // The docs: {TREE}/docs/sub\n\
+         const GUIDE: &str = \"{BLOB}/docs/guide.md\";\n\
+         //! The page {BLOB}/docs/missing-sentence.md.\n\
+         // Gone: {TREE}/docs/no-such-dir\n"
+    );
+    let rust_dest = format!("{BLOB}/docs/missing-from-rust.md");
+    let rust_sentence = format!("{RUST}:8: {BLOB}/docs/missing-sentence.md");
+    let rust_tree = format!("{RUST}:9: {TREE}/docs/no-such-dir");
+    let rooted_from_root = "README.md:3: /docs/guide.md".to_owned();
+    let outside_crate_sources = [
+        "xtask/src/sub/main.rs",
+        "crates/sacm/tests/x.rs",
+        "crates/sacm/src/data.txt",
+        "tools/sacm/src/lib.rs",
+    ];
+
+    let mut files: BTreeMap<&str, String> = [
+        (TEMPLATE, "[m](../slices/NNNN-name.md)\n".to_owned()),
+        ("README.md", "# libSACM\n\n[g](/docs/guide.md)\n".to_owned()),
+        ("crates/sacm/src/lib.rs", "//! The crate.\n".to_owned()),
+        (RUST, rust),
+        (GUIDE_DOC, guide.to_owned()),
+        (DOC, doc),
+        ("docs/slices/0001-first.md", "# Slice\n".to_owned()),
+        (NOTES, "[n](missing.md)\n".to_owned()),
+        ("docs/untracked.md", "# Untracked\n".to_owned()),
+        (OTHER_RUST, format!("// {BLOB}/docs/missing.md\n")),
+    ]
+    .into_iter()
+    .collect();
+    for file in outside_crate_sources {
+        files.insert(file, format!("// {BLOB}/docs/missing.md\n"));
+    }
+    let tracked: Vec<String> = files
+        .keys()
+        .filter(|path| **path != "docs/untracked.md")
+        .map(|path| (*path).to_owned())
+        .collect();
+    assert!(
+        tracked.windows(2).all(|w| w[0] < w[1]),
+        "LIB-DOC-017: the control's tracked files are sorted"
+    );
+
+    let found = broken_links(&tracked, &|path| files.get(path).cloned());
+
+    // Each reported case, exactly once.
+    let mut expected = vec![
+        rooted_from_root.clone(),
+        format!("{RUST}:4: {rust_dest}"),
+        rust_sentence.clone(),
+        rust_tree.clone(),
+    ];
+    for ((name, block, dest), lines) in cases.iter().zip(&lines_of) {
+        if let Some(dest) = dest {
+            let want = format!("{DOC}:{}: {dest}", lines.start());
+            let times = found.iter().filter(|f| **f == want).count();
+            assert_eq!(
+                times, 1,
+                "LIB-DOC-017: {name} (`{block}`) must be reported once as `{want}`; found {found:#?}"
+            );
+            expected.push(want);
+        }
+    }
+    let want = format!("{RUST}:4: {rust_dest}");
+    assert_eq!(
+        found.iter().filter(|f| **f == want).count(),
+        1,
+        "LIB-DOC-017: a missing `blob/main` file in a `.rs` file under crates/*/src/ must be \
+         reported once as `{want}`; found {found:#?}"
+    );
+    for (name, want) in [
+        (
+            "a `/`-rooted link to a tracked file from the root-level README.md",
+            &rooted_from_root,
+        ),
+        (
+            "a missing `blob/main` file at the end of a sentence in a `.rs` file, without the `.`",
+            &rust_sentence,
+        ),
+        (
+            "a missing `tree/main` directory in a `.rs` file",
+            &rust_tree,
+        ),
+    ] {
+        assert_eq!(
+            found.iter().filter(|f| *f == want).count(),
+            1,
+            "LIB-DOC-017: {name} must be reported once as `{want}`; found {found:#?}"
+        );
+    }
+
+    // No not-reported case, on any of its lines.
+    for ((name, block, dest), lines) in cases.iter().zip(&lines_of) {
+        if dest.is_none() {
+            for line in lines.clone() {
+                let prefix = format!("{DOC}:{line}:");
+                assert!(
+                    !found.iter().any(|f| f.starts_with(&prefix)),
+                    "LIB-DOC-017: {name} (`{block}`) must not be reported; found {found:#?}"
+                );
+            }
+        }
+    }
+    for (name, file) in [
+        ("a link in the skipped template", TEMPLATE),
+        ("a link in a file that is neither Markdown nor Rust", NOTES),
+        ("a URL in a `.rs` file outside crates/*/src/", OTHER_RUST),
+        ("a file that is not tracked", "docs/untracked.md"),
+        (
+            "a URL in a `.rs` file outside crates/*/src/",
+            outside_crate_sources[0],
+        ),
+        (
+            "a URL in a `.rs` file under crates/*/tests/",
+            outside_crate_sources[1],
+        ),
+        (
+            "a URL in a file under crates/*/src/ that is not Rust",
+            outside_crate_sources[2],
+        ),
+        (
+            "a URL in a `.rs` file under */src/ outside crates/",
+            outside_crate_sources[3],
+        ),
+    ] {
+        let prefix = format!("{file}:");
+        assert!(
+            !found.iter().any(|f| f.starts_with(&prefix)),
+            "LIB-DOC-017: {name} ({file}) must not be reported; found {found:#?}"
+        );
+    }
+    for line in [3, 5, 6, 7] {
+        let prefix = format!("{RUST}:{line}:");
+        assert!(
+            !found.iter().any(|f| f.starts_with(&prefix)),
+            "LIB-DOC-017: line {line} of {RUST} (an existing `blob/main` file or `tree/main` \
+             directory, or a relative link in Rust) must not be reported; found {found:#?}"
+        );
+    }
+
+    // Exactly these, in file order.
+    assert_eq!(
+        found, expected,
+        "LIB-DOC-017: the report must list exactly the broken links, by file in tracked order and \
+         by line within a file"
+    );
 }
