@@ -39,7 +39,7 @@ what that covers and how it is checked.
 
 | | |
 |---|---|
-| Released | 0.5.3, on 2026-12-06: 0.5.2 with faster writes, validation and deletes on large documents, a fix for generated ids that XMI metadata names, and releases published from CI with signed tags, SBOMs and build provenance. The API is pre-1.0 and not stable yet. |
+| Released | 0.6.0, on 2026-12-08: 0.5.3 hardened after a security review. Reads count their diagnostics against the size limit, validation output has a limit, and displayed text escapes control characters (breaking); ids can be checked as free or referenced, and each release's SBOM is attested. The API is pre-1.0 and not stable yet. |
 | Done | Milestones M0 to M8: the foundation through the compliance claims, the 1.0 candidate's API, guide, primer, examples, property tests, fuzzing, coverage and semver checks, then large cases. |
 | Next | 1.0, once consumers have tried 0.5. In progress: M9, security hardening ([evidence](docs/security/)). |
 
@@ -50,7 +50,7 @@ requirement by requirement; nothing else is claimed.
 
 ```toml
 [dependencies]
-sacm = "0.5"
+sacm = "0.6"
 ```
 
 The [crate documentation](https://docs.rs/sacm) has the entry points, a complete example

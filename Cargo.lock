@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "sacm"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "cap",
  "proptest",
@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "sacm-cli"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "clap",
  "sacm",

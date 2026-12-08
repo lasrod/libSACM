@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-08
+
 ### Breaking
 
 - A read of a document element in EMF's XMI namespace (`http://www.omg.org/XMI`) other than
