@@ -1,8 +1,8 @@
 ---
 slice: 0118
 name: release-mutants
-state: in-progress
-step: tests
+state: done
+step: closed
 rows: [LIB-QA-007]
 mode: pr
 ---
@@ -40,3 +40,6 @@ Quality rows: acceptance by the lead. docs/releasing.md step 3; ADR 0006 amendme
   by the unit test `a_removed_end_releases_an_id_no_more_often_than_it_was_counted` (backs
   LIB-SEC-013; a unit test, since through the reader the occurrences dropped always equal
   the tokens); kill confirmed by the lead under `+=`. Gate green.
+- 2026-12-09 verification (2ca2def): PASS
+  ([record](../verification/0118-release-mutants.md)); two stale sibling positions in triage
+  reasons fixed with the verifier's text; three wildcard rows' stale positions to follow-ups.
