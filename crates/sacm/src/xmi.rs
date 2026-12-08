@@ -777,8 +777,11 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///
 /// Both modes read under the [`Limits`] of [`ReadOptions::with_limits`]
 /// (LIB-SEC-003, LIB-SEC-007). A breach is [`ReadError::LimitExceeded`]
-/// (SACM-SEC-003). So the memory a read takes is bounded by the limits, not by
-/// the input's shape.
+/// (SACM-SEC-003).
+///
+/// The limits bound what a read keeps, except the fixed size of each diagnostic
+/// it emits, which is not counted (finding F16): the peaks below depend on the
+/// input's shape.
 ///
 /// | Limit | Default | Checked |
 /// |---|---|---|

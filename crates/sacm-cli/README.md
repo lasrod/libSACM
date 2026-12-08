@@ -23,7 +23,8 @@ sacm 0.5.3 (SACM 2.3)
 
 The CLI reads with the default `Limits` and no subclass declarations; use the library to
 raise the limits or declare subclasses. It stops reading a file one byte past the size
-limit. File names are printed with control and format characters escaped.
+limit. File names are printed with control and format characters and combining marks
+escaped.
 
 ## Exit codes
 
@@ -116,8 +117,8 @@ The contract (ADR 0023):
 - **Not stable:** message texts and the human format.
 - **stdout only.** Every result, an unreadable file included, is the JSON object on
   stdout, and stderr is empty. Only a usage error (exit 2) goes to stderr, as text.
-- **Escapes.** Besides the escapes JSON requires, control and format characters in a
-  string are written as `\uXXXX`; a parser returns the same string.
+- **Escapes.** Besides the escapes JSON requires, control and format characters and
+  combining marks in a string are written as `\uXXXX`; a parser returns the same string.
 
 ## `sacm roundtrip`
 
@@ -139,6 +140,7 @@ It prints `<file>: round trip ok`, or each problem and then
   - `<out>` keeps its permission bits, not its owner; a read-only `<out>` is refused.
   - A device, or a link to a file that does not exist, is written in place.
   - A killed `sacm` can leave a `.sacm-<process id>-<n>.tmp` file.
+  - On Windows, an alternate data stream (`-o file:stream`) is refused (exit 2).
 - **Output over the read limits is not checked** (exit 2). The strict form is indented, so
   a file written on few lines can grow past 32 MiB or 1,000,000 XML nodes; use the library
   to raise the limits.

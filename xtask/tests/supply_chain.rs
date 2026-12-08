@@ -8,8 +8,8 @@
 //! - LIB-QA-023: each release carries SBOMs and build provenance.
 //! - LIB-QA-024: the Scorecard workflow runs weekly and on `main`.
 //! - LIB-SEC-009: `docs/threat-model.md` covers each defence and the supply chain.
-//! - LIB-SEC-010: its `## OpenSSF Scorecard` table names real Scorecard checks,
-//!   with scores, and the two accepted gaps.
+//! - LIB-SEC-010: its `## OpenSSF Scorecard` dates the run, and its table names
+//!   real Scorecard checks, with scores, and the two accepted gaps.
 //! - LIB-SEC-015: it names the M9 defences beyond the read and the accepted
 //!   risks (slice 0110).
 //! - LIB-SEC-016: each finding of a security review record has one
@@ -1871,8 +1871,62 @@ fn link_destinations(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether `date` is a calendar date `YYYY-MM-DD` that exists in the
+/// Gregorian calendar.
+fn is_real_date(date: &str) -> bool {
+    let parts: Vec<&str> = date.split('-').collect();
+    let [year, month, day] = parts.as_slice() else {
+        return false;
+    };
+    let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
+    if !(digits(year, 4) && digits(month, 2) && digits(day, 2)) {
+        return false;
+    }
+    let (Ok(year), Ok(month), Ok(day)) =
+        (year.parse::<u16>(), month.parse::<u8>(), day.parse::<u8>())
+    else {
+        return false;
+    };
+    // February has 29 days in a year divisible by 4, except a century not
+    // divisible by 400.
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
+}
+
+/// The date of the first line of `section` before its first table that
+/// starts `On YYYY-MM-DD`: four, two and two digits, a real date or not.
+fn scorecard_dated_line(section: &str) -> Option<&str> {
+    section
+        .lines()
+        .map(str::trim)
+        .take_while(|line| !line.starts_with('|'))
+        .find_map(|line| {
+            let rest = line.strip_prefix("On ")?;
+            let date = rest
+                .split(|c: char| !(c.is_ascii_digit() || c == '-'))
+                .next()?;
+            let shape = date.len() == 10
+                && date.char_indices().all(|(i, c)| {
+                    if i == 4 || i == 7 {
+                        c == '-'
+                    } else {
+                        c.is_ascii_digit()
+                    }
+                });
+            shape.then_some(date)
+        })
+}
+
 /// The problems of the threat model's `## OpenSSF Scorecard` section, its
-/// text `section`: the viewer link, then the table (its header, a row per
+/// text `section`: the viewer link, then a line before the table that starts
+/// `On YYYY-MM-DD` with a real date, then the table (its header, a row per
 /// check below 10 with a whole-number score and a Why), then the accepted
 /// gaps. Without a table, or with another header, the rows are not read.
 fn scorecard_section_problems(section: &str) -> Vec<String> {
@@ -1884,6 +1938,15 @@ fn scorecard_section_problems(section: &str) -> Vec<String> {
             .any(|dest| dest == SCORECARD_VIEWER),
         format!("the section does not link {SCORECARD_VIEWER}"),
     );
+    match scorecard_dated_line(section) {
+        None => problems
+            .push("the section has no line starting `On YYYY-MM-DD` before its table".to_owned()),
+        Some(date) => require(
+            &mut problems,
+            is_real_date(date),
+            format!("the dated line's `{date}` is not a real date"),
+        ),
+    }
     let rows = table_rows(section);
     let Some((header, rows)) = rows.split_first() else {
         problems.push("the section has no table".to_owned());
@@ -1950,8 +2013,9 @@ fn lib_sec_010_the_scorecard_section_names_real_checks_and_the_accepted_gaps() {
     };
     assert!(
         problems.is_empty(),
-        "LIB-SEC-010: {THREAT_MODEL}'s `## OpenSSF Scorecard` must link the viewer and list, in \
-         a `Check | Score | Why` table, real Scorecard checks, each once, with a score from -1 \
+        "LIB-SEC-010: {THREAT_MODEL}'s `## OpenSSF Scorecard` must link the viewer, date the \
+         run on a line starting `On YYYY-MM-DD` (a real date) before the table, and list, in a \
+         `Check | Score | Why` table, real Scorecard checks, each once, with a score from -1 \
          to 10 and a Why; Code-Review and Contributors are `Accepted`. Found: {problems:#?}"
     );
 }
@@ -1964,15 +2028,26 @@ fn lib_sec_010_the_scorecard_check_reports_each_wrong_section() {
     const CODE_REVIEW: &str = "| Code-Review | 0 | Accepted: one maintainer merges |";
     const CONTRIBUTORS: &str = "| Contributors | 0 | Accepted: one maintainer |";
     const SAST: &str = "| SAST | 0 | CodeQL from 2026-12-06 |";
-    let good = format!("{LINK}\n\n{HEADER}\n{CODE_REVIEW}\n{CONTRIBUTORS}\n{SAST}\n");
+    const DATED: &str = "On 2026-12-08 the run scored 7.7.";
+    let good = format!("{LINK}\n{DATED}\n\n{HEADER}\n{CODE_REVIEW}\n{CONTRIBUTORS}\n{SAST}\n");
     assert_eq!(
         scorecard_section_problems(&good),
         Vec::<String>::new(),
-        "LIB-SEC-010: a section with the viewer link, the header and real checks, the accepted \
-         gaps among them, has no problem"
+        "LIB-SEC-010: a section with the viewer link, a dated line, the header and real checks, \
+         the accepted gaps among them, has no problem"
     );
 
-    let mutations: [(&str, String, &[&str]); 11] = [
+    let mutations: [(&str, String, &[&str]); 13] = [
+        (
+            "no dated line",
+            good.replace(&format!("{DATED}\n"), ""),
+            &["`On YYYY-MM-DD`"],
+        ),
+        (
+            "the date `2026-13-08`",
+            good.replace("On 2026-12-08", "On 2026-13-08"),
+            &["`2026-13-08`", "not a real date"],
+        ),
         (
             "SAST renamed `Fuzz`",
             good.replace("| SAST |", "| Fuzz |"),
@@ -3901,7 +3976,8 @@ const ADVISORIES_GOLDEN: &str = r#"name: advisories
 # LIB-QA-032: daily, and on demand, cargo-deny checks the workspace's lockfile and the
 # fuzz crate's against the RustSec advisories (and for yanked crates), so an advisory
 # published between pull requests is seen within a day. A failed run notifies the
-# maintainer; the fix is a dependency update through a pull request.
+# maintainer; the fix, through a pull request, is a dependency update or, when libSACM is
+# not affected, an ignore of the advisory in `deny.toml` with the reason (SECURITY.md).
 on:
   schedule:
     - cron: "30 5 * * *"

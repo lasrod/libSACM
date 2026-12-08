@@ -3,7 +3,8 @@ name: advisories
 # LIB-QA-032: daily, and on demand, cargo-deny checks the workspace's lockfile and the
 # fuzz crate's against the RustSec advisories (and for yanked crates), so an advisory
 # published between pull requests is seen within a day. A failed run notifies the
-# maintainer; the fix is a dependency update through a pull request.
+# maintainer; the fix, through a pull request, is a dependency update or, when libSACM is
+# not affected, an ignore of the advisory in `deny.toml` with the reason (SECURITY.md).
 on:
   schedule:
     - cron: "30 5 * * *"

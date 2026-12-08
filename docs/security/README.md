@@ -10,7 +10,7 @@ Where to find what libSACM claims about security, and the evidence for each clai
 | What has been reviewed, and what was found? | The review records below |
 | Which OWASP guidance is met, not applicable or still open? | [owasp.md](owasp.md) |
 | What does libSACM answer to the OpenSSF Best Practices criteria? | [openssf-best-practices.md](openssf-best-practices.md) |
-| Which requirement covers a defence, and is it verified? | The `LIB-SEC-*` and `LIB-QA-*` rows of the [functionality matrix](../matrix/functionality-matrix.md) |
+| Which requirement covers a defence, and is it verified? | The rows the [threat model](../threat-model.md) and [owasp.md](owasp.md) cite, in the [functionality matrix](../matrix/functionality-matrix.md) |
 | What shows a row is met? | Its tests, named in the row, and its record in [verification/](../verification/) |
 
 ## Review records
@@ -21,9 +21,10 @@ Where to find what libSACM claims about security, and the evidence for each clai
 
 ## How evidence is kept
 
-- **One finding, one disposition.** Each finding is fixed under a matrix row, or accepted
-  with the reason in the threat model. The review record lists which.
+- **One finding, one disposition.** Each finding is fixed under a matrix row, accepted with
+  the reason in the threat model, or planned. The review record lists which.
 - **A fix starts with a failing test.** The test reproduces the finding before the code
   changes, and an independent verifier checks the fix against it.
-- **Records are history.** A review record is not rewritten; only its dispositions table is
-  brought up to date as rows are verified.
+- **Records are history.** A review record is not rewritten: afterwards only its
+  dispositions table is brought up to date as rows are verified, and its "Also found while
+  fixing" list gains items.
