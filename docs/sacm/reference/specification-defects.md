@@ -4,7 +4,7 @@
 > clause-level validation in its C++ SACM library. Statements about "Assurance Forge"
 > or "the library" below describe that implementation. This crate's own resolutions
 > are in [decisions.md](../decisions.md); links to other assurance-forge documents
-> resolve in that repository.
+> point to that repository at that commit.
 
 # SACM 2.3 specification defects found by implementation
 
@@ -15,8 +15,8 @@ against the clause, which is a different exercise from reading it.
 
 This page is **input to the OMG submission**, not a description of Assurance
 Forge. What the library does about each one is recorded in
-[decisions and questions](decisions.md); what it validates is
-in the [conformance matrix](sacm-conformance-matrix.md). Prepared for
+[decisions and questions][af-decisions]; what it validates is
+in the [conformance matrix][af-conformance]. Prepared for
 [#200](https://github.com/lasrod/assurance-forge/issues/200).
 
 Every quotation is from the published PDF unless marked otherwise.
@@ -135,7 +135,7 @@ MultiLangString (ADR 0034 amendment 1).
 
 Found by holding the text against `ptc/22-03-13` attribute by attribute. Listed
 with the direction Assurance Forge resolved them and why, in
-[the metamodel inventory](sacm-2.3-metamodel-inventory.md).
+[the metamodel inventory][af-inventory].
 
 These six plus `Resource.location` (D5, reported separately because its
 consequence is different in kind) are the seven the completeness audit found.
@@ -576,6 +576,13 @@ Difference's `target`.
 
 ## Related
 
-- [GSN / SACM metamodel gaps](sacm-gsn-metamodel-gaps.md) — the GSN v3 side, for the SCSC ACWG.
-- [SACM 2.4 watch](sacm-2.4-watch.md) — the RTF issues that would change this.
-- [Decisions and questions](decisions.md) — what the library does about each defect.
+- [GSN / SACM metamodel gaps][af-gsn-gaps] — the GSN v3 side, for the SCSC ACWG.
+- [SACM 2.4 watch][af-24-watch] — the RTF issues that would change this.
+- [Decisions and questions][af-decisions] — what the library does about each defect.
+- [This crate's decisions](../decisions.md) — what libSACM does about each defect.
+
+[af-decisions]: https://github.com/lasrod/assurance-forge/blob/0f5187099be1c28fc725cb0f381afc695a135c89/docs/sacm/sacm-decisions-and-questions.md
+[af-conformance]: https://github.com/lasrod/assurance-forge/blob/0f5187099be1c28fc725cb0f381afc695a135c89/docs/sacm/sacm-conformance-matrix.md
+[af-inventory]: https://github.com/lasrod/assurance-forge/blob/0f5187099be1c28fc725cb0f381afc695a135c89/docs/sacm/sacm-2.3-metamodel-inventory.md
+[af-gsn-gaps]: https://github.com/lasrod/assurance-forge/blob/0f5187099be1c28fc725cb0f381afc695a135c89/docs/sacm/sacm-gsn-metamodel-gaps.md
+[af-24-watch]: https://github.com/lasrod/assurance-forge/blob/0f5187099be1c28fc725cb0f381afc695a135c89/docs/sacm/sacm-2.4-watch.md
