@@ -30,6 +30,12 @@ All notable changes to this project are documented here. The format follows
 - `-o` is refused when the output's directory does not allow creating a file, and on Windows
   for an alternate data stream (`file:stream`); a replaced output keeps its permission bits,
   not its owner [LIB-CLI-008].
+- A read counts 160 bytes against its size limit for each diagnostic it keeps, besides the
+  diagnostic's text, in both modes, so at the default limits it keeps at most 209,715
+  diagnostics. An input whose diagnostics pass the limit is refused with
+  `SACM-SEC-003/kept-text`: 999,998 preserved `<x/>` in one package (4 MB), which 0.5.3 read
+  at 1,326 MiB, are refused at the 188,509th. An application that sets the size limit close
+  to its files' size may need to raise it [LIB-SEC-022].
 
 ### Added
 

@@ -1,4 +1,4 @@
-//! The read limits (LIB-SEC-003, LIB-SEC-007; ADR 0041 D1, D2, amendments 1 and 2).
+//! The read limits (LIB-SEC-003, LIB-SEC-007, LIB-SEC-022; ADR 0041 D1, D2, amendments 1, 2 and 4).
 //!
 //! - **[`Limits`] and [`Limit`].** What a caller sets, and which limit a refusal names.
 //! - **The pre-parse scan.** It checks the nesting depth, the namespace bindings in
@@ -47,7 +47,7 @@ use crate::model::{Document, ElementId};
 ///
 /// | Limit | Default | Checked |
 /// |---|---|---|
-/// | [`max_input_bytes`](Self::max_input_bytes) | 33,554,432 (32 MiB) | on the input's bytes, first; and, in one budget, on what the read keeps besides the parsed tree: the namespace text preserved content keeps, as each element or attribute is kept, and the text of each diagnostic, where it is emitted |
+/// | [`max_input_bytes`](Self::max_input_bytes) | 33,554,432 (32 MiB) | on the input's bytes, first; and, in one budget, on what the read keeps besides the parsed tree: the namespace text preserved content keeps, as each element or attribute is kept, and each diagnostic, 160 bytes and its text, where it is emitted |
 /// | [`max_depth`](Self::max_depth) | 256 | by a scan before parsing, at each start tag; the document element is depth 1. And as resolved, once every root is read: a root that a same-file proxy moves takes the proxy's depth, and its tree shifts with it (SACM23-XMI-030). And on the written form, at each written start tag |
 /// | [`max_nodes`](Self::max_nodes) | 1,000,000 | by the parser, for its nodes; by the scan, for the bindings in scope at the elements that declare one |
 /// | [`max_namespace_bindings`](Self::max_namespace_bindings) | 256 | by the scan, at each start tag: one per prefix in scope, the default namespace counted, `xml` not. And on the written form, after the depth |
@@ -61,10 +61,10 @@ use crate::model::{Document, ElementId};
 /// - **The size and node limits are each file's own,** namespace copies
 ///   included: a written file can be larger, and reads back under limits that
 ///   admit it (ADR 0041 D3).
-/// - **Memory.** The size, depth, binding and node limits bound the parsed tree,
-///   and the budget below bounds the text a read keeps; a diagnostic's fixed size
-///   is not counted (finding F16). The bindings in scope that the parser copies
-///   count against the node limit.
+/// - **Memory.** The size, depth, binding and node limits bound the parsed tree, and the
+///   budget below bounds the namespace text and the diagnostics a read keeps. Preserved
+///   elements and attributes are counted by their namespace text only (LIB-SEC-023). The
+///   bindings in scope that the parser copies count against the node limit.
 /// - **Time.** The attribute limit bounds it: the parser checks each attribute of
 ///   an element against the earlier ones, so at the default it makes at most 255
 ///   comparisons per attribute (LIB-SEC-007).
@@ -74,9 +74,10 @@ use crate::model::{Document, ElementId};
 /// - **Kept namespace text** (`SACM-SEC-003/kept-namespaces`): the bytes of each
 ///   namespace URI a kept name holds, and `prefix + URI + 10` for each binding
 ///   preserved content keeps, counted as each element or attribute is kept.
-/// - **Kept diagnostic text** (`SACM-SEC-003/kept-text`): the bytes of each
-///   emitted diagnostic's text arguments and of its affected ids, counted where
-///   it is emitted.
+/// - **Kept diagnostics** (`SACM-SEC-003/kept-text`): 160 bytes for each emitted diagnostic, about
+///   the size of a [`Diagnostic`] itself, and the bytes of its text arguments and of its affected
+///   ids, counted as one sum where it is emitted. So a read keeps at most `max_input_bytes / 160`
+///   diagnostics, 209,715 at the defaults (LIB-SEC-022, ADR 0041 amendment 4).
 /// - **Not counted on its own:** a diagnostic's rendered message, which repeats
 ///   those arguments, escaped, up to six times their size. A few templates
 ///   render an argument twice.
@@ -150,8 +151,28 @@ impl Limits {
     /// These limits, refusing input of more than `bytes` bytes.
     ///
     /// What the read keeps besides the parsed tree, the namespace text of
-    /// preserved content and the text of its diagnostics, is counted against
-    /// the same limit, in one budget.
+    /// preserved content and its diagnostics, 160 bytes each and their text,
+    /// is counted against the same limit, in one budget.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sacm::xmi::{self, Limits, ReadOptions};
+    ///
+    /// // Ten preserved `<x/>`: each keeps a diagnostic, which counts 160 bytes
+    /// // and its 18 bytes of text: `x`, `ArgumentPackage`, and `p` twice.
+    /// let input = format!(
+    ///     r#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301"
+    ///     xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmi:id="p">{}</sacm:ArgumentPackage>"#,
+    ///     "<x/>".repeat(10)
+    /// );
+    /// let under = |bytes| ReadOptions::default().with_limits(Limits::default().with_max_input_bytes(bytes));
+    /// let error = xmi::read(input.as_bytes(), &under(1_779)).unwrap_err();
+    /// assert_eq!(error.template(), "SACM-SEC-003/kept-text");
+    /// let output = xmi::read(input.as_bytes(), &under(1_780))?;
+    /// assert_eq!(output.diagnostics().len(), 10);
+    /// # Ok::<(), sacm::xmi::ReadError>(())
+    /// ```
     #[must_use]
     pub fn with_max_input_bytes(mut self, bytes: u64) -> Self {
         self.max_input_bytes = bytes;
@@ -224,8 +245,8 @@ impl Limits {
 
     /// The most bytes of input, and of what a read keeps besides the parsed tree.
     ///
-    /// What it keeps is the namespace text of preserved content and the text of
-    /// its diagnostics.
+    /// What it keeps is the namespace text of preserved content and its
+    /// diagnostics, 160 bytes each and their text.
     #[must_use]
     pub fn max_input_bytes(&self) -> u64 {
         self.max_input_bytes
@@ -357,13 +378,20 @@ pub(super) fn check_size(input: &[u8], limits: &Limits) -> Result<(), ReadError>
     Ok(())
 }
 
+/// What each diagnostic a read keeps counts against the budget besides its
+/// text: 160 bytes, the size of a [`Diagnostic`] on a 64-bit target
+/// (LIB-SEC-022, ADR 0041 amendment 4). A constant, not `size_of`, so that a
+/// read keeps or refuses the same input on every target.
+const DIAGNOSTIC_BYTES: u64 = 160;
+
 /// What a read keeps besides the parsed tree, counted in one budget against
-/// the size limit (LIB-SEC-003; ADR 0041 D2, amendment 1): the namespace
-/// text that preserved content keeps, each URI and binding as it is kept,
-/// and the text of every diagnostic as it is emitted, which is the bytes of
-/// its text arguments and of its affected ids. A diagnostic's rendered
-/// message repeats its text arguments and is not counted on its own; a few
-/// templates render an argument twice. The count never decreases.
+/// the size limit (LIB-SEC-003, LIB-SEC-022; ADR 0041 D2, amendments 1 and
+/// 4): the namespace text that preserved content keeps, each URI and binding
+/// as it is kept, and every diagnostic as it is emitted: [`DIAGNOSTIC_BYTES`]
+/// and the bytes of its text arguments and of its affected ids. A
+/// diagnostic's rendered message repeats its text arguments and is not
+/// counted on its own; a few templates render an argument twice. The count
+/// never decreases.
 pub(super) struct Budget<'t> {
     /// The text the read is of, which a refusal is located in.
     text: &'t str,
@@ -390,15 +418,16 @@ impl<'t> Budget<'t> {
         self.keep(bytes, offset, &template::SEC_003_KEPT_NAMESPACES)
     }
 
-    /// Counts the text of `diagnostic`, emitted at byte `offset`, and
-    /// refuses it there (`SACM-SEC-003/kept-text`) once the budget passes the
-    /// limit.
+    /// Counts `diagnostic`, emitted at byte `offset`: [`DIAGNOSTIC_BYTES`]
+    /// and its text, as one sum. Refuses it there (`SACM-SEC-003/kept-text`)
+    /// once the budget passes the limit.
     pub(super) fn keep_diagnostic(
         &self,
         diagnostic: &Diagnostic,
         offset: usize,
     ) -> Result<(), ReadError> {
-        self.keep(text_bytes(diagnostic), offset, &template::SEC_003_KEPT_TEXT)
+        let bytes = DIAGNOSTIC_BYTES.saturating_add(text_bytes(diagnostic));
+        self.keep(bytes, offset, &template::SEC_003_KEPT_TEXT)
     }
 
     /// Adds `bytes` at byte `offset`, refusing with `template` once the
@@ -1064,12 +1093,13 @@ mod tests {
             vec![Argument::prose("error", "four")],
         );
         assert_eq!(super::text_bytes(&prose), 4);
-        // The budget refuses at the first count that passes the limit.
+        // The budget counts a diagnostic's 160 bytes and its text as one sum,
+        // and refuses at the first count that passes the limit.
         let text = "<a/>";
-        let budget = super::Budget::new(text, &Limits::default().with_max_input_bytes(12));
+        let budget = super::Budget::new(text, &Limits::default().with_max_input_bytes(172));
         assert!(budget.keep_diagnostic(&diagnostic, 0).is_ok());
         assert!(budget.keep_namespace_text(1, 0).is_err());
-        assert_eq!(budget.kept(), 13);
+        assert_eq!(budget.kept(), 173);
     }
 
     /// A document the tolerant write refuses has no written form to check,

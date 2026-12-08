@@ -1,7 +1,7 @@
 # OWASP mapping
 
 What OWASP guidance asks of an XML parser library and its build chain, and what libSACM does
-about each item. On 2026-12-08: 114 items, 82 met, 25 not applicable, 7 gaps.
+about each item. On 2026-12-08: 114 items, 83 met, 25 not applicable, 6 gaps.
 
 | Reference | Items | Met | Not applicable | Gap |
 |---|---|---|---|---|
@@ -9,8 +9,8 @@ about each item. On 2026-12-08: 114 items, 82 met, 25 not applicable, 7 gaps.
 | XML External Entity Prevention Cheat Sheet | 5 | 3 | 2 | 0 |
 | Top 10 CI/CD Security Risks | 10 | 7 | 0 | 3 |
 | SCVS 1.0, level 1 | 36 | 30 | 4 | 2 |
-| ASVS 5.0 | 45 | 27 | 17 | 1 |
-| Total | 114 | 82 | 25 | 7 |
+| ASVS 5.0 | 45 | 28 | 17 | 0 |
+| Total | 114 | 83 | 25 | 6 |
 
 ## How to read this page
 
@@ -164,7 +164,7 @@ chapters apply. Levels 1 and 2 are mapped; a level 3 requirement is listed only 
 | V15.2.1 | Met | cargo-deny fails every pull request, and a daily job, while a dependency has an advisory; SECURITY.md gives 14 days to update it or ignore it with the reason | LIB-QA-003, LIB-QA-032. By review: SECURITY.md, "Dependency updates", read on 2026-12-08 |
 | V15.1.2 | Met | An SBOM of each crate with every release; crates.io is the only source | LIB-QA-023, LIB-QA-003 |
 | V15.1.3 | Met | The threat model lists what costs time or memory, each limit, and what has none | LIB-SEC-009, LIB-SEC-015 |
-| V15.2.2 | Gap | A read is limited in size, depth, nodes, bindings and attributes; validation output is limited; setting a kept reference end takes time linear in its ids and the element's kept references, and a delete releases each id in one pass over its referrers, and holds each holder's id once. Missing: a bound on the fixed size of a read's diagnostics, in either mode, which can take far more memory than the input (finding F16) | LIB-SEC-003, LIB-SEC-012, LIB-SEC-013, LIB-SEC-017 |
+| V15.2.2 | Met | A read is limited in size, depth, nodes, bindings and attributes, and what it keeps besides the parsed tree, each diagnostic included, counts against the size limit; `xmi::read` records the peaks at the defaults. Preserved elements and attributes count by their namespace text only, within the node and attribute limits; LIB-SEC-023 (not yet verified) would count their structures too. Validation output is limited; setting a kept reference end takes time linear in its ids and the element's kept references, and a delete releases each id in one pass over its referrers, and holds each holder's id once | LIB-SEC-003, LIB-SEC-022 (not yet verified), LIB-SEC-012, LIB-SEC-013, LIB-SEC-017 |
 | V15.2.3 | Met | The published crates hold no tests and no test data; `test-support` is a feature, off by default | LIB-QA-005 |
 | V15.2.4 (level 3) | Met | Unknown registries and git sources are denied, so no dependency can come from elsewhere | LIB-QA-003 |
 | Rest of V15: V15.3.1 to V15.3.7 | Not applicable | No data objects served to users, no outbound call, no request parameters, no JavaScript; Rust is statically typed | LIB-QA-027 |
@@ -184,7 +184,6 @@ chapters apply. Levels 1 and 2 are mapped; a level 3 requirement is listed only 
 | CICD-SEC-10: Insufficient Logging and Visibility | Low | A copy of logs, or alerting, outside GitHub | Accepted: one repository, and its logs are public |
 | 2.8 SBOM is analyzed for risk | Low | A vulnerability scan of the SBOM itself | Later: scan each SBOM in `release.yml` before it is attested |
 | 4.18 Package manager does not execute component code | Low | Nothing libSACM can add: Cargo builds this way | Accepted: few dependencies, a seven-day wait, and no token where code is built |
-| V15.2.2 | Low | A bound on the fixed size of a read's diagnostics, in either mode (F16) | Planned: measure first; LIB-SEC-022 (not yet verified); see [review-2026-12-07.md](review-2026-12-07.md) |
 
 ## Sources
 

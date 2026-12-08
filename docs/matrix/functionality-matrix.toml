@@ -6228,7 +6228,7 @@ acceptance = [
   "`lib_sec_003_the_node_limit_is_the_parsers_and_has_no_location`: with `max_nodes = k`, a document of exactly k roxmltree nodes reads; k+1 is `LimitExceeded { Nodes, max: k, location: None }`, template `SACM-SEC-003/nodes`. Nodes are the document node, each element, each text node and each comment or PI. `<r/>` is 2 nodes.",
   "`lib_sec_003_bindings_in_scope_count_one_per_prefix`: With `max_namespace_bindings = 2`, a root declaring `sacm` and `xmi` reads. A child declaring `xmlns:v` is refused at its `<` with `NamespaceBindings`, template `SACM-SEC-003/namespace-bindings`. Redeclaring an in-scope prefix adds nothing, a sibling's bindings do not count, `xmlns=\"\"` counts, and `xml` does not.",
   "`lib_sec_003_namespace_copies_count_against_the_node_limit`: in `<r xmlns:a=\"u\"><x xmlns:b=\"v\"/></r>` the copies are 1 + 2 = 3. With `max_nodes = 2` it is `LimitExceeded { Nodes, max: 2 }` at `<x`, template `SACM-SEC-003/namespace-copies`.",
-  "`lib_sec_003_kept_namespace_text_counts_against_the_size_limit`: Setup: a pinned ArgumentPackage root declares `xmlns:v=\"urn:a-namespace-of-forty-characters-long-x\"` and has 10 `<v:x/>` children, read with `max_input_bytes = input.len()`. It is `LimitExceeded { InputBytes }`, template `SACM-SEC-003/kept-namespaces`, at the `<` of the child where the count passes the limit, in both modes. With the one budget (ADR 0041 amendment 1) each child keeps 95 bytes of namespace text and 20 of diagnostic text: the exact total, 1,150, reads; 1,149 is `kept-text` and 1,129 is `kept-namespaces` at the tenth `<v:x`.",
+  "`lib_sec_003_kept_namespace_text_counts_against_the_size_limit`: Setup: a pinned ArgumentPackage root declares `xmlns:v=\"urn:a-namespace-of-forty-characters-long-x\"` and has 10 `<v:x/>` children (269 bytes). With the one budget (ADR 0041 amendments 1 and 4) each child keeps 95 bytes of namespace text, then its diagnostic counts 180 (20 of text and 160): under `max_input_bytes = input.len()` it is `LimitExceeded { InputBytes }`, template `SACM-SEC-003/kept-text`, at the first `<v:x`, in both modes; the exact total, 2,750, reads; 2,749 is `kept-text` and 2,569 is `kept-namespaces` at the tenth `<v:x`.",
   "`lib_sec_003_65536_namespace_prefixes_are_sacm_sec_002_without_a_location`: a root with 65,536 children, each declaring a distinct `xmlns:pN=\"u\"`, is `Unsupported`, code SACM-SEC-002, template `SACM-SEC-002/namespaces`, `location() == None`, in both modes.",
   "`lib_sec_003_a_breach_is_the_same_in_both_modes`: items 2 to 7 give `==` errors in strict and tolerant mode.",
   "`lib_sec_003_the_default_edges`: at the defaults, 32 MiB + 1 bytes of `b' '` is `InputBytes`; depth 256 reads and 257 does not; 256 bindings in scope read and 257 do not.",
@@ -6244,7 +6244,7 @@ acceptance = [
 ]
 status = "verified"
 verification = "docs/verification/0072-reader-front-end.md"
-notes = "The maintainer lowered the defaults on 2026-11-19 from 128 MiB and 8M nodes to 32 MiB and 1M nodes, after the builder measured about 10 GiB peak for 8M preserved nodes. Slice 0077: `Limits::max_attributes` and `Limit::Attributes` (LIB-SEC-007); this row's tests are unchanged and pass; re-checked by verification 0077."
+notes = "The maintainer lowered the defaults on 2026-11-19 from 128 MiB and 8M nodes to 32 MiB and 1M nodes, after the builder measured about 10 GiB peak for 8M preserved nodes. Slice 0077: `Limits::max_attributes` and `Limit::Attributes` (LIB-SEC-007); this row's tests are unchanged and pass; re-checked by verification 0077. Slice 0117: each kept diagnostic counts 160 bytes besides its text (LIB-SEC-022, ADR 0041 amendment 4); the tests that count diagnostics move by 160 each; re-checked by verification 0117."
 depends_on = [
   "LIB-SEC-002",
   "LIB-API-017",
@@ -11185,13 +11185,41 @@ acceptance = [
 id = "LIB-SEC-022"
 area = "SEC"
 milestone = "M9"
-title = "What a read's diagnostics take is measured and bounded"
-requirement = "A test with a counting allocator reads, at the default limits and in both modes, 999,998 preserved empty elements and a file just under 32 MiB of Claims each holding 255 distinct unknown two-letter attributes; each read's peak live memory is at most a stated bound, recorded in `xmi::read` (\"# Limits\") beside the strict flat-Claims peak. `docs/threat-model.md` and `docs/security/owasp.md` (V15.2.2) state the bound, and F16 gets a disposition under this row."
-source = "security review 2026-12-07 F16; `xmi::read` \"# Limits\" (2026-11-29: 4 MB of preserved elements peaked at 1,326 MiB, a 33.4 MB strict read at 1,154 MiB); ADR 0041 amendment 1; OWASP ASVS 5.0 V15.2.2; M9 close audit 2026-12-08"
+title = "Each diagnostic a read keeps counts a fixed 160 bytes against the size limit"
+requirement = "A read counts, against the size limit, 160 bytes for each diagnostic it keeps, besides the bytes of its text arguments and affected ids, as one sum where the diagnostic is emitted, in both modes; the first diagnostic that passes the limit refuses the read there with `LimitExceeded { InputBytes }`, template `SACM-SEC-003/kept-text`, argument `max`. The 160 is a constant, the same on every target. So a read keeps at most `max_input_bytes / 160` diagnostics, 209,715 at the defaults. A test with a counting allocator reads, at the defaults and in both modes, the most diagnostics-heavy inputs of two shapes that the budget admits, 754 Claims of 254 unknown attributes and 188,508 preserved `<x/>`, and each peaks at no more than 320 MiB besides the input. `xmi::read` (\"# Limits\"), `Limits`, `docs/threat-model.md` and `docs/security/owasp.md` (V15.2.2) state the rule and the measured peaks, and F16 gets its disposition."
+source = "security review 2026-12-07 F16 (measured 2026-12-08 in slice 0117: 999,998 preserved `<x/>`, 4 MB, peaked at 1,249 MiB; 17.8 MB of Terms with 254 unknown attributes at 2,651 MiB; 32 MiB of strict Claims at 671 MiB; the corpus at most 508 diagnostics per file); ADR 0041 amendments 1 and 4; OWASP ASVS 5.0 V15.2.2 \"Verify that the application has implemented defenses against loss of availability due to functionality which is time-consuming or resource-demanding, based on the documented security decisions and strategies for this.\"; the lead's decision 2026-12-08 (slice 0117 log)"
+kind = "security"
+status = "implemented"
+depends_on = ["LIB-SEC-003", "LIB-SEC-007", "LIB-COMPAT-003"]
+code = ["crates/sacm/src/xmi/limits.rs", "crates/sacm/src/xmi/roots.rs", "crates/sacm/src/xmi.rs", "docs/adr/0041-read-limits-and-other-sacm-namespaces.md", "docs/threat-model.md", "docs/security/owasp.md", "docs/security/review-2026-12-07.md"]
+tests = [
+  "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_each_kept_diagnostic_counts_160_bytes_besides_its_text",
+  "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_the_fixed_cost_is_the_size_of_a_diagnostic_on_64_bit_targets",
+  "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_claims_of_254_unknown_attributes_are_refused_at_the_predicted_diagnostic",
+  "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_preserved_empty_elements_are_refused_at_the_predicted_diagnostic",
+  "crates/sacm/tests/diagnostic_budget_memory.rs::lib_sec_022_reads_whose_diagnostics_fill_the_budget_peak_within_320_mib",
+]
+acceptance = [
+  "`lib_sec_022_each_kept_diagnostic_counts_160_bytes_besides_its_text` (`tests/diagnostic_budget.rs`): a pinned ArgumentPackage `p` holding ten `<x/>` (196 bytes) gives each `<x/>` a SACM-XMI-003 diagnostic of 18 bytes of text, counted 178. Under `max_input_bytes` 355, 356, 889, 890 and 1,779 it is `LimitExceeded { InputBytes, max }`, template `SACM-SEC-003/kept-text`, arguments `[max]`, at line 1 at the `<` of `<x` 1, 2, 4, 5 and 9 (from 0), the same in both modes; 1,780 reads with ten `SACM-XMI-003/element-kept`. With the root id `ppppppppppp` (206 bytes; 38 bytes of text, counted 198), 395, 396, 989, 990 and 1,979 refuse at the same `<x` and 1,980 reads.",
+  "`lib_sec_022_the_fixed_cost_is_the_size_of_a_diagnostic_on_64_bit_targets`: on a 64-bit target `size_of::<Diagnostic>()` is 160; the charge is the same on every target (the previous item).",
+  "`lib_sec_022_claims_of_254_unknown_attributes_are_refused_at_the_predicted_diagnostic`: at the defaults, `p` holding 1,000 Claims `c000` to `c999`, each with the 254 unknown attributes `aa` to `eT` (letters `a`-`z` then `A`-`Z`, value empty), 1,578,156 bytes, is refused in both modes with `kept-text`, `max` 33,554,432, at line 1, column 1,191,337, the name `ep` of `c754`: each diagnostic counts 160 + 2 + 5 + 4 + 4 = 175, and 191,739 x 175 = 33,554,325 <= 33,554,432 < 33,554,500. Its first 754 Claims (1,189,968 bytes) read in both modes with 191,516 `SACM-XMI-003/attribute-kept`.",
+  "`lib_sec_022_preserved_empty_elements_are_refused_at_the_predicted_diagnostic`: at the defaults, `p` holding 999,998 `<x/>` (4,000,148 bytes) is refused in both modes with `kept-text`, `max` 33,554,432, at line 1, column 754,166, the 188,509th `<x`: 188,508 x 178 = 33,554,424 <= 33,554,432 < 33,554,602. `p` holding 188,508 `<x/>` (754,188 bytes) reads in both modes with 188,508 `SACM-XMI-003/element-kept`.",
+  "`lib_sec_022_reads_whose_diagnostics_fill_the_budget_peak_within_320_mib` (`tests/diagnostic_budget_memory.rs`, counting allocator, the file's only test): the two accepted inputs above, read at the defaults strict then tolerant, the Claims first, each peak at most 335,544,320 bytes above the live bytes before the read, the input built before it.",
+  "Docs: `xmi::read` (\"# Limits\") and `Limits` state the rule and 209,715, and the peak table is re-measured with the two inputs above and 22,549 preserved `<x>` of 256 attributes; `docs/threat-model.md`, `docs/security/owasp.md` (V15.2.2 Met) and the F16 disposition name this row; ADR 0041 amendment 4; CHANGELOG Breaking. LIB-SEC-003's tests that count diagnostics move by 160 per diagnostic and pass.",
+]
+notes = "Breaking, for 0.6.0. The structures that hold preserved content are not counted: LIB-SEC-023. Design: slice 0117 (saved by the lead in target/slice-0117-design.md)."
+
+[[row]]
+id = "LIB-SEC-023"
+area = "SEC"
+milestone = "M9"
+title = "What preserved content takes is counted in the read budget"
+requirement = "A read counts, against the size limit, a fixed cost for each element and attribute that preserved content keeps, besides the namespace text it counts today, in both modes, so that a read of preserved content at the default limits peaks at no more than a stated bound, recorded in `xmi::read` (\"# Limits\"). Measure first: what a kept element and a kept attribute take, and how much the real corpus keeps."
+source = "slice 0117 measurement (2026-12-08, `target/scratch/f16-measure`, counting allocator, release build): 22,549 preserved `<x>` of 256 attributes each, 33.6 MB, peaked at 966 MiB with 550 MiB of document, about 100 bytes per kept attribute and 520 per kept element; 32 MiB of plain strict Claims peaked at 671 MiB; ADR 0041 amendments 1 and 4; OWASP ASVS 5.0 V15.2.2"
 kind = "security"
 status = "candidate"
-depends_on = ["LIB-SEC-003", "LIB-SEC-007", "LIB-COMPAT-003"]
-notes = "Measure first (review-2026-12-07, Dispositions). If the attribute shape is far above the strict baseline, the budget also counts a fixed cost per diagnostic; that refuses inputs read today in both modes, a Breaking change, so decide before 0.6.0 or take it in a later minor. Run the real corpus (`cargo xtask fetch-corpus`) first to see how many diagnostics real files make."
+depends_on = ["LIB-SEC-022", "LIB-COMPAT-003"]
+notes = "Found while fixing F16 (LIB-SEC-022). The node and attribute limits already bound it, at about 1.4 times a plain strict read of the same size, so it is Low. A fixed cost per kept element or attribute refuses inputs read today in both modes, a Breaking change."
 
 [[row]]
 id = "LIB-QA-036"
