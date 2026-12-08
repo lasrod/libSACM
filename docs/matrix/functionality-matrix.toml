@@ -11244,9 +11244,15 @@ title = "The first release after 0.5.3 runs the comparisons and the SBOM attesta
 requirement = "The next release is published by `release.yml` with LIB-QA-033 and LIB-QA-034 in place: `github-release` passes its four `sha256sum --check` lines and signs the provenance and the two SBOM attestations, and for each crate downloaded from crates.io, `gh attestation verify <crate> --repo lasrod/libSACM` and the same with `--predicate-type https://cyclonedx.org/bom` pass."
 source = "docs/verification/0113-release-tooling.md, \"Unproven until a release\"; LIB-QA-025 (the same pattern for the first release from CI); M9 close audit 2026-12-08"
 kind = "quality"
-status = "candidate"
+status = "implemented"
 depends_on = ["LIB-QA-033", "LIB-QA-034"]
-notes = "Recorded once by the lead after the release (run URL and the verify outputs). Plan it with the 0.6.0 release."
+code = ["docs/threat-model.md", "docs/security/owasp.md"]
+tests = ["xtask/tests/release.rs::lib_qa_037_the_docs_date_the_sbom_attestations_from_0_6_0"]
+acceptance = [
+  "Recorded once by the verifier: `release.yml` run 48133986624, for the signed tag `v0.6.0` on `main` at f2ce207, passed `release checks`, `publish to crates.io` (after the maintainer approved `release`) and `GitHub release`. The `GitHub release` job's log shows each `sha256sum --check` line `OK`. `sacm` and `sacm-cli` 0.6.0 are on crates.io by trusted publishing, not yanked, and the release's `.crate` assets equal them byte for byte. For each `.crate` downloaded from static.crates.io, `gh attestation verify <crate> --repo lasrod/libSACM` and the same with `--predicate-type https://cyclonedx.org/bom` pass, with signer workflow `release.yml` at `refs/tags/v0.6.0`.",
+  "`lib_qa_037_the_docs_date_the_sbom_attestations_from_0_6_0` (`xtask/tests/release.rs`): neither `docs/threat-model.md` nor `docs/security/owasp.md` holds \"from the release after 0.5.3\"; the threat model's table row that starts `| Release contents |` and the OWASP page each name \"from 0.6.0\" for the SBOM attestation.",
+]
+notes = "Closed after release 0.6.0, the first release with SBOM attestations (slice 0119)."
 
 [[row]]
 id = "LIB-TOOL-026"

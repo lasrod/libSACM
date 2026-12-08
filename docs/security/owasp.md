@@ -68,13 +68,13 @@ about each item. On 2026-12-08: 114 items, 83 met, 25 not applicable, 6 gaps.
 | CICD-SEC-6: Insufficient Credential Hygiene | Met | The repository stores no credential. Publishing uses a 30-minute token from trusted publishing, and crates.io refuses API tokens for both crates. Secret scanning and push protection are on | LIB-QA-021, LIB-QA-025. By review: [review-2026-12-07.md](review-2026-12-07.md), "Settings checked" |
 | CICD-SEC-7: Insecure System Configuration | Met | Every job runs on a GitHub-hosted runner. The settings that guard releases are recorded in the review record, and OpenSSF Scorecard checks the repository weekly | LIB-QA-024. By review: [review-2026-12-07.md](review-2026-12-07.md), "Settings checked" |
 | CICD-SEC-8: Ungoverned Usage of 3rd Party Services | Gap | Third-party actions are pinned by commit and read before a bump. Missing: a record of the GitHub Apps and OAuth apps that can reach the repository | LIB-QA-020 |
-| CICD-SEC-9: Improper Artifact Integrity Validation | Met | Release tags are signed from 0.5.3. Later release jobs check the files against the SHA-256 the first job recorded. Each `.crate` has signed provenance from 0.5.3, and an attested SBOM from the release after it. What xtask fetches is hash-pinned | LIB-QA-022, LIB-QA-023, LIB-QA-033, LIB-QA-034, LIB-TOOL-002 |
+| CICD-SEC-9: Improper Artifact Integrity Validation | Met | Release tags are signed from 0.5.3. Later release jobs check the files against the SHA-256 the first job recorded. Each `.crate` has signed provenance from 0.5.3, and an attested SBOM from 0.6.0. What xtask fetches is hash-pinned | LIB-QA-022, LIB-QA-023, LIB-QA-033, LIB-QA-034, LIB-TOOL-002 |
 | CICD-SEC-10: Insufficient Logging and Visibility | Gap | GitHub keeps the workflow logs, the code scanning alerts and the audit log. A failed scheduled job notifies the maintainer. Missing: any copy or alerting outside GitHub | LIB-QA-024 |
 
 ## SCVS 1.0, level 1
 
 Every level 1 control of the six families. Higher levels are not assessed; the SBOM
-attestation (controls 2.4 and 2.5, level 2) is made from the release after 0.5.3 (LIB-QA-034).
+attestation (controls 2.4 and 2.5, level 2) is made from 0.6.0 (LIB-QA-034).
 
 | Item | Disposition | What libSACM does, or why not | Evidence |
 |---|---|---|---|
