@@ -472,3 +472,71 @@ fn lib_sec_022_preserved_empty_elements_are_refused_at_the_predicted_diagnostic(
         ELEMENT_KEPT,
     );
 }
+
+// --- 3. A diagnostic with no text --------------------------------------------------------
+
+#[test]
+fn lib_sec_022_an_info_diagnostic_with_no_text_or_affected_id_counts_160() {
+    let input = concat!(
+        "<xmi:XMI xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\"",
+        " xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" xmi:version=\"\">",
+        "<sacm:ArgumentPackage xmi:id=\"p\"><x/><x/></sacm:ArgumentPackage></xmi:XMI>",
+    );
+    assert_eq!(input.len(), 198, "{ROW}: setup: the size of the input");
+    // The empty `xmi:version` keeps one SACM-XMI-011 Info: its text argument
+    // `value` is empty and it affects no id, so it counts 160 and no text.
+    // Each `<x/>` then keeps one SACM-XMI-003 diagnostic: 160 and 18 of
+    // text (`x`, `ArgumentPackage`, `p` and the affected `p`).
+    let info = DIAGNOSTIC_BYTES;
+    let element = DIAGNOSTIC_BYTES + 1 + 15 + 1 + 1;
+    assert!(
+        info == 160 && element == 178,
+        "{ROW}: setup: what each diagnostic counts"
+    );
+    // 160 + 178 = 338 passes 337 at the first `<x`; 160 + 2 x 178 = 516
+    // passes 515 at the second and reads under 516.
+    assert!(
+        info + element == 338 && info + 2 * element == 516,
+        "{ROW}: setup: where the count passes"
+    );
+    let first = nth_offset(input, "<x/>", 0);
+    let second = nth_offset(input, "<x/>", 1);
+    assert_eq!(
+        (at_offset(first), at_offset(second)),
+        (at_offset(157), at_offset(161)),
+        "{ROW}: setup: the <x/> are at line 1, columns 158 and 162"
+    );
+    assert_kept_text_refusal(
+        "an empty xmi:version and two <x/> under a size limit of 337",
+        input,
+        size(337),
+        at_offset(first),
+    );
+    assert_kept_text_refusal(
+        "an empty xmi:version and two <x/> under a size limit of 515",
+        input,
+        size(515),
+        at_offset(second),
+    );
+    let what = "an empty xmi:version and two <x/> under a size limit of 516";
+    for mode in MODES {
+        let output = read_ok(what, input, &under(size(516), mode));
+        let diagnostics = output.diagnostics();
+        assert_eq!(
+            diagnostics.len(),
+            3,
+            "{ROW}: {what}: a {mode:?} read keeps another number of diagnostics: {diagnostics:?}"
+        );
+        let version = &diagnostics[0];
+        assert_eq!(
+            (version.severity(), version.template(), version.affected()),
+            (
+                Severity::Info,
+                "SACM-XMI-011/version-on-xmi-element",
+                &[][..]
+            ),
+            "{ROW}: {what}: a {mode:?} read's first diagnostic: {version:?}"
+        );
+        assert_all(what, &diagnostics[1..], ELEMENT_KEPT, mode);
+    }
+}

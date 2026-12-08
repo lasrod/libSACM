@@ -11197,6 +11197,7 @@ tests = [
   "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_the_fixed_cost_is_the_size_of_a_diagnostic_on_64_bit_targets",
   "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_claims_of_254_unknown_attributes_are_refused_at_the_predicted_diagnostic",
   "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_preserved_empty_elements_are_refused_at_the_predicted_diagnostic",
+  "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_an_info_diagnostic_with_no_text_or_affected_id_counts_160",
   "crates/sacm/tests/diagnostic_budget_memory.rs::lib_sec_022_reads_whose_diagnostics_fill_the_budget_peak_within_320_mib",
 ]
 acceptance = [
@@ -11204,6 +11205,7 @@ acceptance = [
   "`lib_sec_022_the_fixed_cost_is_the_size_of_a_diagnostic_on_64_bit_targets`: on a 64-bit target `size_of::<Diagnostic>()` is 160; the charge is the same on every target (the previous item).",
   "`lib_sec_022_claims_of_254_unknown_attributes_are_refused_at_the_predicted_diagnostic`: at the defaults, `p` holding 1,000 Claims `c000` to `c999`, each with the 254 unknown attributes `aa` to `eT` (letters `a`-`z` then `A`-`Z`, value empty), 1,578,156 bytes, is refused in both modes with `kept-text`, `max` 33,554,432, at line 1, column 1,191,337, the name `ep` of `c754`: each diagnostic counts 160 + 2 + 5 + 4 + 4 = 175, and 191,739 x 175 = 33,554,325 <= 33,554,432 < 33,554,500. Its first 754 Claims (1,189,968 bytes) read in both modes with 191,516 `SACM-XMI-003/attribute-kept`.",
   "`lib_sec_022_preserved_empty_elements_are_refused_at_the_predicted_diagnostic`: at the defaults, `p` holding 999,998 `<x/>` (4,000,148 bytes) is refused in both modes with `kept-text`, `max` 33,554,432, at line 1, column 754,166, the 188,509th `<x`: 188,508 x 178 = 33,554,424 <= 33,554,432 < 33,554,602. `p` holding 188,508 `<x/>` (754,188 bytes) reads in both modes with 188,508 `SACM-XMI-003/element-kept`.",
+  "`lib_sec_022_an_info_diagnostic_with_no_text_or_affected_id_counts_160`: `xmi:XMI` with `xmi:version=\"\"` wrapping `p` holding two `<x/>` (198 bytes) keeps an Info `SACM-XMI-011/version-on-xmi-element` with no text and no affected id, counted 160, then 178 for each `<x/>`. In both modes, with equal errors: 337 is `kept-text`, `max` 337, at line 1, column 158 (the first `<x/>`); 515 is `kept-text` at column 162 (the second); 516 reads with exactly three diagnostics, the first that Info with `affected()` empty.",
   "`lib_sec_022_reads_whose_diagnostics_fill_the_budget_peak_within_320_mib` (`tests/diagnostic_budget_memory.rs`, counting allocator, the file's only test): the two accepted inputs above, read at the defaults strict then tolerant, the Claims first, each peak at most 335,544,320 bytes above the live bytes before the read, the input built before it.",
   "Docs: `xmi::read` (\"# Limits\") and `Limits` state the rule and 209,715, and the peak table is re-measured with the two inputs above and 22,549 preserved `<x>` of 256 attributes; `docs/threat-model.md`, `docs/security/owasp.md` (V15.2.2 Met) and the F16 disposition name this row; ADR 0041 amendment 4; CHANGELOG Breaking. LIB-SEC-003's tests that count diagnostics move by 160 per diagnostic and pass.",
 ]

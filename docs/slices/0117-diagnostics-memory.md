@@ -60,3 +60,8 @@ Quality row: acceptance by the lead. The security review of 2026-12-07 (F16), OW
   budget-filled shapes, 1,081 MiB for 32 MiB of attribute-laden preserved `<x>`
   (LIB-SEC-023). Lead rulings: OWASP V15.2.2 Met names LIB-SEC-023 in its text (the page's
   gaps check admits no gap row for a Met item); two bullets rewrapped to four lines.
+- 2026-12-08 verify round 1 (2677230): LIB-SEC-003 PASS; LIB-SEC-022 FAIL. No test charged an
+  Info diagnostic with no text and no affected id (five mutants survived the suite), and the
+  `Code::LIMIT_EXCEEDED` rustdoc and the SACM-SEC-003 catalog entry described the old
+  charge. Fix round: the verifier's control test and texts (builder); acceptance and test
+  cited (lead); the untested "never decreases" to follow-ups.

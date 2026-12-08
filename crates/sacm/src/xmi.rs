@@ -829,7 +829,7 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// | Input | Peak | Time |
 /// |---|---|---|
 /// | strict: a flat ArgumentPackage of 341,176 named Claims, 98 bytes each: 33.4 MB | 836 MiB | 2.4 to 2.5 s |
-/// | strict: 754 Claims, each with 254 unknown attributes, whose 191,516 diagnostics are the most the budget keeps of that shape: 1.2 MB | 175 MiB | 0.32 to 0.40 s |
+/// | strict: 754 Claims, each with 254 unknown attributes, whose 191,516 diagnostics are the most the budget keeps in whole Claims of that shape: 1.2 MB | 175 MiB | 0.32 to 0.40 s |
 /// | tolerant: 188,508 preserved `<x/>`, the most the budget keeps: 754,188 bytes | 254 MiB | 0.45 to 0.48 s |
 /// | tolerant: 22,549 preserved `<x>` of 256 attributes each, up to the size limit: 33.6 MB | 1081 MiB | 3.1 to 3.3 s |
 /// | strict: a root with 255 bindings whose 3,905 Claims declare one more each, up to the namespace-copy limit: 281,647 bytes | 15 MiB | 0.28 to 0.31 s |
