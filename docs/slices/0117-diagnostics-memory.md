@@ -1,8 +1,8 @@
 ---
 slice: 0117
 name: diagnostics-memory
-state: in-progress
-step: design
+state: done
+step: closed
 rows: [LIB-SEC-022]
 mode: pr
 ---
@@ -65,3 +65,5 @@ Quality row: acceptance by the lead. The security review of 2026-12-07 (F16), OW
   `Code::LIMIT_EXCEEDED` rustdoc and the SACM-SEC-003 catalog entry described the old
   charge. Fix round: the verifier's control test and texts (builder); acceptance and test
   cited (lead); the untested "never decreases" to follow-ups.
+- 2026-12-08 verify round 2 (2a178c6): PASS for both rows
+  ([record](../verification/0117-diagnostics-memory.md)); LIB-SEC-022 verified.
