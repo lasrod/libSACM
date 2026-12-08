@@ -6,6 +6,7 @@ assurance cases as standard XMI.
 
 [![CI](https://github.com/lasrod/libSACM/actions/workflows/ci.yml/badge.svg)](https://github.com/lasrod/libSACM/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/lasrod/libSACM/badge)](https://scorecard.dev/viewer/?uri=github.com/lasrod/libSACM)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17722/badge)](https://www.bestpractices.dev/projects/17722)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![MSRV 1.85](https://img.shields.io/badge/MSRV-1.85-orange.svg)
 
