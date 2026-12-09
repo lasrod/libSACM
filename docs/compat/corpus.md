@@ -181,7 +181,7 @@ Two families, ACEditor and wrwei/SACM, read as SACM 2.3 elements. The Epsilon fi
 It does not claim:
 - **Conformance.** These files are not SACM 2.3 XMI, and tolerant mode reads them
   (D-STRICT). None writes in strict mode: each keeps content SACM 2.3 lacks, so
-  `sacm convert` refuses it (discarding that content is LIB-EDIT-016, deferred).
+  `sacm convert` refuses it (an application discards it with `edit::DiscardPreservedContent` (LIB-EDIT-016), after which files 12 and 13 save strictly).
 - **Validity.** Only dangling references are checked. `validate` reports other Errors on
   files 7, 8, 12 and 13.
 - **Files 1 to 6:** Assurance Forge, by this crate's author, and a file no tool wrote.
