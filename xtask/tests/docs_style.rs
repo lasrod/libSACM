@@ -42,6 +42,11 @@
 //!   `docs/roadmap.md` opens with its review date and a horizon a year or
 //!   more later, has its sections in order, and README.md links it
 //!   (LIB-DOC-019). Both keep the four-line rule.
+//! - **What the docs say (slice 0125).** The fuzz smoke run is a required
+//!   check (LIB-QA-040); `cargo install sacm-cli` passes `--locked`, and
+//!   `test-support` is outside the security claim (LIB-DOC-020); the no-I/O
+//!   deny-list covers `sacm`'s own code (LIB-SEC-025); a replaced output
+//!   takes a new file's owner, group and access-control list (LIB-CLI-012).
 //!
 //! The paragraph classifier is a function over a document's lines; its rules
 //! are pinned by synthetic snippets. Nothing on disk is changed.
@@ -4580,4 +4585,701 @@ fn lib_doc_019_the_roadmap_check_reports_each_problem() {
             "LIB-DOC-019: {what} must be reported, once, and nothing else"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// Slice 0125: what the docs say of the fuzz smoke run (LIB-QA-040), of
+// installing the CLI and of `test-support` (LIB-DOC-020), of the no-I/O
+// deny-list (LIB-SEC-025) and of a replaced output (LIB-CLI-012)
+// ---------------------------------------------------------------------------
+
+/// The prose blocks of a Markdown document, in document order, each as one
+/// line: every paragraph, every list item without its nested items, and
+/// every table row. Code, headings and other markup are left out.
+fn text_blocks(text: &str) -> Vec<String> {
+    let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let kinds = classify(&lines);
+    // Each block by the index of its first line.
+    let mut blocks: BTreeMap<usize, String> = BTreeMap::new();
+    let mut paragraph: Option<usize> = None;
+    let mut items: BTreeMap<usize, usize> = BTreeMap::new();
+    for (index, (line, kind)) in lines.iter().zip(&kinds).enumerate() {
+        let first = match kind {
+            LineKind::Prose => Some(*paragraph.get_or_insert(index)),
+            LineKind::Item(number) => {
+                paragraph = None;
+                Some(*items.entry(*number).or_insert(index))
+            }
+            LineKind::Other if line.trim_start().starts_with('|') => {
+                paragraph = None;
+                Some(index)
+            }
+            LineKind::Blank | LineKind::Other => {
+                paragraph = None;
+                None
+            }
+        };
+        if let Some(first) = first {
+            let block = blocks.entry(first).or_default();
+            if !block.is_empty() {
+                block.push(' ');
+            }
+            block.push_str(line.trim());
+        }
+    }
+    blocks.into_values().collect()
+}
+
+/// `text` as the phrase checks compare it: lower-cased, without backticks
+/// and asterisks, with a typographic apostrophe as `'`, and with each run of
+/// white space as one space.
+fn normalised(text: &str) -> String {
+    let text: String = text
+        .chars()
+        .filter(|c| *c != '`' && *c != '*')
+        .map(|c| if c == '\u{2019}' { '\'' } else { c })
+        .collect();
+    text.to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The sentences of a normalised block: it split after each `. `.
+fn sentences(block: &str) -> Vec<&str> {
+    block
+        .split(". ")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// The phrases of `phrases` the normalised `text` does not hold.
+fn missing_phrases<'a>(text: &str, phrases: &[&'a str]) -> Vec<&'a str> {
+    let text = normalised(text);
+    phrases
+        .iter()
+        .copied()
+        .filter(|phrase| !text.contains(phrase))
+        .collect()
+}
+
+/// The problems of `rel` when no block of `text` holds every phrase of
+/// `phrases` (normalised): one problem naming the phrases.
+fn phrase_block_problems(rel: &str, text: &str, what: &str, phrases: &[&str]) -> Vec<String> {
+    let found = text_blocks(text)
+        .iter()
+        .any(|block| missing_phrases(block, phrases).is_empty());
+    if found {
+        Vec::new()
+    } else {
+        vec![format!(
+            "{rel}: no paragraph, list item or table row {what} with each of {phrases:?}"
+        )]
+    }
+}
+
+/// LIB-QA-040: the documents that must call the fuzz smoke run a required
+/// check.
+const FUZZ_SMOKE_DOCS: [&str; 3] = ["CONTRIBUTING.md", GOVERNANCE, "fuzz/README.md"];
+
+/// LIB-QA-040: the number of main's required checks (ADR 0046 amendment 1).
+const REQUIRED_CHECK_COUNT: usize = 17;
+
+/// Whether a normalised sentence says that what it is about advises, or is
+/// no required check: a word starting `advis`, or `required` with `not`,
+/// `nor`, `neither`, `isn't` or `aren't`. `cannot` is not `not`.
+fn denies_required(sentence: &str) -> bool {
+    let words: Vec<&str> = sentence
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.iter().any(|word| word.starts_with("advis"))
+        || (words.contains(&"required")
+            && words
+                .iter()
+                .any(|word| matches!(*word, "not" | "nor" | "neither" | "isn't" | "aren't")))
+}
+
+/// Whether a normalised sentence is about the fuzz smoke run: it mentions
+/// fuzzing, as every sentence of `fuzz/README.md` does, and it is not only
+/// about the weekly run (it names `weekly` or `fuzz.yml`, and neither
+/// `smoke` nor a pull request).
+fn about_fuzz_smoke(sentence: &str, fuzz_doc: bool) -> bool {
+    let weekly_only = (sentence.contains("weekly") || sentence.contains("fuzz.yml"))
+        && !sentence.contains("smoke")
+        && !sentence.contains("pull request");
+    (fuzz_doc || sentence.contains("fuzz")) && !weekly_only
+}
+
+/// LIB-QA-040: the problems of the document `rel` of text `text`: each
+/// sentence about the fuzz smoke run that calls it advisory or no required
+/// check, and the lack of a sentence that names `fuzz (smoke)` and calls it
+/// a required check.
+fn fuzz_smoke_doc_problems(rel: &str, text: &str) -> Vec<String> {
+    let fuzz_doc = rel.starts_with("fuzz/");
+    let mut problems = Vec::new();
+    let mut says_required = false;
+    for block in text_blocks(text) {
+        let block = normalised(&block);
+        for sentence in sentences(&block) {
+            let denies = denies_required(sentence);
+            if denies && about_fuzz_smoke(sentence, fuzz_doc) {
+                problems.push(format!(
+                    "{rel}: \"{sentence}\" says the fuzz smoke run is advisory or no required check"
+                ));
+            }
+            if !denies && sentence.contains("fuzz (smoke)") && sentence.contains("required check") {
+                says_required = true;
+            }
+        }
+    }
+    if !says_required {
+        problems.push(format!(
+            "{rel}: no sentence names `fuzz (smoke)` and calls it a required check"
+        ));
+    }
+    problems
+}
+
+/// LIB-QA-040: the problems of `GOVERNANCE.md`'s required-checks item, the
+/// list item (with its nested items) that opens with `- **N required CI
+/// checks.**`: N must be [`REQUIRED_CHECK_COUNT`], and the item must name
+/// `fuzz (smoke)` in a code span.
+fn governance_fuzz_smoke_problems(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(start) = lines
+        .iter()
+        .position(|line| line.starts_with("- **") && line.contains(" required CI checks.**"))
+    else {
+        return vec![format!(
+            "{GOVERNANCE}: no list item opens with `- **N required CI checks.**`"
+        )];
+    };
+    let item = std::iter::once(lines[start])
+        .chain(
+            lines[start + 1..]
+                .iter()
+                .copied()
+                .take_while(|line| !line.trim().is_empty() && indent(line) > 0),
+        )
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut problems = Vec::new();
+    let count = item["- **".len()..]
+        .split(' ')
+        .next()
+        .and_then(|n| n.parse::<usize>().ok());
+    if count != Some(REQUIRED_CHECK_COUNT) {
+        problems.push(format!(
+            "{GOVERNANCE}: the required-checks item counts {count:?}, not {REQUIRED_CHECK_COUNT}"
+        ));
+    }
+    if !item.contains("`fuzz (smoke)`") {
+        problems.push(format!(
+            "{GOVERNANCE}: the required-checks item does not name `fuzz (smoke)`"
+        ));
+    }
+    problems
+}
+
+#[test]
+fn lib_qa_040_the_docs_call_the_fuzz_smoke_run_a_required_check() {
+    let good = "## Fuzzing\n\n- **Fuzzing:** CI fuzzes each pull request that changes code \
+                (`fuzz (smoke)`, a required check).\n- A pull request cannot merge while \
+                `fuzz (smoke)` fails.\n\nThe weekly `fuzz.yml` run and coverage are reports, \
+                not required checks.\n";
+    assert_eq!(
+        fuzz_smoke_doc_problems("CONTRIBUTING.md", good),
+        Vec::<String>::new(),
+        "LIB-QA-040: a document that calls `fuzz (smoke)` a required check, and only the weekly \
+         run and coverage not required, has no problem"
+    );
+    for (what, rel, text, count) in [
+        (
+            "\"Neither the fuzz run nor coverage is a required check\"",
+            "CONTRIBUTING.md",
+            format!("{good}\nNeither the fuzz run nor coverage is a required check.\n"),
+            1,
+        ),
+        (
+            "a pull-request fuzz run and coverage that \"are not required checks\"",
+            GOVERNANCE,
+            format!(
+                "{good}\n- **Fuzzing.** CI fuzzes each pull request that changes code, and \
+                 weekly, and its coverage job fails below 98% of `sacm`'s lines; those two are \
+                 not required checks.\n"
+            ),
+            1,
+        ),
+        (
+            "\"It advises; it is not a required check.\" in the fuzz README",
+            "fuzz/README.md",
+            "- **Pull requests:** the `fuzz (smoke)` job of `ci.yml` runs `xmi_read` for 60 \
+             seconds. It advises; it is not a required check.\n"
+                .to_owned(),
+            2,
+        ),
+        (
+            "no sentence that calls `fuzz (smoke)` a required check",
+            "CONTRIBUTING.md",
+            "CI fuzzes each pull request briefly (`fuzz (smoke)`).\n".to_owned(),
+            1,
+        ),
+    ] {
+        let problems = fuzz_smoke_doc_problems(rel, &text);
+        assert_eq!(
+            problems.len(),
+            count,
+            "LIB-QA-040: {what} must give {count} problem(s); found {problems:#?}"
+        );
+    }
+    let governance = "## Decisions\n\n- **17 required CI checks.** Each pull request needs:\n  \
+                      - `rustfmt`, `clippy`;\n  - `fuzz (smoke)` and `zizmor`.\n- **Next.**\n";
+    assert_eq!(
+        governance_fuzz_smoke_problems(governance),
+        Vec::<String>::new(),
+        "LIB-QA-040: a required-checks item that counts 17 and names `fuzz (smoke)` in a nested \
+         item has no problem"
+    );
+    for (what, text) in [
+        ("a count of 16", governance.replace("**17 ", "**16 ")),
+        (
+            "no `fuzz (smoke)`",
+            governance.replace("`fuzz (smoke)` and ", ""),
+        ),
+        (
+            "no required-checks item",
+            governance.replace(" required CI checks.**", " checks.**"),
+        ),
+    ] {
+        assert_eq!(
+            governance_fuzz_smoke_problems(&text).len(),
+            1,
+            "LIB-QA-040: {what} in {GOVERNANCE} must be reported once"
+        );
+    }
+
+    let mut problems = Vec::new();
+    for rel in FUZZ_SMOKE_DOCS {
+        problems.extend(fuzz_smoke_doc_problems(rel, &read(rel)));
+    }
+    problems.extend(governance_fuzz_smoke_problems(&read(GOVERNANCE)));
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-040: {FUZZ_SMOKE_DOCS:?} must call `fuzz (smoke)` a required check and never \
+         call the fuzz run of pull requests advisory or not required (a sentence that says a \
+         check is not required names only the weekly `fuzz.yml` run or coverage), and \
+         {GOVERNANCE} must count {REQUIRED_CHECK_COUNT} required CI checks and name \
+         `fuzz (smoke)`. Found: {problems:#?}"
+    );
+}
+
+/// LIB-DOC-020: the directories whose Markdown the install check skips: the
+/// slice and verification records, and the matrix, whose requirement text
+/// quotes the command it forbids.
+const INSTALL_CHECK_SKIPS: [&str; 3] = ["docs/slices/", "docs/verification/", "docs/matrix/"];
+
+/// LIB-DOC-020: the Markdown files git tracks, or would track (untracked
+/// and not ignored, so never `target/`), outside [`INSTALL_CHECK_SKIPS`],
+/// sorted.
+fn install_check_files() -> Vec<String> {
+    let output = std::process::Command::new("git")
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ])
+        .current_dir(repository_root())
+        .output()
+        .unwrap_or_else(|e| panic!("LIB-DOC-020: cannot run `git ls-files`: {e}"));
+    assert!(
+        output.status.success(),
+        "LIB-DOC-020: `git ls-files` failed ({}): {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let list = String::from_utf8(output.stdout).unwrap_or_else(|e| {
+        panic!("LIB-DOC-020: `git ls-files` printed a path that is not UTF-8: {e}")
+    });
+    let files: BTreeSet<String> = list
+        .split('\0')
+        .filter(|path| {
+            Path::new(path)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+                && !INSTALL_CHECK_SKIPS
+                    .iter()
+                    .any(|skip| path.starts_with(skip))
+        })
+        .map(str::to_owned)
+        .collect();
+    files.into_iter().collect()
+}
+
+/// LIB-DOC-020: each `cargo install` of `sacm-cli` in `text` that does not
+/// pass `--locked`, as `rel:line: command`. The command runs to the end of
+/// its line or code span.
+fn unlocked_installs(rel: &str, text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        for (at, _) in line.match_indices("cargo install") {
+            let command = line[at..].split('`').next().unwrap_or_default();
+            let tokens: Vec<&str> = command
+                .split_whitespace()
+                .map(|token| token.trim_end_matches(['.', ',', ';', ':', ')']))
+                .collect();
+            let installs_cli = tokens
+                .iter()
+                .any(|token| *token == "sacm-cli" || token.starts_with("sacm-cli@"));
+            if installs_cli && !tokens.contains(&"--locked") {
+                found.push(format!("{rel}:{}: {}", index + 1, command.trim()));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn lib_doc_020_cargo_install_sacm_cli_is_locked() {
+    let good = "```sh\n$ cargo install sacm-cli --locked\ncargo install --locked sacm-cli@0.7.0\n\
+                cargo install cargo-fuzz --version 0.13.2\n```\n\nOr run \
+                `cargo install sacm-cli --locked`, then `cargo install sacm-cli-extra`.\n";
+    assert_eq!(
+        unlocked_installs("README.md", good),
+        Vec::<String>::new(),
+        "LIB-DOC-020: installs of sacm-cli with `--locked`, and of other crates, are fine"
+    );
+    for (what, text) in [
+        ("a shell line", "```sh\n$ cargo install sacm-cli\n```\n"),
+        (
+            "a code span",
+            "Run `cargo install sacm-cli`, then `--locked` elsewhere.\n",
+        ),
+        ("a pinned version", "cargo install sacm-cli@0.7.0\n"),
+        ("prose", "Install it with cargo install sacm-cli.\n"),
+    ] {
+        assert_eq!(
+            unlocked_installs("README.md", text).len(),
+            1,
+            "LIB-DOC-020: {what} without `--locked` must be reported once"
+        );
+    }
+
+    let files = install_check_files();
+    assert!(
+        files.iter().any(|file| file == "README.md")
+            && files.iter().any(|file| file == "crates/sacm-cli/README.md"),
+        "LIB-DOC-020: the check reads the READMEs; it found {files:?}"
+    );
+    let problems: Vec<String> = files
+        .iter()
+        .filter_map(|rel| read_optional(rel).map(|text| unlocked_installs(rel, &text)))
+        .flatten()
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "LIB-DOC-020: every `cargo install` of sacm-cli in a Markdown file outside \
+         {INSTALL_CHECK_SKIPS:?} must pass `--locked`, so the tool is built with the \
+         dependency versions CI checked. Found: {problems:#?}"
+    );
+}
+
+/// LIB-DOC-020: what the `test-support` feature's comment, the crate docs'
+/// `test-support` bullet and the threat model say of it, normalised: it
+/// changes a document without `edit`'s checks, it is for `sacm`'s own
+/// tests, and it is outside the security claim.
+const TEST_SUPPORT_PHRASES: [&str; 3] = [
+    "without edit's checks",
+    "sacm's own tests",
+    "outside the security claim",
+];
+
+/// The comment lines directly above the line `<feature> = ` of `manifest`,
+/// without their `#`, joined by spaces.
+fn feature_comment(manifest: &str, feature: &str) -> String {
+    let lines: Vec<&str> = manifest.lines().collect();
+    let head = format!("{feature} =");
+    let Some(at) = lines.iter().position(|line| line.starts_with(&head)) else {
+        return String::new();
+    };
+    let mut comment: Vec<&str> = lines[..at]
+        .iter()
+        .rev()
+        .take_while(|line| line.trim_start().starts_with('#'))
+        .map(|line| line.trim().trim_start_matches('#').trim())
+        .collect();
+    comment.reverse();
+    comment.join(" ")
+}
+
+/// The crate docs' bullet of `lib_rs` whose text starts with `marker`: its
+/// line and the lines indented under it, joined by spaces.
+fn crate_doc_bullet(lib_rs: &str, marker: &str) -> String {
+    let lines: Vec<String> = inner_doc_lines(lib_rs)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    let Some(at) = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with(marker))
+    else {
+        return String::new();
+    };
+    let base = indent(&lines[at]);
+    std::iter::once(lines[at].as_str())
+        .chain(
+            lines[at + 1..]
+                .iter()
+                .take_while(|line| !line.trim().is_empty() && indent(line) > base)
+                .map(String::as_str),
+        )
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// LIB-DOC-020: the problems of the three places that describe
+/// `test-support`: each must hold every phrase of [`TEST_SUPPORT_PHRASES`].
+fn test_support_problems(manifest: &str, lib_rs: &str, threat_model: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (place, text) in [
+        (
+            "crates/sacm/Cargo.toml: the comment above `test-support`",
+            feature_comment(manifest, "test-support"),
+        ),
+        (
+            "crates/sacm/src/lib.rs: the `test-support` bullet",
+            crate_doc_bullet(lib_rs, "- **`test-support`.**"),
+        ),
+    ] {
+        let missing = missing_phrases(&text, &TEST_SUPPORT_PHRASES);
+        if !missing.is_empty() {
+            problems.push(format!("{place} lacks {missing:?}"));
+        }
+    }
+    problems.extend(phrase_block_problems(
+        THREAT_MODEL,
+        threat_model,
+        "on `test-support`",
+        &TEST_SUPPORT_PHRASES,
+    ));
+    problems
+}
+
+#[test]
+fn lib_doc_020_test_support_is_outside_the_security_claim() {
+    let manifest = "[features]\n# Public seams that change a document without `edit`'s checks, for\n\
+                    # `sacm`'s own tests only; outside the security claim.\ntest-support = []\n";
+    let lib_rs = "//! - **`serde`.** Serde.\n//! - **`test-support`.** It changes a document \
+                  without `edit`'s\n//!   checks, for `sacm`'s own tests only, and is outside \
+                  the security claim.\n//!   - `Document::insert`.\n//!\n//! Next.\n";
+    let threat_model = "- **`test-support`.** A caller that enables it can change a document \
+                        without `edit`'s checks. It is for `sacm`'s own tests and outside the \
+                        security claim.\n";
+    assert_eq!(
+        test_support_problems(manifest, lib_rs, threat_model),
+        Vec::<String>::new(),
+        "LIB-DOC-020: the three places that say each phrase have no problem"
+    );
+    for (what, problems) in [
+        (
+            "the comment above another feature",
+            test_support_problems(
+                &manifest.replace("test-support = []", "serde = []\ntest-support = []"),
+                lib_rs,
+                threat_model,
+            ),
+        ),
+        (
+            "the bullet without the claim",
+            test_support_problems(
+                manifest,
+                &lib_rs.replace("outside the security claim", "unstable"),
+                threat_model,
+            ),
+        ),
+        (
+            "the threat model's phrases split between blocks",
+            test_support_problems(
+                manifest,
+                lib_rs,
+                &threat_model.replace(". It is for", ".\n\nIt is for"),
+            ),
+        ),
+    ] {
+        assert_eq!(
+            problems.len(),
+            1,
+            "LIB-DOC-020: {what} must be reported once; found {problems:#?}"
+        );
+    }
+
+    let problems = test_support_problems(
+        &read("crates/sacm/Cargo.toml"),
+        &read(CRATE_ROOT),
+        &read(THREAT_MODEL),
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-DOC-020: the `test-support` comment in crates/sacm/Cargo.toml, its bullet in the \
+         crate docs and a block of {THREAT_MODEL} must each say {TEST_SUPPORT_PHRASES:?}. \
+         Found: {problems:#?}"
+    );
+}
+
+/// LIB-DOC-020: what the threat model says to a crate that depends on
+/// `sacm`, normalised.
+const DEPENDENT_PHRASES: [&str; 3] = ["resolves its own versions", "cargo-deny", "cargo-audit"];
+
+#[test]
+fn lib_doc_020_the_threat_model_says_a_dependent_crate_checks_its_own_versions() {
+    let good = "| Dependencies | A crate that depends on `sacm` resolves its own versions: run \
+                cargo-deny or cargo-audit on it | LIB-DOC-020 |\n";
+    assert_eq!(
+        phrase_block_problems(
+            THREAT_MODEL,
+            good,
+            "on dependent crates",
+            &DEPENDENT_PHRASES
+        ),
+        Vec::<String>::new(),
+        "LIB-DOC-020: a table row with the three phrases has no problem"
+    );
+    assert_eq!(
+        phrase_block_problems(
+            THREAT_MODEL,
+            &good.replace("cargo-audit", "an audit"),
+            "on dependent crates",
+            &DEPENDENT_PHRASES
+        )
+        .len(),
+        1,
+        "LIB-DOC-020: a row without cargo-audit must be reported"
+    );
+    let problems = phrase_block_problems(
+        THREAT_MODEL,
+        &read(THREAT_MODEL),
+        "on dependent crates",
+        &DEPENDENT_PHRASES,
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-DOC-020: {THREAT_MODEL} must say that a crate that depends on `sacm` resolves its \
+         own versions and should run cargo-deny or cargo-audit itself. Found: {problems:#?}"
+    );
+}
+
+/// LIB-SEC-025: what the threat model's "No I/O" item says of the deny-list,
+/// normalised.
+const NO_IO_PHRASES: [&str; 2] = ["sacm's own code", "not linted"];
+
+/// LIB-SEC-025: the problems of the threat model's "No I/O" list item.
+fn no_io_problems(threat_model: &str) -> Vec<String> {
+    let blocks: Vec<String> = text_blocks(threat_model)
+        .iter()
+        .map(|block| normalised(block))
+        .filter(|block| block.starts_with("- no i/o."))
+        .collect();
+    match blocks.as_slice() {
+        [item] => {
+            let missing = missing_phrases(item, &NO_IO_PHRASES);
+            if missing.is_empty() {
+                Vec::new()
+            } else {
+                vec![format!(
+                    "{THREAT_MODEL}: the \"No I/O\" item lacks {missing:?}"
+                )]
+            }
+        }
+        _ => vec![format!(
+            "{THREAT_MODEL}: {} list items open with **No I/O.**, not one",
+            blocks.len()
+        )],
+    }
+}
+
+#[test]
+fn lib_sec_025_the_threat_model_says_dependencies_are_trusted_not_linted() {
+    let good = "- **No I/O.** The library touches no file. Clippy denies those APIs in `sacm`'s \
+                own code; dependencies are trusted, not linted.\n- **No `unsafe`.**\n";
+    assert_eq!(
+        no_io_problems(good),
+        Vec::<String>::new(),
+        "LIB-SEC-025: a No I/O item with both phrases has no problem"
+    );
+    for (what, text) in [
+        ("no scope", good.replace("in `sacm`'s own code", "")),
+        (
+            "no word on dependencies",
+            good.replace("trusted, not linted", "trusted"),
+        ),
+        ("no No I/O item", good.replace("**No I/O.**", "**I/O.**")),
+    ] {
+        assert_eq!(
+            no_io_problems(&text).len(),
+            1,
+            "LIB-SEC-025: {what} must be reported once"
+        );
+    }
+    let problems = no_io_problems(&read(THREAT_MODEL));
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-025: {THREAT_MODEL}'s \"No I/O\" item must say that the deny-list covers \
+         `sacm`'s own code and that dependencies are trusted, not linted ({NO_IO_PHRASES:?}). \
+         Found: {problems:#?}"
+    );
+}
+
+/// LIB-CLI-012: what the CLI README and the threat model say a replaced
+/// output gets, normalised: the owner, group and access-control list of a
+/// new file.
+const REPLACED_OUTPUT_PHRASES: [&str; 3] = ["owner", "group", "access-control list"];
+
+/// LIB-CLI-012: the documents that say what a replaced output keeps.
+const REPLACED_OUTPUT_DOCS: [&str; 2] = ["crates/sacm-cli/README.md", THREAT_MODEL];
+
+#[test]
+fn lib_cli_012_the_docs_say_a_replaced_output_takes_a_new_files_owner_group_and_acl() {
+    let good = "- `<out>` keeps its permission bits, without setuid, setgid or sticky; its owner, \
+                group and access-control list become those a new file gets in its directory.\n";
+    assert_eq!(
+        phrase_block_problems(
+            "README.md",
+            good,
+            "on a replaced output",
+            &REPLACED_OUTPUT_PHRASES
+        ),
+        Vec::<String>::new(),
+        "LIB-CLI-012: an item with the three phrases has no problem"
+    );
+    assert_eq!(
+        phrase_block_problems(
+            "README.md",
+            "- `<out>` keeps its permission bits, not its owner.\n",
+            "on a replaced output",
+            &REPLACED_OUTPUT_PHRASES
+        )
+        .len(),
+        1,
+        "LIB-CLI-012: the 0.7.0 wording, which names only the owner, must be reported"
+    );
+    let problems: Vec<String> = REPLACED_OUTPUT_DOCS
+        .iter()
+        .flat_map(|rel| {
+            phrase_block_problems(
+                rel,
+                &read(rel),
+                "on a replaced output",
+                &REPLACED_OUTPUT_PHRASES,
+            )
+        })
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "LIB-CLI-012: {REPLACED_OUTPUT_DOCS:?} must each say, in one paragraph, list item or \
+         table row, that a replaced output takes the owner, group and access-control list a new \
+         file gets in its directory. Found: {problems:#?}"
+    );
 }

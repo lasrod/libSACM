@@ -144,7 +144,9 @@
 //! - **`serde`.** `Serialize` and `Deserialize` for edits, diagnostics and refusals; see
 //!   [below](#the-serde-feature).
 //! - **`test-support`.** Not stable API: it may change or disappear in any release.
-//!   Enable it only under `[dev-dependencies]`. It makes these public, for tests:
+//!   It lets a caller change a document without `edit`'s checks. It is for `sacm`'s own
+//!   tests only, and is outside the security claim. Enable it only under
+//!   `[dev-dependencies]`. It makes these public, for tests:
 //!   - `Document::insert` and `Document::set_assertion_declaration`, to build documents;
 //!   - `edit::apply_unchecked_text`, to build one a write refuses;
 //!   - the constructors of diagnostics, to build diagnostics;

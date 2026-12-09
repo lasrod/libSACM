@@ -20,8 +20,10 @@
 //! - **`-o`** is written through [`replace_file`]: beside the output, then
 //!   renamed over it (LIB-CLI-008).
 //! - **File names and usage errors** are printed through [`escaped`]
-//!   (LIB-CLI-009).
+//!   (LIB-CLI-009), and operating-system errors through [`os_error`]
+//!   (LIB-CLI-011).
 
+mod escape;
 mod json;
 
 use std::fs::{self, File, OpenOptions, Permissions};
@@ -37,6 +39,7 @@ use sacm::model::Document;
 use sacm::validation;
 use sacm::xmi::{self, Limits, Mode, ReadError, ReadOptions, WriteOptions};
 
+use escape::{escaped, escaped_lines, os_error};
 use json::Refusal;
 
 /// The check passed.
@@ -177,53 +180,16 @@ fn usage_error(error: &clap::Error) -> u8 {
     NOT_DONE
 }
 
-/// Whether output escapes `c`: LIB-SEC-014's rule. `char::escape_debug`
-/// escapes it, and it is none of the three characters messages quote with,
-/// so a Windows path is written as it is.
-pub(crate) fn is_escaped(c: char) -> bool {
-    !matches!(c, '"' | '\'' | '\\') && c.escape_debug().len() > 1
-}
-
-/// `text` with each character [`is_escaped`] names written as
-/// `char::escape_debug` writes it, so that a file name cannot forge terminal
-/// lines (LIB-CLI-009).
-fn escaped(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if is_escaped(c) {
-            out.extend(c.escape_debug());
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
-/// `text` with each line written through [`escaped`] and its line feeds
-/// kept.
-fn escaped_lines(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for line in text.split_inclusive('\n') {
-        match line.strip_suffix('\n') {
-            Some(line) => {
-                out.push_str(&escaped(line));
-                out.push('\n');
-            }
-            None => out.push_str(&escaped(line)),
-        }
-    }
-    out
-}
-
 /// The exit code for the result of [`run`]. A closed stdout pipe
 /// (`sacm version | head -0`) is not an error worth reporting, so the command
-/// keeps the code it had; any other failure to write is an I/O error.
+/// keeps the code it had; any other failure to write is an I/O error, written
+/// through [`os_error`].
 fn exit_code(result: Result<u8, Failure>) -> u8 {
     match result {
         Ok(code) => code,
         Err(Failure { code, error }) if error.kind() == io::ErrorKind::BrokenPipe => code,
         Err(Failure { error, .. }) => {
-            let _ = writeln!(io::stderr(), "sacm: {error}");
+            let _ = writeln!(io::stderr(), "sacm: {}", os_error(&error));
             NOT_DONE
         }
     }
@@ -266,13 +232,15 @@ fn mode_name(mode: Mode) -> &'static str {
     }
 }
 
-/// The refusal of a file that cannot be read from disk.
+/// The refusal of a file that cannot be read from disk. Its message holds
+/// the error through [`os_error`], for the human line and for JSON alike
+/// (LIB-CLI-011).
 fn io_refusal(error: &io::Error) -> Refusal {
     Refusal {
         code: None,
         location: None,
         locations: Vec::new(),
-        message: format!("cannot read the file: {error}"),
+        message: format!("cannot read the file: {}", os_error(error)),
     }
 }
 
@@ -562,13 +530,15 @@ fn strict_round_trip(
 
 /// Writes `text` to `path` through [`replace_file`]; on failure, writes
 /// `sacm: <path>: cannot write the output: <error>` to `err`, the path
-/// [`escaped`], and returns the exit code with the result of writing.
+/// [`escaped`] and the error through [`os_error`], and returns the exit code
+/// with the result of writing.
 fn write_output(path: &Path, text: &str, err: &mut impl Write) -> Result<(), (u8, io::Result<()>)> {
     replace_file(path, |file| file.write_all(text.as_bytes())).map_err(|error| {
         let written = writeln!(
             err,
-            "sacm: {}: cannot write the output: {error}",
-            escaped(&file_name(path))
+            "sacm: {}: cannot write the output: {}",
+            escaped(&file_name(path)),
+            os_error(&error)
         );
         (NOT_DONE, written)
     })
@@ -592,9 +562,10 @@ fn write_output(path: &Path, text: &str, err: &mut impl Write) -> Result<(), (u8
 /// - **A file this user cannot write is refused,** with the error of opening
 ///   it for writing: a rename would replace it, since a rename needs only the
 ///   directory's permission.
-/// - **An existing file keeps its permission bits** (the mode on Unix, the
-///   read-only flag on Windows); its owner, group and access-control list
-///   become those of a new file. A new file gets the default permissions.
+/// - **An existing file keeps its permission bits** (the mode on Unix,
+///   without setuid, setgid and the sticky bit, LIB-CLI-012; the read-only
+///   flag on Windows); its owner, group and access-control list become those
+///   of a new file. A new file gets the default permissions.
 ///
 /// Not handled: the target's directory must allow creating a file, so a
 /// writable file in a directory that does not is refused; a killed process
@@ -618,7 +589,7 @@ fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) ->
             OpenOptions::new().write(true).open(path)?;
             (
                 fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
-                Some(metadata.permissions()),
+                Some(carried_permissions(&metadata)),
             )
         }
     };
@@ -631,6 +602,24 @@ fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) ->
         let _ = fs::remove_file(&temporary);
     }
     replaced
+}
+
+/// The permissions a replaced file takes from the old one, of `metadata`: its
+/// mode without setuid, setgid and the sticky bit (LIB-CLI-012). The new file
+/// has the owner and group of a new file, so those bits would grant what the
+/// old file did not.
+#[cfg(unix)]
+fn carried_permissions(metadata: &fs::Metadata) -> Permissions {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    Permissions::from_mode(metadata.permissions().mode() & 0o777)
+}
+
+/// The permissions a replaced file takes from the old one, of `metadata`: the
+/// read-only flag, where there is no mode.
+#[cfg(not(unix))]
+fn carried_permissions(metadata: &fs::Metadata) -> Permissions {
+    metadata.permissions()
 }
 
 /// Creates a file in `directory` that did not exist, named
@@ -1288,6 +1277,22 @@ mod tests {
         );
         assert_eq!(escaped_lines("a\u{202e}\n\nb\r\n"), "a\\u{202e}\n\nb\\r\n");
         assert_eq!(escaped_lines("a\nb\u{7f}"), "a\nb\\u{7f}");
+    }
+
+    // An operating-system error's text is escaped where the tool writes it
+    // (LIB-CLI-011): here in the refusal of a file it cannot read, which the
+    // human line and JSON both carry. The system's own messages hold nothing
+    // to escape, so the binary cannot be driven into it.
+    #[test]
+    fn an_unreadable_file_reports_the_operating_system_error_escaped() {
+        let refusal = io_refusal(&io::Error::other("no\u{202e}\u{7}"));
+        assert_eq!(refusal.message, r"cannot read the file: no\u{202e}\u{7}");
+        let mut err = Vec::new();
+        assert!(report_unreadable("f", &refusal, &mut err).is_ok());
+        assert_eq!(
+            String::from_utf8_lossy(&err),
+            "sacm: f: error cannot read the file: no\\u{202e}\\u{7}\n"
+        );
     }
 
     // The reload check of `roundtrip` (LIB-CLI-003). A correct writer gives

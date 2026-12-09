@@ -26,8 +26,8 @@ Document production rules".
 
 - **One `xmi::Mode { Strict, Tolerant }`.** It is `#[non_exhaustive]` and has no default of
   its own.
-  - `ReadOptions` defaults to `Tolerant`, and `WriteOptions` to `Strict`. Both are set with
-    `with_mode`.
+  - `ReadOptions` defaults to `Tolerant` (to `Strict` since amendment 3), and `WriteOptions`
+    to `Strict`. Both are set with `with_mode`.
   - `ReadOutput::mode()` reports the mode the document was read in.
 - **"Accepts" in D-STRICT means "reads without loss".**
   - Strict never applies a tolerance, that is, an interpretation the standard does not

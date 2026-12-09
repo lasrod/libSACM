@@ -11,7 +11,9 @@
 //! weekly `fuzz.yml` (LIB-SEC-004), the clippy run on the default
 //! features of `sacm` in CI and in the documented gate (LIB-QA-030), and the
 //! `unsafe_code = "forbid"` lint that every workspace member inherits
-//! (LIB-QA-035).
+//! (LIB-QA-035). The `fuzz-smoke` job is a required check, not advisory
+//! (LIB-QA-040), and the no-I/O deny-list also names the Unix socket types
+//! and the link functions (LIB-SEC-025).
 //!
 //! Workflow YAML structure is otherwise not pinned here: branch protection
 //! on `main` and review guard it (slice 0012). The LIB-QA-018 gates are
@@ -2646,6 +2648,134 @@ fn lib_sec_004_ci_runs_a_fuzz_smoke_on_pull_requests() {
     assert!(
         problems.is_empty(),
         "LIB-SEC-004: ci.yml does not fuzz pull requests: {problems:#?}"
+    );
+}
+
+/// LIB-QA-040: the comment lines directly above the job key `name:` of `ci`,
+/// lower-cased, without their `#`, joined by spaces; empty when there are
+/// none or no such job.
+fn job_comment(ci: &str, name: &str) -> String {
+    let lines: Vec<&str> = ci.lines().collect();
+    let key = format!("{name}:");
+    let Some(at) = lines
+        .iter()
+        .position(|line| indent(line) == 2 && line.trim() == key)
+    else {
+        return String::new();
+    };
+    let mut comment: Vec<String> = lines[..at]
+        .iter()
+        .rev()
+        .take_while(|line| indent(line) == 2 && line.trim_start().starts_with('#'))
+        .map(|line| line.trim().trim_start_matches('#').trim().to_lowercase())
+        .collect();
+    comment.reverse();
+    comment.join(" ")
+}
+
+/// LIB-QA-040: what keeps `ci.yml`'s `fuzz-smoke` job from being the
+/// required check `fuzz (smoke)`: a `continue-on-error:` on the job or a
+/// step, or a comment above it that calls it advisory or does not say it is
+/// a required check.
+fn fuzz_smoke_required_problems(ci: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let jobs = workflow_jobs(ci);
+    let smoke = job(&jobs, "fuzz-smoke");
+    require(
+        &mut problems,
+        !smoke.is_empty(),
+        "fuzz-smoke-missing",
+        "ci.yml has no `fuzz-smoke` job",
+    );
+    require(
+        &mut problems,
+        !smoke
+            .iter()
+            .any(|line| step_line(line).starts_with("continue-on-error:")),
+        "fuzz-smoke-continue",
+        "the `fuzz-smoke` job, or a step of it, has `continue-on-error:`: the required check \
+         must fail when the fuzzer finds a crash, a timeout or an out-of-memory input",
+    );
+    let comment = job_comment(ci, "fuzz-smoke");
+    require(
+        &mut problems,
+        !comment.contains("advis"),
+        "fuzz-smoke-advisory",
+        "the comment above `fuzz-smoke` calls it advisory",
+    );
+    require(
+        &mut problems,
+        comment.contains("required check")
+            && !comment.contains("not a required check")
+            && !comment.contains("not required"),
+        "fuzz-smoke-comment",
+        "the comment above `fuzz-smoke` must say it is a required check",
+    );
+    problems
+}
+
+#[test]
+fn lib_qa_040_the_fuzz_smoke_job_is_not_advisory() {
+    let good = "on:\n  pull_request:\n\njobs:\n  rustfmt:\n    name: rustfmt\n\n  \
+                # Fuzz each pull request that changes code.\n  # A required check.\n  \
+                fuzz-smoke:\n    name: fuzz (smoke)\n    runs-on: ubuntu-latest\n    steps:\n      \
+                - run: cargo fuzz run xmi_read\n";
+    assert_eq!(
+        fuzz_smoke_required_problems(good),
+        Vec::<String>::new(),
+        "LIB-QA-040: a `fuzz-smoke` job whose comment says it is a required check, with no \
+         `continue-on-error:`, has no problem"
+    );
+    for (what, mutated, codes) in [
+        (
+            "an advisory comment",
+            good.replace("# A required check.", "# Advisory, not a required check."),
+            vec!["fuzz-smoke-advisory", "fuzz-smoke-comment"],
+        ),
+        (
+            "a comment that says nothing of the check",
+            good.replace("  # A required check.\n", ""),
+            vec!["fuzz-smoke-comment"],
+        ),
+        (
+            "`continue-on-error:` on the job",
+            good.replace(
+                "    runs-on: ubuntu-latest\n",
+                "    runs-on: ubuntu-latest\n    continue-on-error: true\n",
+            ),
+            vec!["fuzz-smoke-continue"],
+        ),
+        (
+            "`continue-on-error:` on a step",
+            good.replace(
+                "      - run: cargo fuzz run xmi_read\n",
+                "      - run: cargo fuzz run xmi_read\n        continue-on-error: true\n",
+            ),
+            vec!["fuzz-smoke-continue"],
+        ),
+        (
+            "no `fuzz-smoke` job",
+            good.replace("fuzz-smoke:", "fuzz-other:"),
+            vec!["fuzz-smoke-comment", "fuzz-smoke-missing"],
+        ),
+    ] {
+        assert_ne!(
+            mutated, good,
+            "LIB-QA-040: the mutation \"{what}\" changes the text"
+        );
+        assert_eq!(
+            problem_codes(&fuzz_smoke_required_problems(&mutated)),
+            codes,
+            "LIB-QA-040: {what} must be reported as {codes:?}"
+        );
+    }
+
+    let problems = fuzz_smoke_required_problems(&ci_text());
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-040: ci.yml's `fuzz-smoke` job must be the required check `fuzz (smoke)`: no \
+         `continue-on-error:`, and a comment that says it is a required check and does not \
+         call it advisory. Found: {problems:#?}"
     );
 }
 
@@ -8730,6 +8860,150 @@ fn assert_output_deny_controls() {
             "LIB-QA-027: {what} instead of the deny must be reported for each of the four lints"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-SEC-025: the Unix socket types and the link functions (slice 0125)
+// ---------------------------------------------------------------------------
+
+/// LIB-SEC-025: the Unix domain socket types `clippy.toml`
+/// `disallowed-types` gains.
+const UNIX_SOCKET_TYPES: [&str; 3] = [
+    "std::os::unix::net::UnixStream",
+    "std::os::unix::net::UnixListener",
+    "std::os::unix::net::UnixDatagram",
+];
+
+/// LIB-SEC-025: the functions that make a link, which `clippy.toml`
+/// `disallowed-methods` gains.
+const LINK_FUNCTIONS: [&str; 3] = [
+    "std::os::unix::fs::symlink",
+    "std::os::windows::fs::symlink_file",
+    "std::os::windows::fs::symlink_dir",
+];
+
+/// LIB-SEC-025: the `clippy.toml` arrays and the paths each gains.
+const SOCKET_AND_LINK_DISALLOWED: [(&str, &[&str]); 2] = [
+    ("disallowed-types", &UNIX_SOCKET_TYPES),
+    ("disallowed-methods", &LINK_FUNCTIONS),
+];
+
+/// LIB-SEC-025: what `clippy` lacks of the socket types and link functions:
+/// each path of [`SOCKET_AND_LINK_DISALLOWED`] must be an entry
+/// `{ path = "...", reason = "..." }` of its array, with a reason that is not
+/// empty. Other keys of an entry, such as `allow-invalid`, are not read.
+fn socket_and_link_problems(clippy: &toml::Table) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (key, expected) in SOCKET_AND_LINK_DISALLOWED {
+        let entries: &[toml::Value] = clippy
+            .get(key)
+            .and_then(toml::Value::as_array)
+            .map_or(&[], Vec::as_slice);
+        for path in expected {
+            let listed: Vec<&toml::Value> = entries
+                .iter()
+                .filter(|entry| entry.get("path").and_then(toml::Value::as_str) == Some(path))
+                .collect();
+            if listed.is_empty() {
+                problems.push(problem(
+                    "socket-link-missing",
+                    format!("clippy.toml `{key}` does not list `{path}`"),
+                ));
+            }
+            for entry in listed {
+                let reason = entry.get("reason").and_then(toml::Value::as_str);
+                require(
+                    &mut problems,
+                    reason.is_some_and(|reason| !reason.trim().is_empty()),
+                    "socket-link-reason",
+                    &format!("clippy.toml `{key}` lists `{path}` without a reason"),
+                );
+            }
+        }
+    }
+    problems
+}
+
+/// LIB-SEC-025: a `clippy.toml` that lists every socket type and link
+/// function with a reason, as the real file writes its entries.
+fn synthetic_socket_and_link_toml() -> toml::Table {
+    let arrays: Vec<String> = SOCKET_AND_LINK_DISALLOWED
+        .iter()
+        .map(|(key, paths)| {
+            let entries: Vec<String> = paths
+                .iter()
+                .map(|path| {
+                    format!("    {{ path = \"{path}\", reason = \"a library does no I/O\" }},\n")
+                })
+                .collect();
+            format!("{key} = [\n{}]\n", entries.concat())
+        })
+        .collect();
+    format!("msrv = \"1.85\"\n{}", arrays.concat())
+        .parse()
+        .unwrap_or_else(|e| panic!("LIB-SEC-025: parse the synthetic clippy.toml: {e}"))
+}
+
+#[test]
+fn lib_sec_025_clippy_toml_disallows_the_unix_sockets_and_the_symlink_functions() {
+    let good = synthetic_socket_and_link_toml();
+    assert_eq!(
+        socket_and_link_problems(&good),
+        Vec::<String>::new(),
+        "LIB-SEC-025: a clippy.toml that lists the six paths with a reason has no problem"
+    );
+    for (key, paths) in SOCKET_AND_LINK_DISALLOWED {
+        let other = if key == "disallowed-methods" {
+            "disallowed-types"
+        } else {
+            "disallowed-methods"
+        };
+        for path in paths {
+            let is_path =
+                |entry: &toml::Value| entry.get("path").and_then(toml::Value::as_str) == Some(path);
+            let mut removed = good.clone();
+            entries_mut(&mut removed, key).retain(|entry| !is_path(entry));
+            let mut moved = removed.clone();
+            entries_mut(&mut moved, other).push(toml_value(&format!(
+                "{{ path = \"{path}\", reason = \"in the other array\" }}"
+            )));
+            for (what, mutated) in [("removed", removed), ("moved to the other array", moved)] {
+                let problems = socket_and_link_problems(&mutated);
+                assert!(
+                    problems.len() == 1
+                        && only_code_naming(&problems, "socket-link-missing", &format!("`{path}`")),
+                    "LIB-SEC-025: `{path}` {what} must be reported once, naming it; found \
+                     {problems:#?}"
+                );
+            }
+            for bad in [
+                format!("{{ path = \"{path}\", reason = \"\" }}"),
+                format!("{{ path = \"{path}\", reason = \" \" }}"),
+                format!("{{ path = \"{path}\" }}"),
+            ] {
+                let mut mutated = good.clone();
+                for entry in entries_mut(&mut mutated, key) {
+                    if is_path(entry) {
+                        *entry = toml_value(&bad);
+                    }
+                }
+                let problems = socket_and_link_problems(&mutated);
+                assert!(
+                    problems.len() == 1
+                        && only_code_naming(&problems, "socket-link-reason", &format!("`{path}`")),
+                    "LIB-SEC-025: the entry {bad} must be reported once for its reason; found \
+                     {problems:#?}"
+                );
+            }
+        }
+    }
+
+    let problems = socket_and_link_problems(&toml_table("clippy.toml"));
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-025: clippy.toml must disallow the types {UNIX_SOCKET_TYPES:?} and the \
+         functions {LINK_FUNCTIONS:?}, each with a reason: {problems:#?}"
+    );
 }
 
 // ---------------------------------------------------------------------------

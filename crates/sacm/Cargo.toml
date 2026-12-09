@@ -26,6 +26,8 @@ include = ["src/**", "README.md", "GUIDE.md", "PRIMER.md", "LICENSE", "Cargo.tom
 # a document; and `edit::preview_delete_by_walk` public, so tests can check a delete's
 # plan against the walks of 0.5.2 (LIB-PERF-005).
 # Not part of the stable API: it may change or disappear in any release.
+# It lets a caller change a document without `edit`'s checks. It is for `sacm`'s own tests
+# only, and is outside the security claim (docs/threat-model.md).
 test-support = []
 # `Serialize` and `Deserialize` for operations, mutations, edit errors, diagnostics, read
 # and write refusals, the value types they carry and `compare::Changes`, in the JSON shape

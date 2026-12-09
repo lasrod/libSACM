@@ -3,6 +3,7 @@ msrv = "1.85"
 doc-valid-idents = [
     "SACM", "XMI", "OMG", "MOF", "UML", "EMF", "GSN", "CAE", "OCL",
     "AssuranceCasePackage", "ArgumentPackage", "ArtifactPackage", "TerminologyPackage",
+    "AssertedInference",
     "..",
 ]
 
@@ -73,6 +74,10 @@ disallowed-methods = [
     { path = "std::time::Instant::elapsed", reason = "no clock on wasm32-unknown-unknown (it panics); output must be deterministic" },
     { path = "std::time::SystemTime::now", reason = "no clock on wasm32-unknown-unknown (it panics); output must be deterministic" },
     { path = "std::time::SystemTime::elapsed", reason = "no clock on wasm32-unknown-unknown (it panics), also through `UNIX_EPOCH`; output must be deterministic" },
+    # LIB-SEC-025: platform-only, so a `#[cfg]` use would pass the wasm32 build.
+    { path = "std::os::unix::fs::symlink", reason = "a library makes no file system links: take bytes or text", allow-invalid = true },
+    { path = "std::os::windows::fs::symlink_file", reason = "a library makes no file system links: take bytes or text", allow-invalid = true },
+    { path = "std::os::windows::fs::symlink_dir", reason = "a library makes no file system links: take bytes or text", allow-invalid = true },
 ]
 disallowed-types = [
     { path = "std::fs::File", reason = "no file system on wasm32-unknown-unknown: take bytes or text" },
@@ -96,4 +101,8 @@ disallowed-types = [
     { path = "std::thread::JoinHandle", reason = "no threads on wasm32-unknown-unknown" },
     { path = "std::thread::Thread", reason = "no threads on wasm32-unknown-unknown" },
     { path = "std::backtrace::Backtrace", reason = "it reads the environment, and there is none on wasm32-unknown-unknown" },
+    # LIB-SEC-025: Unix only, so a `#[cfg(unix)]` use would pass the wasm32 build.
+    { path = "std::os::unix::net::UnixStream", reason = "a library opens no socket: take bytes or text", allow-invalid = true },
+    { path = "std::os::unix::net::UnixListener", reason = "a library opens no socket: take bytes or text", allow-invalid = true },
+    { path = "std::os::unix::net::UnixDatagram", reason = "a library opens no socket: take bytes or text", allow-invalid = true },
 ]

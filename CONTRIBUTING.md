@@ -76,9 +76,10 @@ cargo xtask semver
   fixed seeds and case counts. `PROPTEST_CASES` and `PROPTEST_RNG_SEED` widen a run. A
   failure proptest finds becomes a named regression test.
 - **Fuzzing:** two cargo-fuzz targets live in [`fuzz/`](fuzz/README.md), outside the
-  workspace. CI fuzzes each pull request briefly (`fuzz (smoke)`) and each target for 20
-  minutes weekly (`fuzz.yml`). A crashing input becomes a file under
-  `crates/sacm/tests/data/fuzz/`, which `cargo test` replays on stable.
+  workspace. CI fuzzes each pull request that changes code briefly (`fuzz (smoke)`, a
+  required check) and each target for 20 minutes weekly (`fuzz.yml`). A crashing input
+  becomes a file under `crates/sacm/tests/data/fuzz/`, which `cargo test` replays on
+  stable.
 - **Coverage:** the `coverage` job measures the line coverage of `sacm`'s tests with
   [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), in the job summary and the
   `coverage-sacm` artifact. Locally:
@@ -88,7 +89,7 @@ cargo xtask semver
   cargo llvm-cov --package sacm --all-features --html
   ```
 
-Neither the fuzz run nor coverage is a required check.
+The weekly `fuzz.yml` run and coverage are not required checks.
 
 ## Mutation testing
 

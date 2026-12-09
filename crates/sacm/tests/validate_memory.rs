@@ -147,9 +147,10 @@ fn assert_within(
     let counted: usize = kept.iter().sum();
     let largest = kept.iter().copied().max().unwrap_or(0);
     assert!(
-        counted >= max && counted - largest < max,
+        counted <= max && max - counted < largest,
         "{ROW}: {what}, limit {max}: the {} findings kept count {counted} bytes (the largest \
-         {largest}), not the least that reaches the limit",
+         {largest}), not the most that stay within the limit (LIB-SEC-028: findings are kept \
+         while their count stays within the limit)",
         kept.len()
     );
     assert!(

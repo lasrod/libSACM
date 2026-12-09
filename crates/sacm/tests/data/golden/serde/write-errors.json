@@ -76,5 +76,16 @@
     "elements": [
       "p"
     ]
+  },
+  {
+    "type": "DuplicateAttribute",
+    "code": "SACM-XML-004",
+    "template": "SACM-XML-004/duplicate-attribute",
+    "arguments": {
+      "element": "c",
+      "attribute": "gid"
+    },
+    "element": "c",
+    "attribute": "gid"
   }
 ]

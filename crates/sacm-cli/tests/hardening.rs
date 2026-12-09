@@ -6,7 +6,9 @@
 //! - LIB-CLI-009: file names and usage errors print with control and format
 //!   characters escaped, and JSON writes them as `\uXXXX`;
 //! - LIB-CLI-010: strict output over the read limits is "not checked"
-//!   (exit 2), not "round trip failed".
+//!   (exit 2), not "round trip failed";
+//! - LIB-CLI-012 (security review 2026-12-10): a replaced output does not
+//!   keep setuid, setgid or the sticky bit (Unix only).
 //!
 //! Each test has its own directory under `CARGO_TARGET_TMPDIR`, emptied when
 //! the test starts. The binary runs in that directory and is given file names
@@ -659,6 +661,69 @@ fn lib_cli_008_the_null_device_as_output_is_written_through() {
             bytes_of(row, &dir, "clean.sacm.xmi"),
             input,
             "{row}: {command} -o NUL: the input changed"
+        );
+    }
+}
+
+// --- LIB-CLI-012 ---------------------------------------------------------------
+
+/// A replaced output gets the old file's permission bits masked with
+/// `0o777`. Linux and macOS clear setuid and setgid when a user without
+/// the privilege writes a file, but not the sticky bit, which Linux lets a
+/// user set on a file; so the old file gets `0o7755` where the system
+/// allows it, else `0o6755`, then `0o4755`. As root, all three would stay
+/// unless the tool masks them. Unix only: Windows has no mode bits.
+#[cfg(unix)]
+#[test]
+fn lib_cli_012_a_replaced_output_does_not_keep_setuid_or_setgid() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let row = "LIB-CLI-012";
+    let input = fixture(row, "clean.sacm.xmi");
+    let expected = strict_output(row, &input);
+    let mode_of = |path: &Path| {
+        fs::metadata(path)
+            .unwrap_or_else(|error| panic!("{row}: cannot stat {}: {error}", path.display()))
+            .permissions()
+            .mode()
+            & 0o7777
+    };
+    for command in ["convert", "roundtrip"] {
+        let dir = fresh_dir(row, &format!("lib-cli-012-special-bits-{command}"));
+        put(row, &dir, "clean.sacm.xmi", &input);
+        put(row, &dir, "out.xmi", b"old");
+        let out = dir.join("out.xmi");
+        let set = [0o7755, 0o6755, 0o4755]
+            .into_iter()
+            .find(|mode| fs::set_permissions(&out, fs::Permissions::from_mode(*mode)).is_ok());
+        let before = mode_of(&out);
+        assert!(
+            set.is_some() && before & 0o7000 != 0,
+            "{row}: {command}: setup: out.xmi keeps none of setuid, setgid and the sticky bit \
+             (mode {before:o})"
+        );
+
+        let run = sacm_in(row, &dir, &[command, "clean.sacm.xmi", "-o", "out.xmi"]);
+
+        assert_eq!(
+            run.code,
+            Some(0),
+            "{row}: {command}: exit code; stdout: {}; stderr: {}",
+            run.stdout,
+            run.stderr
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&bytes_of(row, &dir, "out.xmi")),
+            expected,
+            "{row}: {command}: out.xmi was not replaced by the strict output"
+        );
+        let after = mode_of(&out);
+        assert_eq!(
+            after,
+            before & 0o777,
+            "{row}: {command}: out.xmi of mode {before:o} was replaced with mode {after:o}, not \
+             {:o}: setuid, setgid and the sticky bit must not be carried",
+            before & 0o777
         );
     }
 }

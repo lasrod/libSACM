@@ -171,6 +171,9 @@ impl PartialEq<ElementId> for &str {
 
 impl fmt::Display for ElementId {
     /// Writes the id's value, unquoted and unchanged.
+    ///
+    /// Control and format characters are written as they are, so escape the id
+    /// before showing one from an untrusted file.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.pad(self.as_str())
     }

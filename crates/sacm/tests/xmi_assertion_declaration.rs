@@ -1291,3 +1291,82 @@ fn sacm23_xmi_017_a_file_with_an_explicit_asserted_is_written_with_no_attribute(
         &write_ok("no attribute, read back", &absent),
     );
 }
+
+// --- LIB-SEC-030: a write never writes one attribute twice --------------------------------
+
+const ROW_030: &str = "LIB-SEC-030";
+
+/// A tolerant read keeps a declaration that is no literal as preserved
+/// content; the `test-support` setter then sets the typed value. It removes
+/// the preserved attribute, as the `SetAssertionDeclaration` edit does, so the
+/// write carries `assertionDeclaration` once (XML 1.0 §3.1, WFC: Unique Att
+/// Spec).
+#[test]
+fn lib_sec_030_the_test_support_setter_removes_a_preserved_declaration() {
+    let what = "a Claim keeping assertionDeclaration=\"bogus\", then declared assumed";
+    let input = readable_claim("xmi:type", " assertionDeclaration=\"bogus\"");
+    let mut doc = match read(&input) {
+        Ok(output) => output.into_document(),
+        Err(error) => panic!("{ROW_030}: setup: {what}: the tolerant read refuses it: {error}"),
+    };
+    let Some(claim) = doc.get("c1") else {
+        panic!("{ROW_030}: setup: {what}: the document has no c1");
+    };
+    assert!(
+        claim.has_preserved_content(),
+        "{ROW_030}: setup: {what}: the tolerant read does not keep the bogus declaration"
+    );
+    assert_eq!(
+        claim.assertion_declaration(),
+        Some(AssertionDeclaration::Asserted),
+        "{ROW_030}: setup: {what}: the typed declaration read is not the default"
+    );
+
+    if let Err(error) =
+        doc.set_assertion_declaration(&ElementId::from("c1"), AssertionDeclaration::Assumed)
+    {
+        panic!("{ROW_030}: {what}: the setter refuses c1: {error}");
+    }
+
+    let written = match xmi::write(&doc, &write_options()) {
+        Ok(text) => text,
+        Err(error) => panic!(
+            "{ROW_030}: {what}: the tolerant write refuses the document: {error} ({error:?})"
+        ),
+    };
+    assert_eq!(
+        written.matches("assertionDeclaration=").count(),
+        1,
+        "{ROW_030}: {what}: the write carries assertionDeclaration other than once:\n{written}"
+    );
+    assert!(
+        written.contains(" assertionDeclaration=\"assumed\"") && !written.contains("bogus"),
+        "{ROW_030}: {what}: the write does not carry the typed value alone:\n{written}"
+    );
+    let Some(claim) = doc.get("c1") else {
+        panic!("{ROW_030}: {what}: the document has no c1 after the setter");
+    };
+    assert!(
+        !claim.has_preserved_content() && !doc.has_preserved_content(),
+        "{ROW_030}: {what}: the setter leaves the preserved assertionDeclaration"
+    );
+    assert_eq!(
+        claim.assertion_declaration(),
+        Some(AssertionDeclaration::Assumed),
+        "{ROW_030}: {what}: the setter does not set the typed value"
+    );
+
+    let back = match read(&written) {
+        Ok(output) => output.into_document(),
+        Err(error) => panic!("{ROW_030}: {what}: the write does not read back: {error}"),
+    };
+    assert_eq!(
+        declaration_of(what, &back, "c1"),
+        Some(AssertionDeclaration::Assumed),
+        "{ROW_030}: {what}: the write reads back with another declaration"
+    );
+    assert!(
+        !back.has_preserved_content(),
+        "{ROW_030}: {what}: the write reads back with preserved content"
+    );
+}

@@ -30,6 +30,7 @@ use crate::model::{
 ///   at the deleted elements, the references to them (through the index behind
 ///   [`Document::referrers`]), their parents' child lists, and the XMI metadata of each
 ///   element whose metadata holds a child element.
+/// - **Each holder's ends are read once,** however many of the ids it names (LIB-SEC-029).
 ///
 /// | Policy | Decides | Refusal (default) |
 /// |---|---|---|
@@ -71,6 +72,9 @@ use crate::model::{
 /// - **Preserved content** (ADR 0033) goes with the element that holds it, and its ids
 ///   are freed. A reference to one of them, held outside the deleted subtree, is a
 ///   dangling reference like one to a deleted element.
+/// - **Preserved references are not checked.** Only typed references and XMI metadata
+///   are checked when an id is freed: a reference inside another element's preserved
+///   content, such as `href="#n1"`, is kept, and resolves to whatever later takes the id.
 /// - **Its package,** for the cross-package policy, is that of the element that held it.
 ///
 /// # Ids afterwards
@@ -425,7 +429,8 @@ impl DeleteElement {
 /// - **Changed.** `owner`, unless `policy` deletes it, with what a delete would change.
 /// - **Cost.** The content, and the references to its ids and to what `policy` deletes,
 ///   through the index behind [`Document::referrers`]; no walk of the document
-///   (LIB-PERF-005).
+///   (LIB-PERF-005). Each holder's ends are read once, however many of the ids it names
+///   (LIB-SEC-029).
 pub(super) fn discard_removal(
     document: &Document,
     owner: SacmElement<'_>,
@@ -608,7 +613,6 @@ impl<'d> Removed<'d> {
             ends.push(ReferenceEnd::Reasoning);
         }
         ends.extend([ReferenceEnd::Implements, ReferenceEnd::ParticipantPackage]);
-        let rank = |end: ReferenceEnd| ends.iter().position(|other| *other == end);
         let mut remaining: HashMap<(&'d ElementId, ReferenceEnd), usize> = HashMap::new();
         // The freed ids of a discard first, then each element as it enters
         // `pending`, once, when it is first deleted; the ids of its preserved
@@ -618,6 +622,9 @@ impl<'d> Removed<'d> {
         // Each id triggers once: a discard's element that the policy deletes
         // holds the freed ids again (LIB-EDIT-016). Only looked up.
         let mut run: HashSet<&'d ElementId> = HashSet::new();
+        // Each holder's cascading ends, read once however many of the ids it
+        // names (LIB-SEC-029). Only looked up.
+        let mut held: HashMap<&'d ElementId, HeldEnds<'d>> = HashMap::new();
         loop {
             let ids: Vec<&'d ElementId> = match seeds.take() {
                 Some(freed) => freed,
@@ -633,27 +640,22 @@ impl<'d> Removed<'d> {
                 }
                 // By holder in pre-order, then by end in the order of `ends`:
                 // one trigger per holder, end and distinct id.
-                let mut found: Vec<(usize, Option<usize>, SacmElement<'d>, ReferenceEnd)> =
-                    Vec::new();
-                for referrer in document.referrers(id) {
-                    let (holder, end) = (referrer.holder(), referrer.end());
-                    if !end.applies_to(holder.kind()) || !ends.contains(&end) {
-                        continue;
-                    }
-                    let run = match found.last() {
-                        Some(&(run, _, last, last_end)) if last.id() == holder.id() => {
-                            if last_end == end {
-                                continue;
-                            }
-                            run
-                        }
-                        Some(&(run, ..)) => run.saturating_add(1),
-                        None => 0,
-                    };
-                    found.push((run, rank(end), holder, end));
+                let holders = document.holders_of(id.as_str());
+                for &holder in &holders {
+                    held.entry(holder.id())
+                        .or_insert_with(|| HeldEnds::read(holder, &ends));
                 }
-                found.sort_by_key(|&(run, rank, ..)| (run, rank));
-                triggers.extend(found.into_iter().map(|(_, _, holder, end)| (holder, end)));
+                let mut ordered: Vec<(&Vec<usize>, SacmElement<'d>, &[ReferenceEnd])> = holders
+                    .into_iter()
+                    .filter_map(|holder| {
+                        let read = held.get(holder.id())?;
+                        Some((&read.key, holder, read.ends.get(id)?.as_slice()))
+                    })
+                    .collect();
+                ordered.sort_by_key(|&(key, ..)| key);
+                for (_, holder, named) in ordered {
+                    triggers.extend(named.iter().map(|&end| (holder, end)));
+                }
             }
             for (holder, end) in triggers {
                 if removed.contains(holder.id()) {
@@ -812,8 +814,7 @@ impl<'d> Removed<'d> {
             .flat_map(|&element| held_ids(element).map(move |id| (id, element)));
         for (id, element) in freed.chain(held) {
             owners.insert(id, element);
-            for referrer in document.referrers(id) {
-                let holder = referrer.holder();
+            for holder in document.holders_of(id.as_str()) {
                 if !in_subtree.contains(holder.id()) && listed.insert(holder.id()) {
                     holders.push((holder.pre_order_key(), holder));
                 }
@@ -845,6 +846,35 @@ impl<'d> Removed<'d> {
             }
         }
         dangling
+    }
+}
+
+/// The cascading ends of one holder, read once for all the ids it names (LIB-SEC-029).
+struct HeldEnds<'d> {
+    /// The holder's [`pre_order_key`](SacmElement::pre_order_key).
+    key: Vec<usize>,
+    /// For each id the holder names in a cascading end, those ends, each once, in the
+    /// order of the cascade's ends. Only looked up.
+    ends: HashMap<&'d ElementId, Vec<ReferenceEnd>>,
+}
+
+impl<'d> HeldEnds<'d> {
+    /// The ends of `ends` that apply to `holder`, in that order, read once, by the ids
+    /// they hold: an end is listed once for an id it holds twice.
+    fn read(holder: SacmElement<'d>, ends: &[ReferenceEnd]) -> Self {
+        let mut by_id: HashMap<&'d ElementId, Vec<ReferenceEnd>> = HashMap::new();
+        for &end in ends.iter().filter(|end| end.applies_to(holder.kind())) {
+            for id in holder.references(end) {
+                let listed = by_id.entry(id).or_default();
+                if listed.last() != Some(&end) {
+                    listed.push(end);
+                }
+            }
+        }
+        Self {
+            key: holder.pre_order_key(),
+            ends: by_id,
+        }
     }
 }
 

@@ -294,6 +294,12 @@
       "severities": [
         "error"
       ]
+    },
+    {
+      "code": "SACM-XML-004",
+      "severities": [
+        "error"
+      ]
     }
   ],
   "templates": [
@@ -4006,6 +4012,22 @@
         }
       ],
       "english": "the element {element:?} cannot be written: its {attribute} at index {position} holds U+{code_point:04X}, which XML 1.0 cannot represent"
+    },
+    {
+      "id": "SACM-XML-004/duplicate-attribute",
+      "code": "SACM-XML-004",
+      "carrier": "WriteError::DuplicateAttribute",
+      "arguments": [
+        {
+          "name": "element",
+          "kind": "text"
+        },
+        {
+          "name": "attribute",
+          "kind": "text"
+        }
+      ],
+      "english": "the element {element:?} cannot be written: it holds the attribute {attribute:?} both as a typed value and as preserved content"
     }
   ]
 }

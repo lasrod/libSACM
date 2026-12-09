@@ -39,8 +39,8 @@ const CATALOG: &str = "docs/sacm/diagnostics.md";
 /// slice 0065 SACM-EXPR-001 (SACM23-VAL-009), slice 0068 SACM-PKG-002
 /// (SACM23-VAL-023), slice 0072 SACM-SEC-003 (LIB-SEC-003) and
 /// SACM-XMI-008 (LIB-COMPAT-004), and slice 0075a SACM-XMI-017
-/// (LIB-COMPAT-002).
-const LIVE_CODES: usize = 47;
+/// (LIB-COMPAT-002), and slice 0125 SACM-XML-004 (LIB-SEC-030).
+const LIVE_CODES: usize = 48;
 
 /// The codes slice 0063 makes live, with the constant each row names.
 const NEW_LIVE: [(&str, &str); 6] = [

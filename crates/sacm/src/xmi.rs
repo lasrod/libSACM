@@ -835,8 +835,9 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///   diagnostics take at most about seven times what the budget counts for them.
 ///
 /// The peak memory of a read at the defaults, the input included, was measured
-/// (2026-12-09: a release build, rustc 1.100, Windows 11, an AMD Ryzen 9 8945HS
-/// with 31 GiB; the process's `PeakWorkingSet64`, read through PowerShell).
+/// (2026-12-09, the last two rows 2026-12-10: a release build, rustc 1.100, Windows 11,
+/// an AMD Ryzen 9 8945HS with 31 GiB; the process's `PeakWorkingSet64`, read through
+/// PowerShell; three runs).
 ///
 /// | Input | Peak | Time |
 /// |---|---|---|
@@ -846,6 +847,8 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// | tolerant: one preserved `<x>` holding 99,863 `<y a=""/>` each followed by `t`, the most the budget keeps of that shape: 998,793 bytes | 124 MiB | 0.12 to 0.14 s |
 /// | tolerant: 21,788 preserved `<x>` of 256 attributes each, up to the size limit, refused at the 1,343rd: 33.6 MB | 460 MiB | 3.4 to 4.2 s |
 /// | strict: a root with 255 bindings whose 3,905 Claims declare one more each, up to the namespace-copy limit: 282,108 bytes | 15 MiB | 0.36 to 0.41 s |
+/// | strict: one AssertedInference whose `source` lists `a` 16,000,000 times: 32,000,290 bytes | 1,266 MiB | 2.9 to 3.2 s |
+/// | tolerant: the same input | 1,266 MiB | 3.1 to 3.4 s |
 ///
 /// - **Diagnostics.** The second and third are mostly their SACM-XMI-003
 ///   diagnostics; a test bounds each at 320 MiB besides the input (LIB-SEC-022).
@@ -855,6 +858,9 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///   test bounds it at 160 MiB besides the input (LIB-SEC-023). The fifth is
 ///   refused after 2 MB, so its peak is the parsed tree; 0.6.0 read it at
 ///   1,046 MiB.
+/// - **Id lists.** Each id a reference end lists is held on its own and the budget does
+///   not count it, so the last two, the worst inputs known, take about 41 times their
+///   bytes.
 /// - **Less memory than that?** An application that reads untrusted files sets
 ///   lower limits.
 ///
@@ -2973,6 +2979,9 @@ impl std::error::Error for ReadError {}
 /// 4. **Each element's text** ([`WriteError::UnrepresentableCharacter`]), in
 ///    [`Document::elements`] order, all of an element's checks before the next
 ///    element's.
+/// 5. **An attribute held twice** ([`WriteError::DuplicateAttribute`]), typed and as
+///    preserved content, checked after each element's text, before the next element:
+///    in tolerant mode only, since strict mode refuses preserved content at step 2.
 ///
 /// Step 3, the schema errors:
 ///
@@ -3106,6 +3115,7 @@ impl WriteOptions {
 /// |---|---|---|---|
 /// | [`NoRoot`](Self::NoRoot) | SACM-XMI-001 | both | has no root |
 /// | [`UnrepresentableCharacter`](Self::UnrepresentableCharacter) | SACM-XML-003 | both | holds a character XML 1.0 cannot represent |
+/// | [`DuplicateAttribute`](Self::DuplicateAttribute) | SACM-XML-004 | tolerant (strict refuses the preserved content first) | holds an attribute both typed and as preserved content |
 /// | [`PreservedContent`](Self::PreservedContent) | SACM-XMI-006 | strict | holds preserved content |
 /// | [`Invalid`](Self::Invalid) | SACM-XMI-016 | strict | would give output that is not schema-valid |
 ///
@@ -3194,9 +3204,9 @@ pub enum WriteError {
     /// - **`diagnostics`** holds every such Error, up to the validation limit,
     ///   in [`Diagnostic`] order. Each carries its own code and the ids of the
     ///   elements it affects.
-    /// - **Bounded.** The check stops once the Errors count 64 MiB, as
-    ///   [`validate`](crate::validation::validate) does; the list then ends with
-    ///   one SACM-SEC-004 Error, which `count` counts (LIB-SEC-012).
+    /// - **Bounded.** The Errors listed count at most 64 MiB, as
+    ///   [`validate`](crate::validation::validate)'s findings do; the list then
+    ///   ends with one SACM-SEC-004 Error, which `count` counts (LIB-SEC-012).
     /// - **No validation.** A reference to the `xmi:id` of a `name` is written,
     ///   though [`validation::validate`](crate::validation::validate) reports it.
     /// - **Fix** the ids and references, or write the document as it is held with
@@ -3289,13 +3299,41 @@ pub enum WriteError {
         /// [`template`](Self::template) and [`arguments`](Self::arguments).
         details: Details,
     },
+    /// An element holds an attribute both typed and, unqualified, as preserved
+    /// content, so its start tag would repeat it (SACM-XML-004, LIB-SEC-030).
+    ///
+    /// - **The rule.** XML 1.0 §3.1, WFC: Unique Att Spec: "An attribute name MUST
+    ///   NOT appear more than once in the same start-tag or empty-element tag."
+    /// - **Which attributes,** checked in this order: the `gid`, each flag that is true,
+    ///   an `assertionDeclaration` other than `asserted`, then `version`, `date`,
+    ///   `startTime`, `endTime`, `value` and `externalReference`.
+    /// - **A reference end never clashes:** it is written as elements instead.
+    /// - **Not reached by edits or reads.** An edit that sets a value removes a
+    ///   preserved attribute of its name, and a read keeps no such pair. Only a
+    ///   document built with the `test-support` seams reaches this refusal.
+    /// - **Strict mode** refuses the preserved content first
+    ///   ([`PreservedContent`](Self::PreservedContent)).
+    /// - **Fix:** discard the element's preserved content with
+    ///   [`edit::DiscardPreservedContent`](crate::edit::DiscardPreservedContent), or set
+    ///   the value with its edit.
+    #[non_exhaustive]
+    DuplicateAttribute {
+        /// The element whose start tag would carry the attribute twice.
+        element: ElementId,
+        /// The attribute's name, as written, such as `gid` or `isAbstract`.
+        attribute: String,
+        /// The template and arguments of the refusal's message: see
+        /// [`template`](Self::template) and [`arguments`](Self::arguments).
+        details: Details,
+    },
 }
 
 impl WriteError {
-    /// The element refused, if the refusal names one: the element of
-    /// [`UnrepresentableCharacter`](Self::UnrepresentableCharacter).
+    /// The element refused, if the refusal names one.
     ///
-    /// `None` for the other variants:
+    /// The element of [`UnrepresentableCharacter`](Self::UnrepresentableCharacter)
+    /// or [`DuplicateAttribute`](Self::DuplicateAttribute); `None` for the other
+    /// variants:
     ///
     /// - **[`NoRoot`](Self::NoRoot)** names none.
     /// - **[`Invalid`](Self::Invalid)** has [`diagnostics`](Self::diagnostics),
@@ -3305,7 +3343,8 @@ impl WriteError {
     pub fn element(&self) -> Option<&ElementId> {
         match self {
             Self::NoRoot | Self::Invalid { .. } | Self::PreservedContent { .. } => None,
-            Self::UnrepresentableCharacter { element, .. } => Some(element),
+            Self::UnrepresentableCharacter { element, .. }
+            | Self::DuplicateAttribute { element, .. } => Some(element),
         }
     }
 
@@ -3317,6 +3356,7 @@ impl WriteError {
     /// | [`UnrepresentableCharacter`](Self::UnrepresentableCharacter) | SACM-XML-003 ([`Code::XML_UNREPRESENTABLE_CHARACTER`]) |
     /// | [`Invalid`](Self::Invalid) | SACM-XMI-016 ([`Code::XMI_STRICT_SAVE_INVALID`]); its diagnostics carry the codes of the schema errors |
     /// | [`PreservedContent`](Self::PreservedContent) | SACM-XMI-006 ([`Code::XMI_STRICT_SAVE_REFUSED`]) |
+    /// | [`DuplicateAttribute`](Self::DuplicateAttribute) | SACM-XML-004 ([`Code::XML_DUPLICATE_ATTRIBUTE`]) |
     #[must_use]
     pub fn code(&self) -> Code {
         self.details().map_or(Code::XMI_INVALID_ROOT, Details::code)
@@ -3345,7 +3385,8 @@ impl WriteError {
             Self::NoRoot => None,
             Self::UnrepresentableCharacter { details, .. }
             | Self::Invalid { details, .. }
-            | Self::PreservedContent { details, .. } => Some(details),
+            | Self::PreservedContent { details, .. }
+            | Self::DuplicateAttribute { details, .. } => Some(details),
         }
     }
 
@@ -3444,6 +3485,23 @@ impl WriteError {
         Self::PreservedContent { elements, details }
     }
 
+    /// The `DuplicateAttribute` refusal of `element`, whose start tag would
+    /// carry `attribute` twice.
+    pub(crate) fn duplicate_attribute(element: ElementId, attribute: &str) -> Self {
+        let details = Details::new(
+            &template::XML_004_DUPLICATE_ATTRIBUTE,
+            vec![
+                Argument::text("element", element.as_str()),
+                Argument::text("attribute", attribute),
+            ],
+        );
+        Self::DuplicateAttribute {
+            element,
+            attribute: attribute.to_owned(),
+            details,
+        }
+    }
+
     /// The schema errors of [`Invalid`](Self::Invalid), in [`Diagnostic`]
     /// order; empty for every other variant.
     ///
@@ -3455,7 +3513,8 @@ impl WriteError {
             Self::Invalid { diagnostics, .. } => diagnostics,
             Self::NoRoot
             | Self::UnrepresentableCharacter { .. }
-            | Self::PreservedContent { .. } => &[],
+            | Self::PreservedContent { .. }
+            | Self::DuplicateAttribute { .. } => &[],
         }
     }
 }

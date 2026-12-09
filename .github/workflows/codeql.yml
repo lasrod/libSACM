@@ -39,6 +39,9 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
+          # LIB-QA-041: command-line arguments and the files read are taint sources too.
+          config: |
+            threat-models: local
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}

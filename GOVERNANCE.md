@@ -64,14 +64,19 @@ What the project relies on instead of human review:
   is named after its row in the [functionality matrix](docs/matrix/functionality-matrix.md).
 - **An independent verifier.** A row becomes `verified` only on the verifier agent's
   recorded PASS ([docs/verification/](docs/verification/)).
-- **16 required CI checks.** rustfmt, clippy, the tests on Linux, Windows and macOS, the
-  MSRV, rustdoc, the matrix gate, cargo-deny, the SACM XML Schema, semver checks, the
-  hook tests, CodeQL and zizmor ([docs/threat-model.md](docs/threat-model.md#openssf-scorecard)).
+- **17 required CI checks.** A pull request merges only when each has passed
+  ([docs/threat-model.md](docs/threat-model.md#openssf-scorecard)):
+  - `rustfmt`, `clippy`, `MSRV`, `rustdoc`, `semver checks`;
+  - `test (ubuntu-latest)`, `test (windows-latest)`, `test (macos-latest)`;
+  - `functionality matrix`, `agent hook tests`, `SACM XML Schema`, `cargo-deny`;
+  - `Analyze (actions)`, `Analyze (python)`, `Analyze (rust)` (CodeQL) and `zizmor`;
+  - `fuzz (smoke)`, the fuzz run of each pull request that changes code.
 - **Mutation testing.** Before a release, a full run must be clean: every survivor
   killed or triaged ([docs/releasing.md](docs/releasing.md)).
 - **Property tests, fuzzing and coverage.** Property tests run with the tests. CI fuzzes
-  each pull request that changes code, and weekly, and its coverage job fails below 98%
-  of `sacm`'s lines; those two are not required checks.
+  each pull request that changes code: `fuzz (smoke)` is a required check. The weekly
+  `fuzz.yml` run and the coverage job, which fails below 98% of `sacm`'s lines, are not
+  required checks.
 - **Releases you can verify.** Signed tags, build provenance and SBOMs from 0.5.3, and
   attested SBOMs from 0.6.0 ([docs/threat-model.md](docs/threat-model.md)).
 

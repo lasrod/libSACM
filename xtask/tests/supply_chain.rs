@@ -34,6 +34,10 @@
 //!   rows it cites hold (slice 0114).
 //! - LIB-SEC-020: `docs/security/openssf-best-practices.md` answers each of
 //!   the 67 passing criteria once, in order, with a URL that resolves.
+//! - LIB-QA-041: `codeql.yml` models local sources too (slice 0125).
+//! - LIB-QA-042: `release.yml`'s `check` job fails unless each of main's
+//!   required checks succeeded or was skipped on the tagged commit, and
+//!   `GOVERNANCE.md` counts and names those checks.
 //!
 //! The checks read the YAML line by line, as `repo_checks.rs` does. The
 //! LIB-QA-020 checks are also pinned by synthetic text; nothing on disk is changed.
@@ -817,8 +821,9 @@ fn publish_job_problems(jobs: &[(String, Vec<&str>)]) -> Vec<String> {
     );
     require(
         &mut problems,
-        permission_entries(job(jobs, "check")).is_some_and(|e| e == ["contents: read"]),
-        "`check` permissions must be exactly `contents: read`",
+        permission_entries(job(jobs, "check"))
+            .is_some_and(|e| e == ["checks: read", "contents: read"]),
+        "`check` permissions must be exactly `contents: read` and `checks: read`",
     );
     let steps = job_steps(publish);
     let auth = step_index(&steps, |step| {
@@ -1125,6 +1130,445 @@ fn signing_doc_problems(releasing: &str) -> Vec<String> {
         );
     }
     problems
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-042: a release needs green CI on the tagged commit (slice 0125)
+// ---------------------------------------------------------------------------
+
+/// Main's required checks, as branch protection lists them (`gh api
+/// repos/lasrod/libSACM/branches/main/protection`, 2026-12-10; ADR 0046
+/// amendment 1). The workflow's token cannot read branch protection, so
+/// `release.yml` keeps the list, and `GOVERNANCE.md` names it; a change to
+/// the required checks changes the three together.
+const MAIN_REQUIRED_CHECKS: [&str; 17] = [
+    "rustfmt",
+    "clippy",
+    "test (ubuntu-latest)",
+    "test (windows-latest)",
+    "test (macos-latest)",
+    "MSRV",
+    "rustdoc",
+    "functionality matrix",
+    "cargo-deny",
+    "agent hook tests",
+    "SACM XML Schema",
+    "semver checks",
+    "Analyze (actions)",
+    "Analyze (python)",
+    "Analyze (rust)",
+    "zizmor",
+    "fuzz (smoke)",
+];
+
+/// The governance document, which names main's required checks.
+const GOVERNANCE: &str = "GOVERNANCE.md";
+
+/// The env entry that holds the required checks in the CI gate step.
+const REQUIRED_CHECKS_ENV: &str = "REQUIRED_CHECKS";
+
+/// The value the CI gate step takes the tagged commit from.
+const TAG_COMMIT: &str = "${{ steps.tag.outputs.commit }}";
+
+/// The lines of the step's `env:` entry `key` when it is a block scalar
+/// (`|`), trimmed, without blank lines; `None` when there is no such entry
+/// or it is inline.
+fn step_env_block(step: &[&str], key: &str) -> Option<Vec<String>> {
+    let (_, env) = step_entry(step, "env")?;
+    let env: Vec<&str> = env.iter().map(String::as_str).collect();
+    let (value, body) = section(&env, key)?;
+    value.starts_with('|').then(|| {
+        body.iter()
+            .map(|line| line.trim().to_owned())
+            .filter(|line| !line.is_empty())
+            .collect()
+    })
+}
+
+/// LIB-QA-042: the problems of the `check` job's CI gate, the step at
+/// `gate` of `steps`: it runs after the `tag` step, from whose commit it
+/// reads the check runs; it cannot be skipped or let fail; it accepts
+/// `success` and `skipped` only and fails with `::error::`; and its
+/// `REQUIRED_CHECKS` list is main's required checks.
+fn gate_step_problems(steps: &[Vec<&str>], gate: usize) -> Vec<String> {
+    let mut problems = Vec::new();
+    let step = &steps[gate];
+    let tag = step_index(steps, |step| {
+        step_value(step, "id").as_deref() == Some("tag")
+    });
+    require(
+        &mut problems,
+        tag.is_some_and(|tag| tag < gate),
+        "the CI gate must run after the `id: tag` step, whose commit it checks",
+    );
+    let env = step_entry(step, "env").map_or_else(Vec::new, |(_, body)| {
+        entries(&body.iter().map(String::as_str).collect::<Vec<_>>())
+    });
+    require(
+        &mut problems,
+        env.iter()
+            .any(|entry| entry.split_once(": ").is_some_and(|(_, v)| v == TAG_COMMIT)),
+        format!("the CI gate must take the tagged commit from `{TAG_COMMIT}` in its `env:`"),
+    );
+    let run = step_run(step);
+    for (needle, what) in [
+        (
+            "commits/",
+            "read the check runs of the commit (`commits/<commit>/check-runs`)",
+        ),
+        (
+            REQUIRED_CHECKS_ENV,
+            "read the required checks from `REQUIRED_CHECKS`",
+        ),
+        ("success", "accept a check run that succeeded"),
+        ("skipped", "accept a check run that was skipped"),
+        ("::error::", "fail with `::error::` and a message"),
+    ] {
+        require(
+            &mut problems,
+            run.contains(needle),
+            format!("the CI gate's script must {what}"),
+        );
+    }
+    for key in ["if", "continue-on-error"] {
+        require(
+            &mut problems,
+            step_entry(step, key).is_none(),
+            format!("the CI gate must have no `{key}:`"),
+        );
+    }
+    match step_env_block(step, REQUIRED_CHECKS_ENV) {
+        None => problems.push(format!(
+            "the CI gate must list the required checks in its `env:` as `{REQUIRED_CHECKS_ENV}: |`, \
+             one per line"
+        )),
+        Some(listed) => {
+            let unique: BTreeSet<&str> = listed.iter().map(String::as_str).collect();
+            let expected: BTreeSet<&str> = MAIN_REQUIRED_CHECKS.into_iter().collect();
+            require(
+                &mut problems,
+                unique == expected && unique.len() == listed.len(),
+                format!(
+                    "`{REQUIRED_CHECKS_ENV}` must list main's {} required checks once each; \
+                     missing {:?}, extra {:?}, {} lines",
+                    MAIN_REQUIRED_CHECKS.len(),
+                    expected.difference(&unique).collect::<Vec<_>>(),
+                    unique.difference(&expected).collect::<Vec<_>>(),
+                    listed.len()
+                ),
+            );
+        }
+    }
+    problems
+}
+
+/// LIB-QA-042: the problems of `release.yml`'s CI gate: one step of `check`
+/// whose script reads the tagged commit's check runs, as
+/// [`gate_step_problems`] checks it, and `publish`, which needs `check`.
+fn ci_gate_problems(release: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let jobs = workflow_jobs(release);
+    let check = job(&jobs, "check");
+    let steps = job_steps(check);
+    let gates: Vec<usize> = steps
+        .iter()
+        .enumerate()
+        .filter(|(_, step)| step_run(step).contains("/check-runs"))
+        .map(|(index, _)| index)
+        .collect();
+    match gates.as_slice() {
+        [gate] => problems.extend(gate_step_problems(&steps, *gate)),
+        found => problems.push(format!(
+            "`check` must have one step whose script reads the tagged commit's check runs \
+             (`/check-runs`); found {}",
+            found.len()
+        )),
+    }
+    require(
+        &mut problems,
+        !check.iter().any(|line| {
+            indent(line) == 4
+                && without_comment(line)
+                    .trim()
+                    .starts_with("continue-on-error:")
+        }),
+        "`check` must have no job-level `continue-on-error:`",
+    );
+    require(
+        &mut problems,
+        section(job(&jobs, "publish"), "needs").is_some_and(|(value, _)| {
+            value == "check"
+                || value
+                    .strip_prefix('[')
+                    .and_then(|v| v.strip_suffix(']'))
+                    .is_some_and(|v| v.split(',').any(|need| need.trim() == "check"))
+        }),
+        "`publish` must need `check`",
+    );
+    problems
+}
+
+/// LIB-QA-042: the problems of `GOVERNANCE.md`'s required-checks item, the
+/// list item that opens with `**N required CI checks.**`: N must be the
+/// count of main's required checks, and the item must name each in a code
+/// span.
+fn governance_required_checks_problems(governance: &str) -> Vec<String> {
+    let lines: Vec<&str> = governance.lines().collect();
+    let Some(start) = lines
+        .iter()
+        .position(|line| line.starts_with("- **") && line.contains(" required CI checks.**"))
+    else {
+        return vec![format!(
+            "{GOVERNANCE} has no list item opening with `**N required CI checks.**`"
+        )];
+    };
+    let item: String = std::iter::once(lines[start])
+        .chain(
+            lines[start + 1..]
+                .iter()
+                .copied()
+                .take_while(|line| !line.trim().is_empty() && indent(line) > 0),
+        )
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut problems = Vec::new();
+    let count = item["- **".len()..]
+        .split(' ')
+        .next()
+        .and_then(|n| n.parse::<usize>().ok());
+    require(
+        &mut problems,
+        count == Some(MAIN_REQUIRED_CHECKS.len()),
+        format!(
+            "{GOVERNANCE} must count {} required CI checks, not {count:?}",
+            MAIN_REQUIRED_CHECKS.len()
+        ),
+    );
+    let spans: BTreeSet<&str> = item.split('`').skip(1).step_by(2).collect();
+    for name in MAIN_REQUIRED_CHECKS {
+        require(
+            &mut problems,
+            spans.contains(name),
+            format!("{GOVERNANCE}'s required-checks item does not name `{name}` in a code span"),
+        );
+    }
+    problems
+}
+
+/// A `release.yml` reduced to what the CI gate concerns, as designed (slice
+/// 0125): the `tag` step, the gate after it, and `publish` needing `check`.
+fn ci_gate_golden() -> String {
+    let names: String = MAIN_REQUIRED_CHECKS
+        .iter()
+        .flat_map(|name| ["            ", name, "\n"])
+        .collect();
+    format!(
+        r#"name: release
+
+jobs:
+  check:
+    name: release checks
+    runs-on: ubuntu-latest
+    steps:
+      - id: tag
+        name: The tag is a signed release tag on main (LIB-QA-022)
+        run: |
+          set -euo pipefail
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: CI passed on the tagged commit (LIB-QA-042)
+        env:
+          GH_TOKEN: ${{{{ github.token }}}}
+          REPO: ${{{{ github.repository }}}}
+          COMMIT: {TAG_COMMIT}
+          REQUIRED_CHECKS: |
+{names}        run: |
+          set -euo pipefail
+          fail() {{ echo "::error::$1"; exit 1; }}
+          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv')
+          while IFS= read -r name; do
+            found=$(awk -F '\t' -v n="$name" '$1 == n {{ print $2 "/" $3 }}' <<< "$runs")
+            case "$found" in completed/success | completed/skipped) ;; "") fail "$name has no check run on $COMMIT" ;; *) fail "$name is $found on $COMMIT" ;; esac
+          done <<< "$REQUIRED_CHECKS"
+      - name: Package
+        run: cargo publish --dry-run --workspace --locked
+
+  publish:
+    name: publish to crates.io
+    needs: check
+    runs-on: ubuntu-latest
+"#
+    )
+}
+
+/// LIB-QA-042: the designed CI gate passes the check, and each weakened
+/// form of it is reported once.
+fn assert_ci_gate_controls() {
+    let good = ci_gate_golden();
+    assert_eq!(
+        ci_gate_problems(&good),
+        Vec::<String>::new(),
+        "LIB-QA-042: the designed CI gate has no problem"
+    );
+    let gate_start = "      - name: CI passed on the tagged commit (LIB-QA-042)\n";
+    let gate_end = "          done <<< \"$REQUIRED_CHECKS\"\n";
+    let gate = good
+        .find(gate_start)
+        .and_then(|start| {
+            good[start..]
+                .find(gate_end)
+                .map(|end| good[start..start + end + gate_end.len()].to_owned())
+        })
+        .unwrap_or_else(|| panic!("LIB-QA-042: the golden holds the gate step"));
+    let tag_start = "      - id: tag\n";
+    let mutations: Vec<(&str, String, &str)> = vec![
+        ("the gate removed", good.replace(&gate, ""), "found 0"),
+        (
+            "the gate before the tag step",
+            good.replace(&gate, "")
+                .replace(tag_start, &format!("{gate}{tag_start}")),
+            "after the `id: tag` step",
+        ),
+        (
+            "another commit checked",
+            good.replace(
+                &format!("COMMIT: {TAG_COMMIT}"),
+                "COMMIT: ${{ github.sha }}",
+            ),
+            "take the tagged commit",
+        ),
+        (
+            "a required check left out",
+            good.replace("            fuzz (smoke)\n", ""),
+            "missing [\"fuzz (smoke)\"]",
+        ),
+        (
+            "a check that is not required",
+            good.replace(
+                "            zizmor\n",
+                "            zizmor\n            coverage\n",
+            ),
+            "extra [\"coverage\"]",
+        ),
+        (
+            "a required check listed twice",
+            good.replace(
+                "            zizmor\n",
+                "            zizmor\n            zizmor\n",
+            ),
+            "18 lines",
+        ),
+        (
+            "an inline list",
+            good.replace(
+                "          REQUIRED_CHECKS: |\n",
+                "          REQUIRED_CHECKS: rustfmt\n",
+            ),
+            "`REQUIRED_CHECKS: |`",
+        ),
+        (
+            "a skipped check refused",
+            good.replace("completed/success | completed/skipped", "completed/success"),
+            "was skipped",
+        ),
+        (
+            "an `if:` on the gate",
+            good.replace(
+                gate_start,
+                &format!("{gate_start}        if: github.event_name == 'push'\n"),
+            ),
+            "no `if:`",
+        ),
+        (
+            "`continue-on-error:` on the gate",
+            good.replace(
+                gate_start,
+                &format!("{gate_start}        continue-on-error: true\n"),
+            ),
+            "no `continue-on-error:`",
+        ),
+        (
+            "`publish` not needing `check`",
+            good.replace("    needs: check\n", ""),
+            "`publish` must need `check`",
+        ),
+    ];
+    for (what, mutated, needle) in &mutations {
+        assert_ne!(
+            mutated, &good,
+            "LIB-QA-042: the mutation \"{what}\" changes the text"
+        );
+        let problems = ci_gate_problems(mutated);
+        assert!(
+            problems.len() == 1 && problems[0].contains(needle),
+            "LIB-QA-042: {what} must be reported once, with `{needle}`; found {problems:#?}"
+        );
+    }
+}
+
+/// LIB-QA-042: a required-checks item that counts and names the checks
+/// passes the check, and each wrong one is reported once.
+fn assert_governance_checks_controls() {
+    let names = MAIN_REQUIRED_CHECKS
+        .iter()
+        .map(|name| format!("`{name}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let governance = format!("# Governance\n\n- **17 required CI checks.** {names}.\n- Next.\n");
+    assert_eq!(
+        governance_required_checks_problems(&governance),
+        Vec::<String>::new(),
+        "LIB-QA-042: a required-checks item that counts and names the 17 checks has no problem"
+    );
+    for (what, mutated) in [
+        ("a wrong count", governance.replace("**17 ", "**16 ")),
+        (
+            "a check left out",
+            governance.replace("`fuzz (smoke)`", "fuzzing"),
+        ),
+        (
+            "no such item",
+            governance.replace("required CI checks", "checks"),
+        ),
+    ] {
+        assert_eq!(
+            governance_required_checks_problems(&mutated).len(),
+            1,
+            "LIB-QA-042: {what} in {GOVERNANCE} must be reported once"
+        );
+    }
+}
+
+#[test]
+fn lib_qa_042_the_release_checks_ci_on_the_tagged_commit_before_publishing() {
+    assert_ci_gate_controls();
+    assert_governance_checks_controls();
+
+    let release = read_for("LIB-QA-042", RELEASE, "its `check` job checks CI");
+    let mut problems = ci_gate_problems(&release);
+    problems.extend(governance_required_checks_problems(&read_for(
+        "LIB-QA-042",
+        GOVERNANCE,
+        "it names main's required checks",
+    )));
+    let releasing = read_for("LIB-QA-042", RELEASING, "it says the workflow checks CI");
+    require(
+        &mut problems,
+        releasing.split("\n\n").any(|paragraph| {
+            paragraph.contains("LIB-QA-042") && paragraph.contains("required check")
+        }),
+        format!(
+            "{RELEASING} has no paragraph that names LIB-QA-042 and says the workflow checks \
+             each required check"
+        ),
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-042: {RELEASE}'s `check` job must, after the tag step, read the tagged commit's \
+         check runs and fail unless each of main's {} required checks succeeded or was \
+         skipped, and `publish` must need `check`; {GOVERNANCE} counts and names those checks, \
+         and {RELEASING} says the workflow checks them. Found: {problems:#?}",
+        MAIN_REQUIRED_CHECKS.len()
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -3258,6 +3702,200 @@ fn assert_designed_workflow_is_clean(row: &str, file: &str, text: &str) {
 }
 
 // ---------------------------------------------------------------------------
+// LIB-QA-041: CodeQL models local sources too (slice 0125)
+// ---------------------------------------------------------------------------
+
+/// The text of the step's `with:` entry `key`: a block scalar (`|` or `>`)
+/// dedented, without the lines `section` skips (comments and blank lines),
+/// or the inline value; `None` when there is no such entry.
+fn step_with_text(step: &[&str], key: &str) -> Option<String> {
+    let (_, with) = step_entry(step, "with")?;
+    let with: Vec<&str> = with.iter().map(String::as_str).collect();
+    let (value, body) = section(&with, key)?;
+    if !(value.starts_with('|') || value.starts_with('>')) {
+        return Some(value);
+    }
+    let depth = body.iter().map(|line| indent(line)).min().unwrap_or(0);
+    Some(
+        body.iter()
+            .map(|line| line.get(depth..).unwrap_or_default().trim_end())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
+/// The threat models the analysis configuration `config` names under its
+/// top-level `threat-models:`: an inline value (`local`, `[remote, local]`)
+/// or a block list (`- local`). A commented-out line names none.
+fn threat_models(config: &str) -> Vec<String> {
+    let lines: Vec<&str> = config.lines().collect();
+    let Some((value, body)) = section(&lines, "threat-models") else {
+        return Vec::new();
+    };
+    let items: Vec<String> = if value.is_empty() {
+        entries(&body)
+            .iter()
+            .filter_map(|entry| entry.strip_prefix("- ").map(str::to_owned))
+            .collect()
+    } else {
+        value
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .split(',')
+            .map(str::to_owned)
+            .collect()
+    };
+    items
+        .iter()
+        .map(|item| item.trim().trim_matches('"').trim_matches('\'').to_owned())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
+/// LIB-QA-041: what keeps `codeql.yml`'s init step from modelling local
+/// sources: its analysis configuration, the `config:` input or else the file
+/// its `config-file:` names (read with `read`, from the repository root),
+/// must name the `local` threat model.
+fn local_threat_model_problems(codeql: &str, read: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let jobs = workflow_jobs(codeql);
+    let steps = job_steps(job(&jobs, "analyze"));
+    let Some(init) = steps
+        .iter()
+        .find(|step| step_action(step) == "github/codeql-action/init")
+    else {
+        return vec!["`analyze` has no `github/codeql-action/init` step".to_owned()];
+    };
+    let config = match (
+        step_with_text(init, "config"),
+        step_nested(init, "with", "config-file"),
+    ) {
+        (Some(text), _) => text,
+        (None, Some(file)) => {
+            let rel = file
+                .trim_matches('"')
+                .trim_matches('\'')
+                .trim_start_matches("./")
+                .to_owned();
+            match read(&rel) {
+                Some(text) => text,
+                None => {
+                    return vec![format!(
+                        "the init step's `config-file: {file}` names no file in the repository"
+                    )];
+                }
+            }
+        }
+        (None, None) => {
+            return vec![
+                "the init step has neither `config:` nor `config-file:`, so CodeQL models \
+                 remote sources only"
+                    .to_owned(),
+            ];
+        }
+    };
+    let models = threat_models(&config);
+    if models.iter().any(|model| model == "local") {
+        Vec::new()
+    } else {
+        vec![format!(
+            "the CodeQL configuration's `threat-models:` must name `local`; found {models:?}"
+        )]
+    }
+}
+
+#[test]
+fn lib_qa_041_codeql_models_local_sources() {
+    let nothing = |_: &str| None;
+    let queries = "          queries: security-extended\n";
+    let with_config = |config: &str| {
+        CODEQL_GOLDEN.replace(queries, &format!("{queries}          config: |\n{config}"))
+    };
+    let good = with_config("            threat-models: local\n");
+    assert_eq!(
+        local_threat_model_problems(&good, &nothing),
+        Vec::<String>::new(),
+        "LIB-QA-041: an init step whose `config:` sets `threat-models: local` has no problem"
+    );
+    assert_eq!(
+        codeql_problems(&good),
+        Vec::<String>::new(),
+        "LIB-QA-041: the `config:` input keeps codeql.yml as LIB-QA-028 checks it"
+    );
+    for (what, text) in [
+        (
+            "a flow list with `remote` and `local`",
+            with_config("            threat-models: [remote, local]\n"),
+        ),
+        (
+            "a block list",
+            with_config("            threat-models:\n              - local\n"),
+        ),
+        (
+            "another key before it",
+            with_config(
+                "            paths-ignore:\n              - target\n            \
+                 threat-models: local # and remote, which it includes\n",
+            ),
+        ),
+    ] {
+        assert_eq!(
+            local_threat_model_problems(&text, &nothing),
+            Vec::<String>::new(),
+            "LIB-QA-041: {what} names `local`"
+        );
+    }
+    let config_file = CODEQL_GOLDEN.replace(
+        queries,
+        &format!("{queries}          config-file: ./.github/codeql/codeql-config.yml\n"),
+    );
+    let local_file = |rel: &str| {
+        (rel == ".github/codeql/codeql-config.yml").then(|| "threat-models: local\n".to_owned())
+    };
+    assert_eq!(
+        local_threat_model_problems(&config_file, &local_file),
+        Vec::<String>::new(),
+        "LIB-QA-041: a `config-file:` whose file sets `threat-models: local` has no problem"
+    );
+    for (what, text, read) in [
+        (
+            "no configuration",
+            CODEQL_GOLDEN.to_owned(),
+            &nothing as &dyn Fn(&str) -> Option<String>,
+        ),
+        (
+            "the remote threat model only",
+            with_config("            threat-models: remote\n"),
+            &nothing,
+        ),
+        (
+            "a commented-out threat model",
+            with_config("            # threat-models: local\n            paths-ignore: [target]\n"),
+            &nothing,
+        ),
+        (
+            "a `config-file:` that names no file",
+            config_file.clone(),
+            &nothing,
+        ),
+    ] {
+        assert_eq!(
+            local_threat_model_problems(&text, read).len(),
+            1,
+            "LIB-QA-041: {what} must be reported once"
+        );
+    }
+
+    let codeql = read_for("LIB-QA-041", CODEQL, "it runs CodeQL");
+    let problems = local_threat_model_problems(&codeql, &read_optional);
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-041: {CODEQL}'s init step must give CodeQL a configuration (`config:`, or a \
+         file named by `config-file:`) with `threat-models: local`, so that command-line \
+         arguments and files read are taint sources. Found: {problems:#?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // LIB-QA-029: zizmor on every pull request
 // ---------------------------------------------------------------------------
 
@@ -4571,6 +5209,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      checks: read # the tagged commit's check runs (LIB-QA-042)
     outputs:
       version: ${{ steps.tag.outputs.version }}
       commit: ${{ steps.tag.outputs.commit }}
@@ -4608,6 +5247,52 @@ jobs:
           case "$status" in identical | behind) ;; *) fail "$TAG is not on main (compare status: $status)" ;; esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      # The token cannot read branch protection, so the list is kept here; it is main's
+      # required checks, as GOVERNANCE.md names them. Every run of a check on the commit
+      # counts, so a failed run of a second workflow on it also stops the release.
+      - name: Each required check passed on the tagged commit (LIB-QA-042)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ steps.tag.outputs.commit }}
+          REQUIRED_CHECKS: |
+            rustfmt
+            clippy
+            test (ubuntu-latest)
+            test (windows-latest)
+            test (macos-latest)
+            MSRV
+            rustdoc
+            functionality matrix
+            cargo-deny
+            agent hook tests
+            SACM XML Schema
+            semver checks
+            Analyze (actions)
+            Analyze (python)
+            Analyze (rust)
+            zizmor
+            fuzz (smoke)
+        run: |
+          set -euo pipefail
+          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | [.name, .status, .conclusion // "none"] | @tsv')
+          failed=0
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            found=$(awk -F '\t' -v n="$name" '$1 == n { print $2 "/" $3 }' <<< "$runs" | sort -u)
+            if [ -z "$found" ]; then
+              echo "::error::the required check \"$name\" has no check run on $COMMIT"
+              failed=1
+              continue
+            fi
+            while IFS= read -r state; do
+              case "$state" in
+                completed/success | completed/skipped) ;;
+                *) echo "::error::the required check \"$name\" is $state on $COMMIT, not completed/success or completed/skipped"; failed=1 ;;
+              esac
+            done <<< "$found"
+          done <<< "$REQUIRED_CHECKS"
+          [ "$failed" = 0 ]
       - name: Package and build each crate from its packaged sources (LIB-QA-005)
         run: cargo publish --dry-run --workspace --locked
       - name: The release notes, the CHANGELOG's section of this version (LIB-QA-023)

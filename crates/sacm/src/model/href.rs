@@ -260,6 +260,9 @@ impl<'de> serde::Deserialize<'de> for Href {
 impl fmt::Display for Href {
     /// The whole value, as [`as_str`](Self::as_str); width and alignment
     /// apply as to a [`str`].
+    ///
+    /// Control and format characters are written as they are, so escape the
+    /// href before showing one from an untrusted file.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.pad(self.as_str())
     }

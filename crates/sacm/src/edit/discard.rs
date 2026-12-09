@@ -26,6 +26,9 @@ use crate::model::{Document, ElementId, Event, Item, Preserved, Subclass};
 ///   refuse (the default), scrub it, or delete the relationship that holds it. A crossing
 ///   reference goes to it too; an interface or binding it deletes for its bound must hold
 ///   only `UtilityElement`s.
+/// - **Preserved references are not checked.** Only typed references and XMI metadata
+///   are checked when an id is freed: a reference inside another element's preserved
+///   content, such as `href="#n1"`, is kept, and resolves to whatever later takes the id.
 /// - **The [`Mutation`](super::Mutation)** lists the element as changed, unless its
 ///   policy deletes it, with what the policy changes and deletes, as a delete lists them.
 ///   An element that holds no preserved content gives an empty mutation.
@@ -33,7 +36,8 @@ use crate::model::{Document, ElementId, Event, Item, Preserved, Subclass};
 ///   spell it (SACM-XMI-013). It is SACM 2.3 a tolerant read reads. To keep it, read the
 ///   file tolerantly before discarding.
 /// - **Refusals.** [`apply`](super::apply#discards) lists the checks, in order.
-/// - **Cost.** The content, and the references to its ids; no walk of the document.
+/// - **Cost.** The content, and the references to its ids; no walk of the document. Each
+///   holder's ends are read once, however many of the ids it names (LIB-SEC-029).
 ///
 /// # Examples
 ///

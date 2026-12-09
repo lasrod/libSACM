@@ -45,7 +45,8 @@ The first directory is the corpus libFuzzer writes to; the others are read-only 
 ## In CI
 
 - **Pull requests:** the `fuzz (smoke)` job of `ci.yml` runs `xmi_read` for 60 seconds
-  and `serde_records` for 30. It advises; it is not a required check.
+  and `serde_records` for 30. `fuzz (smoke)` is a required check: a pull request that
+  changes code cannot merge while it fails.
 - **Weekly:** `fuzz.yml` (Sundays 04:00 UTC, or on demand) runs each target for 20
   minutes, keeps the corpus in the Actions cache, and runs the property tests with 4096
   cases.

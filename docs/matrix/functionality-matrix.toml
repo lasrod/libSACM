@@ -10632,7 +10632,7 @@ id = "LIB-SEC-012"
 area = "SEC"
 milestone = "M9"
 title = "Validation output is bounded"
-requirement = "`validation::validate_with(document, &ValidateOptions)` makes findings only while the bytes counted are below `max_output_bytes` (default 67,108,864). A finding counts 512 plus the bytes of its message, of its Text and Prose arguments and of its affected ids. Findings are made in walk order: element by element in `Document::elements()` order, the rules in table order within an element, duplicate gids last. A finding that would be made at or over the limit is not built, and neither are its arguments; the result then holds one SACM-SEC-004 Error (`SACM-SEC-004/findings-left-out`, argument `max`), so it can pass the limit by one finding. `validate(document)` is `validate_with(document, &ValidateOptions::default())`. A strict `xmi::write` runs its schema check under the default limit; `WriteError::Invalid` then ends with the SACM-SEC-004 diagnostic, and its `count` argument counts it. Under the limit, results are byte-identical to before."
+requirement = "`validation::validate_with(document, &ValidateOptions)` makes findings only while the bytes counted are below `max_output_bytes` (default 67,108,864). A finding counts 512 plus the bytes of its message, of its Text and Prose arguments and of its affected ids. Findings are made in walk order: element by element in `Document::elements()` order, the rules in table order within an element, duplicate gids last. A finding that would be made at or over the limit is not built, and neither are its arguments; the result then holds one SACM-SEC-004 Error (`SACM-SEC-004/findings-left-out`, argument `max`). Since LIB-SEC-028, a finding whose count would pass the limit is left out too, so the kept findings count at most the limit. `validate(document)` is `validate_with(document, &ValidateOptions::default())`. A strict `xmi::write` runs its schema check under the default limit; `WriteError::Invalid` then ends with the SACM-SEC-004 diagnostic, and its `count` argument counts it. Under the limit, results are byte-identical to before."
 source = "security review 2026-12-07 F1; measured in the slice 0110 design: a 246,721-byte input gave 131,471,014 bytes of findings from `sacm validate`, and a 39,567-byte input 66,227,568; SACM 2.3 formal/23-05-08 and XMI 2.5.1 set no resource limit (XMI 2.5.1 §7.6.1: `<xsd:attribute name=\"id\" type=\"xsd:ID\" use=\"optional\"/>`; XMI.xsd: `<xsd:attribute name=\"id\" type=\"xsd:ID\"/>`; no length facet); ADR 0018 amendment 2; ADR 0041 amendment 1"
 kind = "security"
 status = "verified"
@@ -10652,10 +10652,10 @@ tests = [
 ]
 acceptance = [
   "`lib_sec_012_the_output_limit_has_its_default_and_setter` (`tests/validation_limit.rs`): the default is 67,108,864, `with_max_output_bytes(7)` gives 7, and `ValidateOptions` is `Copy + Send + Sync + Eq + Hash + Debug + Default`.",
-  "`lib_sec_012_findings_past_the_limit_are_left_out_and_reported`: three nameless Claims, each finding costing 579; limits 0, 1, 579, 580, 1158, 1159 and `u64::MAX` keep 0, 1, 1, 2, 2, 3 and 3 findings, with the marker in all but the last two; the marker's code, severity, requirement, template, argument and Display are pinned, and `has_errors` is true. `lib_sec_012_the_kept_findings_are_the_first_of_the_walk`: of Claims `zz` then `aa`, the kept finding affects `zz`.",
-  "`lib_sec_012_a_result_under_the_limit_is_unchanged`: on the LIB-PERF-003 fixture set, `validate`, `validate_with(default)` and the rule-by-rule oracle are equal and hold no SACM-SEC-004. `lib_sec_012_a_strict_write_lists_schema_errors_up_to_the_limit`: 400 dangling tokens on an element with a 65,536-byte id give `WriteError::Invalid` with n + 1 diagnostics, n the least count reaching the limit, the last SACM-SEC-004.",
+  "`lib_sec_012_findings_past_the_limit_are_left_out_and_reported`: three nameless Claims, each finding costing 579; limits 0, 1, 579, 580, 1158, 1736 and 1737 keep 0, 0, 1, 1, 2, 2 and 3 findings, with the marker in all but the last, and `u64::MAX` gives what `validate` gives (LIB-SEC-028); the marker's code, severity, requirement, template, argument and Display are pinned, and `has_errors` is true. `lib_sec_012_the_kept_findings_are_the_first_of_the_walk`: of Claims `zz` then `aa`, limits 579 and 1157 keep the finding of `zz`, and 1158 keeps both.",
+  "`lib_sec_012_a_result_under_the_limit_is_unchanged`: on the LIB-PERF-003 fixture set, `validate`, `validate_with(default)` and the rule-by-rule oracle are equal and hold no SACM-SEC-004. `lib_sec_012_a_strict_write_lists_schema_errors_up_to_the_limit`: 400 dangling tokens on an element with a 65,536-byte id give `WriteError::Invalid` with n + 1 diagnostics, n the most that count within the limit, the last SACM-SEC-004.",
   "`lib_sec_012_validation_allocates_within_its_limit` (`tests/validate_memory.rs`, counting allocator): on the two measured recipes, a 1 MiB limit holds at most 4 MiB live and 16 MiB allocated in total, and the default limit on the holder recipe at most 160 MiB live and 320 MiB in total, each with the marker. `lib_sec_012_the_limit_diagnostic_serializes_and_reads_back` (`tests/serde_diagnostics.rs`). `docs/sacm/diagnostics.md` and the catalog list the code and the template.",
-  "`lib_sec_012_a_count_argument_counts_nothing`: two repeat findings that each hold `count` = 2 cost 632 each; a limit of 632 keeps one and the marker, 633 keeps both. `lib_sec_012_within_an_element_the_rules_run_in_table_order`: a nameless Claim with a dangling `metaClaim` has two findings; a limit of 1 keeps `SACM-MULT-001/missing` and the marker.",
+  "`lib_sec_012_a_count_argument_counts_nothing`: two repeat findings that each hold `count` = 2 cost 632 each; a limit of 632 keeps one and the marker, 1264 keeps both. `lib_sec_012_within_an_element_the_rules_run_in_table_order`: a nameless Claim with a dangling `metaClaim` has two findings; a limit of 579 keeps `SACM-MULT-001/missing` and the marker.",
 ]
 
 [[row]]
@@ -10822,7 +10822,7 @@ id = "LIB-CLI-008"
 area = "CLI"
 milestone = "M9"
 title = "`-o` replaces its output whole or not at all"
-requirement = "`roundtrip -o` and `convert -o` write the output to a new file in the output's directory (`.sacm-<process id>-<n>.tmp`, created with `create_new`) and rename it over the output. A failure at any step leaves an existing output byte-identical and removes the new file. An output that is the input is replaced the same way, so it is allowed. An existing regular output keeps its permission bits, not its owner; one this user cannot write is refused; the output's directory must allow creating a file; a link is followed and its target replaced; an output that is not a regular file, a dangling link, or a path whose metadata cannot be read (the Windows `NUL` device) is written in place. Messages are unchanged."
+requirement = "`roundtrip -o` and `convert -o` write the output to a new file in the output's directory (`.sacm-<process id>-<n>.tmp`, created with `create_new`) and rename it over the output. A failure at any step leaves an existing output byte-identical and removes the new file. An output that is the input is replaced the same way, so it is allowed. An existing regular output keeps its permission bits (on Unix without setuid, setgid and the sticky bit, LIB-CLI-012), not its owner, group or access-control list; one this user cannot write is refused; the output's directory must allow creating a file; a link is followed and its target replaced; an output that is not a regular file, a dangling link, or a path whose metadata cannot be read (the Windows `NUL` device) is written in place. Messages are unchanged."
 source = "security review 2026-12-07 F5; the maintainer, 2026-12-08: in-place convert is allowed; rust-library-craft \"Dependencies\" (std suffices); ADR 0023 amendment 3"
 kind = "security"
 status = "verified"
@@ -10849,7 +10849,7 @@ id = "LIB-CLI-009"
 area = "CLI"
 milestone = "M9"
 title = "`sacm` escapes control and format characters in the names and arguments it prints"
-requirement = "In human output, every file name the tool prints (the line prefix, `converted to <OUT>`, `cannot write the output`) and the text of a usage error (line feeds kept) are written by LIB-SEC-014's rule: each character `char::escape_debug` escapes, in that form, except the two quotes and the backslash. In JSON, a string writes those same characters as `\\uXXXX` (lower-case hex, one per UTF-16 unit) besides today's escapes; the decoded value is unchanged and `format` stays 1. Operating-system error text is written as given."
+requirement = "In human output, every file name the tool prints (the line prefix, `converted to <OUT>`, `cannot write the output`) and the text of a usage error (line feeds kept) are written by LIB-SEC-014's rule: each character `char::escape_debug` escapes, in that form, except the two quotes and the backslash. In JSON, a string writes those same characters as `\\uXXXX` (lower-case hex, one per UTF-16 unit) besides today's escapes; the decoded value is unchanged and `format` stays 1. Operating-system error text is written by the same rule since LIB-CLI-011."
 source = "security review 2026-12-07 F7 (file names); run in the slice 0111 design on Windows: U+202E, DEL and U+009B in a file name reached stdout raw, and clap echoed U+202E in an unexpected argument; LIB-SEC-014; ADR 0011 amendment 6; ADR 0023 amendment 3"
 kind = "security"
 status = "verified"
@@ -11489,4 +11489,324 @@ status = "planned"
 depends_on = ["LIB-DOC-018"]
 acceptance = [
   "To be set when the maintainer has chosen the person.",
+]
+
+[[row]]
+id = "LIB-QA-040"
+area = "QA"
+milestone = "M11"
+title = "The fuzz smoke run is a required check"
+requirement = "`fuzz (smoke)` (the `fuzz-smoke` job in `.github/workflows/ci.yml`) is one of main's required checks, so a pull request that changes code cannot merge while the short run of `xmi_read` or `serde_records` finds a crash, a timeout or an out-of-memory input. A push that changes only `docs/` skips it, as it skips the other code-only checks (LIB-QA-018). The job's comment, `fuzz/README.md`, `CONTRIBUTING.md` and `GOVERNANCE.md` say it is required; the weekly `fuzz.yml` run and `coverage` stay reports."
+source = "the maintainer, 2026-12-10 (\"Make the fuzzing a required check\"); Assurance Forge review R1, finding F64; security review 2026-12-10, C3; ADR 0046 amendment 1; LIB-SEC-004"
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-SEC-004", "LIB-QA-018"]
+code = [".github/workflows/ci.yml", ".github/workflows/fuzz.yml", "GOVERNANCE.md", "CONTRIBUTING.md", "fuzz/README.md"]
+tests = [
+  "xtask/tests/docs_style.rs::lib_qa_040_the_docs_call_the_fuzz_smoke_run_a_required_check",
+  "xtask/tests/repo_checks.rs::lib_qa_040_the_fuzz_smoke_job_is_not_advisory",
+]
+acceptance = [
+  "Branch protection on main lists `fuzz (smoke)` among 17 required checks, with enforce_admins on and no required approval (evidence: `gh api repos/lasrod/libSACM/branches/main/protection`, in the verification record).",
+  "The `fuzz-smoke` job has no `continue-on-error`, and its comment no longer calls it advisory; `fuzz/README.md`, `CONTRIBUTING.md` and `GOVERNANCE.md` call it a required check, and `GOVERNANCE.md` counts 17 required checks and names it.",
+  "A test fails if `CONTRIBUTING.md`, `GOVERNANCE.md` or `fuzz/README.md` says the fuzz smoke run is not a required check, or if `GOVERNANCE.md` does not name `fuzz (smoke)` among the required checks.",
+  "The slice's pull request shows `fuzz (smoke)` run and pass.",
+]
+
+[[row]]
+id = "LIB-SEC-025"
+area = "SEC"
+milestone = "M11"
+title = "The no-I/O deny-list also names the Unix socket types and the symlink functions"
+requirement = "`clippy.toml` disallows the types `std::os::unix::net::{UnixStream, UnixListener, UnixDatagram}` and the functions `std::os::unix::fs::symlink` and `std::os::windows::fs::{symlink_file, symlink_dir}`, each with a reason, so sacm's own code cannot open a Unix domain socket or make a link, even behind a `cfg`; LIB-QA-027's check reports their removal. Clippy passes on Linux and on Windows, where the paths do not exist. The deny-list covers sacm's own code only; `docs/threat-model.md` says dependencies are trusted, not linted."
+source = "Assurance Forge review R1, finding F43; security review 2026-12-10, C5; LIB-QA-017; LIB-QA-027"
+kind = "security"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-QA-027"]
+code = ["clippy.toml", "docs/threat-model.md"]
+tests = [
+  "xtask/tests/repo_checks.rs::lib_sec_025_clippy_toml_disallows_the_unix_sockets_and_the_symlink_functions",
+  "xtask/tests/docs_style.rs::lib_sec_025_the_threat_model_says_dependencies_are_trusted_not_linted",
+]
+acceptance = [
+  "`clippy.toml` names the three types and three functions with a reason each; `cargo clippy -p sacm -- -D warnings` passes on Windows and in CI on Linux.",
+  "A test in `xtask/tests/repo_checks.rs` named for this row fails when one of the six is removed.",
+  "`docs/threat-model.md`, \"No I/O\", says the deny-list covers sacm's own code and that dependencies are trusted, not linted.",
+]
+
+[[row]]
+id = "LIB-SEC-026"
+area = "SEC"
+milestone = "M11"
+title = "A difference displays document text escaped, and the raw `Display`s say so"
+requirement = "The `Display` of every `compare::Difference` variant writes the ids, names and values it carries by LIB-SEC-014's rule, so no raw control or format character reaches the output; a test covers every variant. The `Display` of `ElementId`, `Href` and `diagnostic::ArgumentValue`, which write the value unchanged, says in its rustdoc that the caller escapes it before showing untrusted text (the threat model's \"Values returned as text\")."
+source = "Assurance Forge review R1, findings F41 and F75; security review 2026-12-10, C4; LIB-SEC-014; `docs/threat-model.md`, \"Out of scope\""
+kind = "security"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-SEC-014"]
+code = ["crates/sacm/src/model/id.rs", "crates/sacm/src/model/href.rs", "crates/sacm/src/diagnostic.rs"]
+tests = [
+  "crates/sacm/tests/display_escaping.rs::lib_sec_026_every_difference_displays_its_values_escaped",
+  "crates/sacm/tests/display_escaping.rs::lib_sec_026_the_raw_displays_say_the_caller_escapes",
+]
+acceptance = [
+  "A test named for this row builds each `Difference` variant from values holding U+202E, U+0007 and U+009B and checks its `Display` with the `is_escaped` oracle of LIB-SEC-014; changing the formatting to plain `{}` fails it.",
+  "The rustdoc of `Display` for `ElementId`, `Href` and `ArgumentValue` says the value is written unchanged and must be escaped before it is shown.",
+]
+
+[[row]]
+id = "LIB-CLI-011"
+area = "CLI"
+milestone = "M11"
+title = "`sacm` escapes operating-system error text too"
+requirement = "Operating-system error text the tool prints (human output on stderr, and the JSON `message`) is written by LIB-SEC-014's rule, as file names are (LIB-CLI-009). This replaces LIB-CLI-009's \"Operating-system error text is written as given\"."
+source = "Assurance Forge review R1, finding F51; LIB-CLI-009; LIB-SEC-014"
+kind = "security"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-CLI-009"]
+code = ["crates/sacm-cli/src/escape.rs", "crates/sacm-cli/src/main.rs"]
+tests = [
+  "crates/sacm-cli/tests/os_errors.rs::lib_cli_011_operating_system_error_text_is_escaped",
+]
+acceptance = [
+  "A test named for this row makes the tool print an operating-system error whose text holds a control or format character (for example through a crafted path the error text echoes, or the error formatting function directly), and checks it is escaped in human and JSON output.",
+  "LIB-CLI-009's sentence on operating-system error text is replaced, in the matrix and in any doc that repeats it.",
+]
+
+[[row]]
+id = "LIB-QA-041"
+area = "QA"
+milestone = "M11"
+title = "CodeQL also models local sources"
+requirement = "`.github/workflows/codeql.yml` runs the analysis with the `local` threat model as well as `remote`, so the CLI's command-line arguments and the files it reads are taint sources. Each new alert is fixed, or dismissed with its reason in the slice's verification record."
+source = "Assurance Forge review R1, finding F80; LIB-QA-028; GitHub docs, CodeQL threat models"
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-QA-028"]
+code = [".github/workflows/codeql.yml"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_041_codeql_models_local_sources",
+]
+acceptance = [
+  "`codeql.yml` (or a config file it names) sets the `local` threat model; a test in `xtask/tests/supply_chain.rs` named for this row fails without it.",
+  "The slice's pull request shows the three `Analyze` checks pass; the verification record lists any new alert and its disposition.",
+]
+
+[[row]]
+id = "LIB-DOC-020"
+area = "DOC"
+milestone = "M11"
+title = "The docs install the CLI with `--locked`, and say `test-support` is outside the security claim"
+requirement = "Every `cargo install sacm-cli` in the READMEs, the guide and the release notes adds `--locked`, so the tool is built with the dependency versions CI checked. `docs/threat-model.md` says a crate that depends on `sacm` resolves its own versions and should run cargo-deny or cargo-audit itself. The `test-support` feature's comment in `crates/sacm/Cargo.toml`, the crate docs and the threat model say it lets a caller change a document without `edit`'s checks, is for sacm's own tests only, and is outside the security claim."
+source = "Assurance Forge review R1, findings F48, F76 and F77"
+kind = "docs"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-DOC-016"]
+code = ["README.md", "crates/sacm-cli/README.md", "crates/sacm/Cargo.toml", "crates/sacm/src/lib.rs", "docs/threat-model.md"]
+tests = [
+  "xtask/tests/docs_style.rs::lib_doc_020_cargo_install_sacm_cli_is_locked",
+  "xtask/tests/docs_style.rs::lib_doc_020_test_support_is_outside_the_security_claim",
+  "xtask/tests/docs_style.rs::lib_doc_020_the_threat_model_says_a_dependent_crate_checks_its_own_versions",
+]
+acceptance = [
+  "A test named for this row fails if a Markdown file outside `docs/slices/` and `docs/verification/` gives `cargo install sacm-cli` without `--locked`.",
+  "The threat model's dependency and `test-support` sentences are in place; the feature comment and the crate docs' `test-support` bullet say it bypasses `edit`'s checks and is outside the security claim.",
+]
+
+[[row]]
+id = "LIB-DOC-021"
+area = "DOC"
+milestone = "M11"
+title = "The first Assurance Forge review of the security case is recorded"
+requirement = "`docs/security/assurance-forge-review-2026-12-10.md` records request R1 of the security assurance case: what was reviewed, by whom and against what (the Safety Case Core Guidelines), the 82 findings by guideline, which of them found a real gap in the library or the repository and the row that fixes each, which were about the argument and how the case answers them, the repository settings read as evidence, the Assurance Forge issues filed, and the limits of the review."
+source = "the maintainer, 2026-12-10 (\"Document that our first run of Assurance forge found these findings\"); Assurance Forge review R1"
+kind = "docs"
+status = "analyzed"
+depends_on = ["LIB-SEC-024"]
+acceptance = [
+  "A test named for this row fails if the record is missing, does not name R1 and the finding count, or cites a row id the matrix does not hold.",
+  "Every finding that names a gap in code, CI or docs outside the case appears in the record with its row or its reason for no change.",
+]
+
+[[row]]
+id = "LIB-SEC-027"
+area = "SEC"
+milestone = "M11"
+title = "Reading preserved content is linear in its namespace bindings"
+requirement = "Keeping an element of preserved content (`xmi/preserve.rs`) finds the namespaces it declares without a scan of the parent's bindings for each binding in scope: the parent's scope is mapped once per parent, so a read under the binding limit is linear in the elements. Output is byte-identical."
+source = "security review 2026-12-10, R1 (run: 252 bindings and 130,000 preserved children, 524,535 bytes, read in 9.06 s strict and 9.21 s tolerant, against 77 ms with no bindings); LIB-SEC-011; LIB-SEC-022"
+kind = "security"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-SEC-022"]
+code = ["crates/sacm/src/xmi/preserve.rs"]
+tests = [
+  "crates/sacm/tests/preserved_bindings_time.rs::lib_sec_027_preserved_content_under_252_bindings_reads_in_time",
+]
+acceptance = [
+  "A test named for this row reads the R1 shape (252 bindings, 130,000 preserved children) in both modes within a deadline, on a worker thread, in the manner of LIB-SEC-011's tests; it fails before the fix.",
+  "The round-trip and preserved-content tests pass unchanged.",
+]
+
+[[row]]
+id = "LIB-SEC-028"
+area = "SEC"
+milestone = "M11"
+title = "One finding cannot pass the validation output limit"
+requirement = "`Findings::add` honours the caller's output limit for every finding, including the first: findings are kept while their count stays within the limit; the first that would pass it is left out with every one after it, and SACM-SEC-004 follows. So the kept findings count at most the limit, and SACM-SEC-004 itself is not counted. The docs of `with_max_output_bytes`, `validate_with` and `WriteError::Invalid` say so."
+source = "security review 2026-12-10, R2 (run: a 30,000,226-byte file with one 15M-character id gave, at a 4,096-byte limit, one finding whose Display was 105,000,092 bytes and a 293 MiB peak, with no SACM-SEC-004); LIB-SEC-012"
+kind = "security"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-SEC-012"]
+code = ["crates/sacm/src/validation.rs"]
+tests = [
+  "crates/sacm/tests/validation_limit.rs::lib_sec_028_a_first_finding_over_the_limit_gives_the_marker_alone",
+  "crates/sacm/tests/validation_limit.rs::lib_sec_028_findings_stop_at_the_first_that_passes_the_limit",
+]
+acceptance = [
+  "A test named for this row validates a document whose first finding alone passes a small limit and gets SACM-SEC-004 in its place, with the output's counted size within the limit plus SACM-SEC-004.",
+  "The LIB-SEC-012 tests move their boundaries to the new rule (limits 579, 1158 and 1737 of the table; the design brief lists each), and LIB-SEC-012's requirement no longer says the result can pass the limit by one finding.",
+]
+
+[[row]]
+id = "LIB-DOC-022"
+area = "DOC"
+milestone = "M11"
+title = "The read-peak table gives the id-list worst case"
+requirement = "The memory table in `xmi`'s rustdoc adds the measured worst case of a reference end holding many ids (IDREFS), strict and tolerant, beside plain Claims, so the documented worst case is the worst input known."
+source = "security review 2026-12-10, R3 (run: strict, 16M ids in one `source`, 32 MB, 1,016 MiB peak and 527 MiB live; 30.6 MB of plain Claims, 735 MiB peak)"
+kind = "docs"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-SEC-022"]
+code = ["crates/sacm/src/xmi.rs"]
+tests = [
+  "crates/sacm/tests/doc_statements.rs::lib_doc_022_the_read_peak_table_gives_the_id_list_rows",
+]
+acceptance = [
+  "The table names the shape, its size and its measured peak in both modes, measured as the table's other rows were (a release-build reader's `PeakWorkingSet64`, three runs).",
+]
+
+[[row]]
+id = "LIB-CLI-012"
+area = "CLI"
+milestone = "M11"
+title = "Replacing an output does not carry setuid or setgid, and the docs say what is not kept"
+requirement = "When `sacm` replaces an existing output, the new file gets the old file's permission bits masked with `0o777` on Unix, so setuid, setgid and the sticky bit are not carried to a file the runner owns. `crates/sacm-cli/README.md` and `docs/threat-model.md` say a replaced output takes the owner, group and access-control list a new file gets in its directory, not the old file's."
+source = "security review 2026-12-10, C1 (run on Windows: an owner-only access-control list was replaced by the directory's inherited entries); LIB-CLI-008"
+kind = "security"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-CLI-008"]
+code = ["crates/sacm-cli/src/main.rs", "crates/sacm-cli/README.md", "docs/threat-model.md"]
+tests = [
+  "crates/sacm-cli/tests/hardening.rs::lib_cli_012_a_replaced_output_does_not_keep_setuid_or_setgid",
+  "xtask/tests/docs_style.rs::lib_cli_012_the_docs_say_a_replaced_output_takes_a_new_files_owner_group_and_acl",
+]
+acceptance = [
+  "A Unix-only test named for this row replaces an output with setuid, setgid and the sticky bit set where the platform allows and finds the special bits masked (`before & 0o777`); it fails on Linux CI before the fix.",
+  "The README and the threat model state the owner, group and access-control list behaviour.",
+]
+
+[[row]]
+id = "LIB-QA-042"
+area = "QA"
+milestone = "M11"
+title = "A release needs green CI on the tagged commit"
+requirement = "The `check` job of `.github/workflows/release.yml` fails unless every required check of main has a check run on the tagged commit that succeeded or was skipped; a missing or unfinished check fails it with a message naming the check. The list of required checks is the one branch protection holds, read in the job or kept in the workflow and tested against `GOVERNANCE.md`."
+source = "security review 2026-12-10, C2 (branch protection is not strict, so a merge commit's checks run after the merge; only `docs/releasing.md`'s manual step checked them); LIB-QA-022"
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-QA-022", "LIB-QA-040"]
+code = [".github/workflows/release.yml", "docs/releasing.md"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_042_the_release_checks_ci_on_the_tagged_commit_before_publishing",
+]
+acceptance = [
+  "A test in `xtask/tests/supply_chain.rs` named for this row fails if the step is removed or does not run before `publish`.",
+  "The step, run by hand against the tagged commit of 0.7.0 (0618b02), passes: every required check there succeeded or was skipped.",
+  "`docs/releasing.md` says the workflow checks it.",
+]
+
+[[row]]
+id = "LIB-SEC-029"
+area = "SEC"
+milestone = "M11"
+title = "Freeing many ids that one holder names is linear"
+requirement = "Planning a `DeleteElement` or a `DiscardPreservedContent` whose removed or freed ids are named by few holders that each name many of them costs time that grows with the ids and the holders' references, not with their product: each holder's ends are read once however many of the ids it names, in the cascade, in the dangling-reference check and in the LIB-EDIT-026 check of names (`first_referrer`), under every reference policy. Results and refusals are unchanged."
+source = "security review 2026-12-10, E1 (run, release build: one Claim's `metaClaim` naming 50,000 ids, 1.43 MB of input: discard preview 6.6 s under `RejectIfReferenced`, 12.6 s preview and 14.8 s apply under `ScrubReferences`; `DeleteElement` 12.6 s preview and 11.4 s apply); LIB-SEC-013; LIB-SEC-017"
+kind = "security"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-SEC-013", "LIB-SEC-017", "LIB-EDIT-016"]
+code = ["crates/sacm/src/model/document.rs", "crates/sacm/src/edit/delete.rs", "crates/sacm/src/edit/named.rs"]
+tests = [
+  "crates/sacm/tests/freed_ids_time.rs::lib_sec_029_deleting_50_000_claims_one_meta_claim_names_is_linear",
+  "crates/sacm/tests/freed_ids_time.rs::lib_sec_029_discarding_50_000_preserved_ids_one_meta_claim_names_is_linear",
+  "crates/sacm/tests/freed_ids_time.rs::lib_sec_029_deleting_50_000_names_one_meta_claim_names_is_linear",
+]
+acceptance = [
+  "Tests named for this row time a delete, a discard and a delete of names where one holder names 50,000 freed ids, under each reference policy, within a deadline in the manner of LIB-SEC-013's tests; they fail before the fix.",
+  "The LIB-EDIT-016, LIB-SEC-013 and LIB-SEC-017 tests pass unchanged, and the cost note on `DiscardPreservedContent` and `DeleteElement` is true.",
+]
+
+[[row]]
+id = "LIB-SEC-030"
+area = "SEC"
+milestone = "M11"
+title = "A write never writes one attribute twice"
+requirement = "The writer refuses an element whose preserved unqualified attribute has the name of an attribute it writes typed: SACM-XML-004, `WriteError::DuplicateAttribute` (XML 1.0 §3.1, WFC: Unique Att Spec, \"An attribute name MUST NOT appear more than once in the same start-tag or empty-element tag.\"), not output that is not well-formed. `Document::set_assertion_declaration` (behind `test-support`) removes a preserved `assertionDeclaration` as the `SetAssertionDeclaration` edit does."
+source = "security review 2026-12-10, E2 (run: a tolerant read kept `assertionDeclaration=\"bogus\"`; the `test-support` setter left it, and the tolerant write gave `assertionDeclaration=\"assumed\" assertionDeclaration=\"bogus\"`, which the reader refused)"
+kind = "security"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-EDIT-016"]
+code = ["crates/sacm/src/model/document.rs", "crates/sacm/src/xmi/output.rs", "crates/sacm/src/xmi/refusal.rs", "crates/sacm/src/diagnostic/template.rs"]
+tests = [
+  "crates/sacm/tests/xmi_assertion_declaration.rs::lib_sec_030_the_test_support_setter_removes_a_preserved_declaration",
+]
+acceptance = [
+  "A test named for this row builds the duplicate through the `test-support` setter and gets the attribute set once after the fix; no public path gives an element such a pair, so an untraced unit test in `xmi/output.rs` (`a_typed_attribute_beside_a_preserved_one_of_its_name_is_refused`) builds one (gid, isAbstract, assertionDeclaration, an Artifact's `version`) and gets SACM-XML-004, `WriteError::DuplicateAttribute`, from a tolerant write, and SACM-XMI-006 from a strict write, which refuses the preserved content first.",
+]
+
+[[row]]
+id = "LIB-DOC-023"
+area = "DOC"
+milestone = "M11"
+title = "Freeing an id says preserved references are not checked"
+requirement = "The rustdoc of `DiscardPreservedContent` and `DeleteElement`, and the guide's discard and delete text, say that only typed references and XMI metadata are checked when an id is freed: a reference inside another element's preserved content (such as `href=\"#n1\"`) is kept, and resolves to whatever later takes the id."
+source = "security review 2026-12-10, E3 (run: a discard freeing `n1` was accepted under `RejectIfReferenced` with a preserved `href=\"#n1\"` elsewhere; a later create took `n1` and the href resolved to it)"
+kind = "docs"
+status = "verified"
+verification = "docs/verification/0125-af-review-fixes.md"
+depends_on = ["LIB-EDIT-016"]
+code = ["crates/sacm/src/edit/delete.rs", "crates/sacm/src/edit/discard.rs", "crates/sacm/GUIDE.md"]
+tests = [
+  "crates/sacm/tests/doc_statements.rs::lib_doc_023_freeing_an_id_says_preserved_references_are_not_checked",
+]
+acceptance = [
+  "The sentence is in both rustdocs and in `crates/sacm/GUIDE.md`.",
+]
+
+[[row]]
+id = "LIB-DOC-024"
+area = "DOC"
+milestone = "M11"
+title = "The security review of 0.7.0 is recorded"
+requirement = "`docs/security/review-2026-12-10.md` records the review of the changes from 0.5.3 (0ad6c32) to main after 0.7.0 (3125817), in the form of `review-2026-12-07.md`: method and limits, each finding with its severity and how it was confirmed, its disposition with the row that fixes it, and what was checked and found sound."
+source = "the maintainer, 2026-12-10 (\"Run the secruity review\"); `docs/security/review-2026-12-07.md`"
+kind = "docs"
+status = "analyzed"
+depends_on = ["LIB-SEC-027", "LIB-SEC-028", "LIB-SEC-029", "LIB-SEC-030", "LIB-CLI-012", "LIB-QA-042"]
+acceptance = [
+  "A test named for this row fails if the record is missing or cites a row id the matrix does not hold.",
+  "Each of the review's eleven findings (R1-R3, C1-C5, E1-E3) has a disposition.",
 ]

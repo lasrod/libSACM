@@ -418,8 +418,8 @@ jobs:
 
   # LIB-SEC-004 (ADR 0046 D2): a short cargo-fuzz run of both targets on each pull
   # request, from the corpus the weekly fuzz.yml keeps in the cache and the test data as
-  # seeds. Advisory, not a required check. A crash, timeout or out-of-memory input is
-  # uploaded; see fuzz/README.md for turning it into a regression input.
+  # seeds. A required check on main (LIB-QA-040): a crash, timeout or out-of-memory input
+  # fails it and is uploaded; see fuzz/README.md for turning it into a regression input.
   fuzz-smoke:
     name: fuzz (smoke)
     needs: changes

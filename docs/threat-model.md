@@ -34,6 +34,8 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 | Text that forges terminal or log lines | `Display` of a diagnostic or refusal escapes control and format characters | LIB-SEC-014 |
 | A file larger than the size limit, or endless, given to the CLI | `sacm` stops reading one byte past the limit | LIB-CLI-007 |
 | An output lost by a failed or in-place write | `sacm` writes beside the output and renames over it | LIB-CLI-008 |
+| Privileges carried to a replaced output | The new file keeps the old permission bits without setuid, setgid and the sticky bit; its owner, group and access-control list are those a new file gets in its directory | LIB-CLI-012 |
+| Operating-system error text that forges terminal lines | `sacm` escapes control and format characters in it, in its human and JSON output | LIB-CLI-011 |
 | File names that forge terminal lines | `sacm` escapes control and format characters in the names and arguments it prints | LIB-CLI-009 |
 | Memory exhaustion by a delete | A delete and its preview hold a holder's id once | LIB-SEC-017 |
 | A panic on input | Clippy denies `unwrap`, `expect`, `panic!` and indexing in the library; each exception names its invariant | LIB-QA-026 |
@@ -42,10 +44,10 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 | Drift from XML 1.0 | The W3C XML Conformance Test Suite runs in CI | LIB-SEC-006 |
 | A document changed silently on load or save | Conforming content is kept or refused, never dropped | D-PRESERVE |
 
-- **No I/O.** The library touches no file, network, process, thread, clock or environment;
-  clippy denies those APIs in its code (LIB-QA-017, LIB-QA-027). It uses the platform only
-  for the standard hash maps' random seed. Links to other documents are kept as written and
-  never followed (ADR 0040).
+- **No I/O.** The library touches no file, network, process, thread, clock or environment:
+  clippy denies those APIs in `sacm`'s own code (LIB-QA-017, LIB-QA-027, LIB-SEC-025).
+  Its dependencies are trusted, not linted. It uses the platform only for the standard hash
+  maps' random seed. Links to other documents are kept as written, never followed (ADR 0040).
 - **No `unsafe`.** `unsafe_code = "forbid"` holds for the whole workspace (LIB-QA-035).
   Dependencies may use it.
 
@@ -54,9 +56,10 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 | Link | Control | Row |
 |---|---|---|
 | Dependencies | `roxmltree`; `serde` behind a feature; `clap` in the CLI. cargo-deny allows permissive licences and crates.io only, and denies advisories and yanked crates; a daily job checks both lockfiles, the workspace's and `fuzz/`'s; Dependabot proposes updates weekly, seven days after a release at the earliest | LIB-QA-003, LIB-QA-032 |
+| Your dependencies | `Cargo.lock` is not published with the library: a crate that depends on `sacm` resolves its own versions, so run cargo-deny or cargo-audit on it. Install the CLI with `cargo install sacm-cli --locked` to build it with the versions CI checked | LIB-DOC-020 |
 | CI | Every action pinned to a commit SHA; a read-only token by default, not kept after checkout; no workflow expression expanded in a script; Dependabot keeps the pins fresh | LIB-QA-020, LIB-QA-031 |
-| Static analysis | CodeQL (Rust, Python and the workflows, with the extended security queries) and zizmor on the workflows, on every pull request; both are required to merge | LIB-QA-028, LIB-QA-029 |
-| Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main` | LIB-QA-022 |
+| Static analysis | CodeQL (Rust, Python and the workflows, with the extended security queries, and with command-line arguments and files read as taint sources) and zizmor on the workflows, on every pull request; both are required to merge | LIB-QA-028, LIB-QA-029, LIB-QA-041 |
+| Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main`. From the release after 0.7.0 it also refuses a tag on a commit where one of `main`'s required checks has not passed | LIB-QA-022, LIB-QA-042 |
 | Publishing | crates.io trusted publishing from `release.yml`, with one pinned toolchain, after the maintainer approves; no token stored in the repository. *Trusted Publishing only* has been on for both crates since 0.5.3 was published, so crates.io refuses an API token for them unless the maintainer turns it off to publish by hand (`docs/releasing.md`, "Without the workflow") | LIB-QA-021, LIB-QA-025, LIB-QA-034 |
 | Release contents | A CycloneDX SBOM of each crate and signed build provenance of each `.crate`, from 0.5.3; from 0.6.0, a signed attestation binding each SBOM to its `.crate`, and only what the workflow packaged is published, attested and released | LIB-QA-023, LIB-QA-033, LIB-QA-034 |
 | Release scan | From 0.7.0, before anything is recorded or published, the release workflow scans each SBOM with osv-scanner, pinned by version and SHA-256, and stops on any known vulnerability. It may ignore only an advisory `deny.toml` ignores, with a reason | LIB-QA-036 |
@@ -95,6 +98,9 @@ The steps are in [releasing.md](releasing.md), step 7.
   would (LIB-SEC-015).
 - **Hash seeds on `wasm32-unknown-unknown`.** The standard library has no random seed there,
   so chosen ids can slow id lookups; limit the input size (LIB-SEC-015).
+- **The `test-support` feature.** It lets a caller change a document without `edit`'s
+  checks. It is for `sacm`'s own tests only, and is outside the security claim: do not
+  enable it in an application.
 - **Repository tooling.** xtask, the fuzz crate and the agent hooks are not shipped. What
   xtask fetches is hash-pinned, over HTTPS, within a size and a time limit (LIB-TOOL-002,
   LIB-TOOL-025). The agent write guard confines the Write and Edit calls of the four
@@ -111,6 +117,6 @@ On 2026-12-08 the run on `main` at `0b83a63` scored 7.7 of 10; the first publish
 |---|---|---|
 | Code-Review | 0 | Accepted: merges follow CI and an independent verifier agent ([GOVERNANCE.md](../GOVERNANCE.md)); a second human review is not required (the maintainer, 2026-12-06) |
 | Contributors | 0 | Accepted: one maintainer, and no contributing organisation |
-| Branch-Protection | 3 | `main` requires a pull request (since 2026-12-09) and 16 CI checks, among them CodeQL and zizmor, and a ruleset requires CodeQL results; force pushes and deletion are forbidden, but no approving review is required (as Code-Review). The Code-Review and Branch-Protection alerts are dismissed in code scanning as "won't fix", with this reason |
+| Branch-Protection | 3 | `main` requires a pull request (since 2026-12-09) and 17 CI checks (16 until 2026-12-10), among them CodeQL and zizmor, and a ruleset requires CodeQL results; force pushes and deletion are forbidden, but no approving review is required (as Code-Review). The Code-Review and Branch-Protection alerts are dismissed in code scanning as "won't fix", with this reason |
 | Maintained | 0 | The repository was created on 2026-11-06; Scorecard scores activity only from 90 days |
 | CII-Best-Practices | 5 | The OpenSSF Best Practices passing badge, since 2026-12-08 ([project 17722](https://www.bestpractices.dev/projects/17722)); Scorecard scores the silver and gold levels higher |

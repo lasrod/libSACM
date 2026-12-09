@@ -307,7 +307,8 @@ const CODES: &[Code] = &[
 
 /// [`CODES`], with the codes of slice 0072: SACM-SEC-003 (LIB-SEC-003) and
 /// SACM-XMI-008 (LIB-COMPAT-004); and of slice 0075a: SACM-XMI-017
-/// (LIB-COMPAT-002); and of slice 0110: SACM-SEC-004 (LIB-SEC-012).
+/// (LIB-COMPAT-002); and of slice 0110: SACM-SEC-004 (LIB-SEC-012); and of
+/// slice 0125: SACM-XML-004 (LIB-SEC-030).
 fn codes() -> Vec<Code> {
     let mut codes = CODES.to_vec();
     codes.extend([
@@ -315,6 +316,7 @@ fn codes() -> Vec<Code> {
         Code::XMI_OTHER_REVISION,
         Code::XMI_FRAGMENT_PATH,
         Code::VALIDATION_OUTPUT_LIMIT,
+        Code::XML_DUPLICATE_ATTRIBUTE,
     ]);
     codes
 }
