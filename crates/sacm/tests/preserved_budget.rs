@@ -744,6 +744,67 @@ fn lib_sec_023_an_xmi_attribute_in_emf_s_namespace_counts_96_bytes() {
     }
 }
 
+/// A `lang` that gives a `UtilityElement` no content is kept as an attribute
+/// and counts 96 bytes as kept content, then its SACM-XMI-003 diagnostic at
+/// the same place, as any kept attribute does (LIB-SEC-023; fix round 1).
+#[test]
+fn lib_sec_023_a_lang_attribute_kept_on_a_utility_element_counts_96_bytes() {
+    use Outcome::{Reads, Refused};
+    let notes = (0..10).fold(String::new(), |mut notes, k| {
+        let _ = write!(notes, "<note xmi:id=\"n{k}\" lang=\"en\"/>");
+        notes
+    });
+    let input = format!(
+        "{ROOT_START}<argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c\">\
+         <name content=\"C1\"/>{notes}</argumentElement>{ROOT_END}"
+    );
+    assert_eq!(input.len(), 534, "{ROW}: setup: the size of the input");
+    // Each `lang`, unqualified: 96 at its name, then its diagnostic there,
+    // 160 and 12 of text (`lang`, `Note`, the note's id and the affected id).
+    let mut charges = Vec::new();
+    for k in 0..10 {
+        let lang = nth_offset(&input, "lang=", k);
+        charges.push(Charge {
+            bytes: ATTRIBUTE_BYTES,
+            offset: lang,
+            template: KEPT_CONTENT,
+        });
+        charges.push(Charge {
+            bytes: DIAGNOSTIC_BYTES + 4 + 4 + 2 + 2,
+            offset: lang,
+            template: KEPT_TEXT,
+        });
+    }
+    let columns: Vec<u32> = (0..10)
+        .map(|k| column_of(nth_offset(&input, "lang=", k)))
+        .collect();
+    assert_eq!(
+        (columns[0], columns[1], columns[2], columns[9]),
+        (222, 251, 280, 483),
+        "{ROW}: setup: the columns of the first three and the tenth lang"
+    );
+    // A size limit below the input's 534 bytes refuses the input itself, so
+    // the table starts at the second note: each note is 268, 96 then 172.
+    let table = [
+        (534, Refused(KEPT_TEXT, 251)),
+        (631, Refused(KEPT_CONTENT, 280)),
+        (632, Refused(KEPT_TEXT, 280)),
+        (803, Refused(KEPT_TEXT, 280)),
+        (2_507, Refused(KEPT_CONTENT, 483)),
+        (2_508, Refused(KEPT_TEXT, 483)),
+        (2_679, Refused(KEPT_TEXT, 483)),
+        (2_680, Reads),
+    ];
+    assert_table(
+        "ten notes, each with a kept lang",
+        &input,
+        &charges,
+        &table,
+        10,
+        ATTRIBUTE_KEPT,
+    );
+}
+
 // --- 2. At the defaults ----------------------------------------------------------------
 
 /// The 256 attribute names `aa` to `eV`: the first 256 of `xy`, `x` and `y`

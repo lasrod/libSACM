@@ -783,9 +783,10 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// ADR 0041 amendment 5), so whatever fills the budget, a read at the defaults peaks at no more
 /// than a plain strict read of its size and about 120 MiB more.
 ///
-/// The worst measured, 32 MiB of Claims and preserved content up to the budget, peaked at
-/// 862 MiB, 1.13 times 32 MiB of plain Claims (766 MiB), and 32 MiB of preserved content alone
-/// at 448 MiB (a counting allocator, 2026-12-09).
+/// The worst measured with a counting allocator (2026-12-09), 32 MiB of Claims and preserved
+/// content up to the budget, peaked at 862 MiB, 1.13 times 32 MiB of plain Claims (766 MiB by
+/// the same count; the table below measures the working set), and 32 MiB of preserved content
+/// alone at 448 MiB.
 ///
 /// | Limit | Default | Checked |
 /// |---|---|---|

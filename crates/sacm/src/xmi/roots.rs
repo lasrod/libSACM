@@ -2999,6 +2999,8 @@ impl Pending {
             Err(at) => {
                 if let Some(attr) = lang {
                     let arguments = vec![Argument::text("attribute", attr.name.written())];
+                    // Unqualified, so no namespace text (LIB-SEC-023).
+                    found.keep_preserved_attribute(0, at)?;
                     self.kept.offsets.insert(at);
                     self.kept.attributes.push((at, attr));
                     found.unknown(

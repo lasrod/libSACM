@@ -99,3 +99,11 @@ template `SEC_003_KEPT_CONTENT` before `SEC_003_KEPT_NAMESPACES`.
   `<x>` input at 1,046 MiB there and in the CHANGELOG; the ADR's 935 MiB is the counting
   allocator's, and says so. The binding row's input was rebuilt to its description: 282,108
   bytes.
+- 2026-12-09 verify round 1 (1b8d4b9): FAIL on one blocking finding: a `lang` kept on a
+  UtilityElement (`finish` in `roots.rs`) was not charged 96 bytes. Fix round: the charge added
+  before its diagnostic; test `lib_sec_023_a_lang_attribute_kept_on_a_utility_element_counts_96_bytes`
+  written first and red on 1b8d4b9 (refused at the 4th `lang`, expected the 2nd). Its table starts
+  at the input's 534 bytes, not at 95 as prescribed: a lower limit is refused as `input-bytes`
+  before anything kept is counted. Both named mutants killed. Wording fixed with the verifier's
+  text (threat model line 31, the `xmi::read` "# Limits" paragraph, acceptance 3); the LIB-SEC-023
+  disposition added to `docs/security/review-2026-12-07.md`.
