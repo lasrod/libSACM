@@ -97,6 +97,10 @@ use sacm::edit::SetTaggedValue;
 use sacm::compare::Changes;
 use sacm::validation;
 use sacm::xmi::{self, ReadOptions};
+// The operation of slice 0122, and the tolerant read of its samples
+// (LIB-EDIT-016).
+use sacm::edit::DiscardPreservedContent;
+use sacm::xmi::Mode;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -133,8 +137,9 @@ const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/golden/ser
 /// and `CreateArtifactPackage` (ADR 0039), and slice 0067 those of the
 /// Assurance Case and Terminology packages after `CreateAssuranceCasePackage`
 /// and `CreateTerminologyGroup`, after each package's existing samples.
-/// Slice 0082 adds `SetTaggedValue` after `SetKey` (LIB-EDIT-023).
-const OPERATION_NAME_COUNT: usize = 58;
+/// Slice 0082 adds `SetTaggedValue` after `SetKey` (LIB-EDIT-023), and slice
+/// 0122 `DiscardPreservedContent` before `DeleteElement` (LIB-EDIT-016).
+const OPERATION_NAME_COUNT: usize = 59;
 const OPERATION_NAMES: [&str; OPERATION_NAME_COUNT] = [
     "CreateAssuranceCasePackage",
     // The creates of slice 0067 (SACM23-AC-002, -003).
@@ -200,6 +205,8 @@ const OPERATION_NAMES: [&str; OPERATION_NAME_COUNT] = [
     "RemoveReference",
     "ReorderElements",
     "MoveElement",
+    // The operation of slice 0122 (LIB-EDIT-016).
+    "DiscardPreservedContent",
     "DeleteElement",
 ];
 
@@ -455,6 +462,19 @@ const DELETE_POLICIES: [(&str, &str, &[&str]); 3] = [
 /// `DeleteElement::new("c1")` with every key written, compact.
 const DELETE_JSON: &str = r#"{"type":"DeleteElement","element":"c1","reference_policy":"RejectIfReferenced","package_policy":"RejectIfNonEmpty","cross_package_policy":"RejectIfExternalReferencesExist"}"#;
 
+/// The row of the discard samples (slice 0122).
+const EDIT_016: &str = "LIB-EDIT-016";
+
+/// Fixture A of slice 0122: c1 holds preserved content, and c2's metaClaim
+/// names the id `n1` of its preserved child.
+const DISCARD_START: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/data/edit/discard-preserved.xmi"
+);
+
+/// How many of [`preview_samples`] are taken on [`DELETE_START`], first.
+const DELETE_START_PREVIEWS: usize = 2;
+
 /// The keys of a serialized `Preview`, in order (ADR 0031): the operation is
 /// the mutation's, so it is written once, inside `mutation`.
 const PREVIEW_KEYS: [&str; 3] = ["revision", "mutation", "dangling_references"];
@@ -644,6 +664,31 @@ fn delete_start() -> Document {
     }
 }
 
+/// Fixture A of slice 0122, read tolerantly with `p:Proposition` declared a
+/// subclass of Claim (LIB-EDIT-016).
+fn discard_start() -> Document {
+    let text = match std::fs::read_to_string(DISCARD_START) {
+        Ok(text) => text,
+        Err(error) => panic!("{EDIT_016}: setup: cannot read {DISCARD_START}: {error}"),
+    };
+    let options = ReadOptions::default()
+        .with_mode(Mode::Tolerant)
+        .with_subclass("urn:example:profile", "Proposition", ElementKind::Claim);
+    match xmi::read(text.as_bytes(), &options) {
+        Ok(output) => output.into_document(),
+        Err(error) => panic!("{EDIT_016}: setup: fixture A does not read: {error}"),
+    }
+}
+
+/// `DiscardPreservedContent::new("c1")` under `ScrubReferences`: the
+/// operation of the discard samples of `mutations.json` and `previews.json`
+/// (LIB-EDIT-016).
+fn scrub_discard() -> Operation {
+    DiscardPreservedContent::new("c1")
+        .with_reference_policy(ReferenceDeletePolicy::ScrubReferences)
+        .into()
+}
+
 /// `DeleteElement::new(element)` that scrubs every reference, across
 /// packages too.
 fn scrubbing_delete(element: &str) -> DeleteElement {
@@ -694,6 +739,9 @@ fn operation_samples() -> Vec<Operation> {
     samples.extend(edit_samples());
     samples.extend(delete_samples());
     samples.extend(href_samples());
+    // The discard of slice 0122 (LIB-EDIT-016), last, so that the samples
+    // before it keep their places.
+    samples.push(DiscardPreservedContent::new("c1").into());
     samples
 }
 
@@ -1138,8 +1186,9 @@ fn delete_samples() -> Vec<Operation> {
 }
 
 /// Four mutations, as `edit::apply` returns them: a create with a generated
-/// id, a flag set, a create with a caller id, and its delete; then a move of
-/// slice 0056. In the order of `mutations.json`.
+/// id, a flag set, a create with a caller id, and its delete; then the
+/// scrubbing discard of c1 on fixture A of slice 0122 (LIB-EDIT-016), and a
+/// move of slice 0056, last. In the order of `mutations.json`.
 fn mutation_samples() -> Vec<Mutation> {
     let mut doc = Document::new();
     let mut samples = vec![
@@ -1153,6 +1202,8 @@ fn mutation_samples() -> Vec<Mutation> {
             CreateClaim::new("argument_package_1", LangString::new("C1")).with_id("c1"),
         ),
         applied(&mut doc, DeleteElement::new("c1")),
+        // The discard of slice 0122 (LIB-EDIT-016).
+        applied(&mut discard_start(), scrub_discard()),
     ];
     // A move of slice 0056 (LIB-EDIT-017): c2 into the root q.
     {
@@ -1676,7 +1727,9 @@ fn batch_error_samples() -> Vec<BatchError> {
 
 /// Two previews on [`DELETE_START`]: a scrubbing delete of `c6`, which
 /// dangles a group member inside its package and a meta-claim across it, and
-/// a create, which dangles nothing. In the order of `previews.json`.
+/// a create, which dangles nothing; then the scrubbing discard of c1 on
+/// fixture A of slice 0122, which dangles c2's meta-claim of the freed `n1`
+/// (LIB-EDIT-016). In the order of `previews.json`.
 fn preview_samples() -> Vec<Preview> {
     let doc = delete_start();
     vec![
@@ -1685,6 +1738,7 @@ fn preview_samples() -> Vec<Preview> {
             &doc,
             CreateClaim::new("p", LangString::new("C7")).with_id("c7"),
         ),
+        previewed(&discard_start(), scrub_discard()),
     ]
 }
 
@@ -3176,7 +3230,9 @@ fn assert_every_golden_changed(change: Change<'_>) {
 /// (R3): a create's `id` and builder-set keys, a `DeleteElement`'s three
 /// policies (the reject variants, ADR 0031), a `LangString`'s `lang` and
 /// `content`, and a `Diagnostic`'s `clause`, `specification` (slice 0082,
-/// LIB-API-013), `affected` and `location`.
+/// LIB-API-013), `affected` and `location`; and, of slice 0122
+/// (LIB-EDIT-016), a `DiscardPreservedContent`'s `reference_policy` and a
+/// `Mutation`'s `discarded`. Every key of a discarded entry is required.
 fn optional_keys(
     object: &Object,
     root: bool,
@@ -3192,7 +3248,20 @@ fn optional_keys(
     let is_delete = object.get("type").and_then(Value::as_str) == Some("DeleteElement");
     // A MoveElement's `position` may be omitted: after the last (LIB-EDIT-017).
     let is_move = object.get("type").and_then(Value::as_str) == Some("MoveElement");
-    if is_move {
+    // A DiscardPreservedContent's `reference_policy` may be omitted: the
+    // reject variant (LIB-EDIT-016).
+    let is_discard = object.get("type").and_then(Value::as_str) == Some("DiscardPreservedContent");
+    // A Mutation's `discarded` may be omitted: none (LIB-EDIT-016). Only a
+    // Mutation has both `operation` and `deleted_ids`.
+    let is_mutation = object.contains_key("operation") && object.contains_key("deleted_ids");
+    if is_mutation {
+        vec![("discarded", Value::Array(Vec::new()))]
+    } else if is_discard {
+        vec![(
+            "reference_policy",
+            Value::String("RejectIfReferenced".to_owned()),
+        )]
+    } else if is_move {
         vec![("position", Value::Null)]
     } else if is_delete {
         DELETE_POLICIES
@@ -3728,7 +3797,13 @@ fn revision_number(preview: &Preview) -> u64 {
 #[test]
 fn lib_edit_004_previews_serialize_to_the_golden_json_with_the_revision_as_a_number() {
     let samples = preview_samples();
-    let numbers: Vec<u64> = samples.iter().map(revision_number).collect();
+    // The previews of one document state: those on DELETE_START. The discard
+    // of slice 0122 is taken on another document (LIB-EDIT-016).
+    let numbers: Vec<u64> = samples
+        .iter()
+        .take(DELETE_START_PREVIEWS)
+        .map(revision_number)
+        .collect();
     assert!(
         numbers.windows(2).all(|pair| pair[0] == pair[1]),
         "{EDIT_004}: two previews of one document state write different revisions {numbers:?}"
@@ -4074,7 +4149,9 @@ fn lib_edit_017_move_element_and_its_refusals_round_trip_as_their_golden_json() 
     };
     assert_eq!(
         to_json(&move_mutation),
-        r#"{"operation":{"type":"MoveElement","element":"c2","parent":"q","position":null},"created_ids":[],"changed_ids":["c2"],"deleted_ids":[]}"#,
+        // Every Mutation is written with "discarded" since slice 0122
+        // (LIB-EDIT-016).
+        r#"{"operation":{"type":"MoveElement","element":"c2","parent":"q","position":null},"created_ids":[],"changed_ids":["c2"],"deleted_ids":[],"discarded":[]}"#,
         "{EDIT_017}: the move's Mutation is not written as its golden JSON"
     );
     let read: Mutation = from_json(&to_json(&move_mutation));

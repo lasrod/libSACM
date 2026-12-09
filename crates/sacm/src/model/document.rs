@@ -1496,6 +1496,62 @@ impl Document {
     /// held a reference to a deleted one and the index entries of the ids
     /// involved are written.
     pub(crate) fn remove_elements(&mut self, deleted: &[ElementId], holders: &[ElementId]) {
+        self.remove_and_free(deleted, holders, &HashSet::new());
+    }
+
+    /// Removes the preserved content of the element `owner` (ADR 0033), deletes the
+    /// elements `deleted`, and removes every id of either from each end of each element of
+    /// `holders` (LIB-EDIT-016, ADR 0044 amendment 2).
+    ///
+    /// The caller has checked what [`remove_elements`](Self::remove_elements) needs. The
+    /// ids of the content leave the id space, unless something still names one, and the
+    /// ids its references may name are released; the element keeps everything else. An
+    /// owner that is in `deleted` loses its content with it.
+    pub(crate) fn discard_preserved(
+        &mut self,
+        owner: &ElementId,
+        deleted: &[ElementId],
+        holders: &[ElementId],
+    ) {
+        let Some(&node) = self.index.get(owner.as_str()) else {
+            return;
+        };
+        let freed: HashSet<ElementId> = self.nodes[node]
+            .preserved
+            .iter()
+            .flat_map(|preserved| preserved.ids.iter().cloned())
+            .collect();
+        self.remove_and_free(deleted, holders, &freed);
+        // An owner the policy deleted took its content with it.
+        if !self.index.contains_key(owner.as_str()) {
+            return;
+        }
+        let Some(preserved) = self.node_mut(node).preserved.take() else {
+            return;
+        };
+        for id in &preserved.references {
+            self.release(id, |used| {
+                used.references = used.references.saturating_sub(1);
+            });
+        }
+        for id in &preserved.ids {
+            self.release(id, |used| {
+                used.owner = None;
+                used.preserved = false;
+            });
+        }
+        #[cfg(debug_assertions)]
+        self.check_handles();
+    }
+
+    /// The body of [`remove_elements`](Self::remove_elements): `freed` are ids that
+    /// identify no element and that each holder loses too, as a discard frees them.
+    fn remove_and_free(
+        &mut self,
+        deleted: &[ElementId],
+        holders: &[ElementId],
+        freed: &HashSet<ElementId>,
+    ) {
         // The doomed handles, only looked up, never iterated: a set as large as
         // the delete, not the document (LIB-PERF-005).
         let mut doomed: HashSet<usize> = HashSet::with_capacity(deleted.len());
@@ -1514,7 +1570,7 @@ impl Document {
         // (LIB-SEC-013).
         let mut released = Released::default();
         for holder in holders {
-            self.drop_references_to(holder, &doomed, &mut released);
+            self.drop_references_to(holder, &doomed, freed, &mut released);
         }
         let is_gone = |node: usize| doomed.contains(&node);
         // The parents that lose a child, among the roots for `None`, in the
@@ -1568,22 +1624,25 @@ impl Document {
     }
 
     /// Removes from each end of the element `holder`, unless it is doomed
-    /// itself, every id that names a doomed element, and every id of the
+    /// itself, every id that names a doomed element, every id of the
     /// preserved content of a doomed element, which the delete frees (ADR
-    /// 0033). The uses of the ids its ends held before are added to
-    /// `released`, for the caller to release.
+    /// 0033), and every id of `freed`, which a discard frees. The uses of the
+    /// ids its ends held before are added to `released`, for the caller to
+    /// release.
     fn drop_references_to(
         &mut self,
         holder: &ElementId,
         doomed: &HashSet<usize>,
+        freed: &HashSet<ElementId>,
         released: &mut Released,
     ) {
         let is_gone = |node: usize| doomed.contains(&node);
         let is_doomed = |document: &Self, id: &ElementId| {
-            document
-                .index
-                .get(id.as_str())
-                .is_some_and(|&node| is_gone(node))
+            freed.contains(id)
+                || document
+                    .index
+                    .get(id.as_str())
+                    .is_some_and(|&node| is_gone(node))
                 || document
                     .other_ids
                     .get(id.as_str())

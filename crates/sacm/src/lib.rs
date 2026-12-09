@@ -197,7 +197,7 @@
 //! // What it did, as a record for the audit log.
 //! let record = serde_json::to_string(&mutation)?;
 //! assert!(record.starts_with(r#"{"operation":{"type":"CreateClaim","parent":"arguments","#));
-//! assert!(record.ends_with(r#""created_ids":["claim_1"],"changed_ids":[],"deleted_ids":[]}"#));
+//! assert!(record.ends_with(r#""created_ids":["claim_1"],"changed_ids":[],"deleted_ids":[],"discarded":[]}"#));
 //! let read: Mutation = serde_json::from_str(&record)?;
 //! assert_eq!(read, mutation);
 //!

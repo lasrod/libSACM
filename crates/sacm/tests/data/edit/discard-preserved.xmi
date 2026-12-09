@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LIB-EDIT-016: fixture A of slice 0122. Read tolerantly with p:Proposition declared a subclass of Claim, c1 holds all four kinds of preserved content (its subclass, the attributes status and v:colour, the child v:note with the xmi:id n1, and the text "stray"); c2's metaClaim names n1; c3 holds none. A discard of c1's preserved content frees n1. Hand-written; no third-party content. -->
+<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301" xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:p="urn:example:profile" xmlns:v="urn:vendor" xmi:id="p">
+  <name content="Arguments"/>
+  <argumentElement xmi:type="p:Proposition" xmi:id="c1" status="open" v:colour="red">
+    <name content="C1"/>
+    <v:note xmi:id="n1">kept</v:note>
+    stray
+  </argumentElement>
+  <argumentElement xmi:type="sacm:Claim" xmi:id="c2" metaClaim="n1">
+    <name content="C2"/>
+  </argumentElement>
+  <argumentElement xmi:type="sacm:Claim" xmi:id="c3">
+    <name content="C3"/>
+  </argumentElement>
+</sacm:ArgumentPackage>

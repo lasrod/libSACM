@@ -482,6 +482,8 @@ assert!(text.contains(r#"tool:colour="green""#));
 - **Open another tool's file:** read in tolerant mode, and look at the Warnings.
 - **Keep what a tolerant read kept:** write in tolerant mode.
 - **Hand a file on as SACM 2.3:** write in strict mode.
+- **Save as SACM 2.3 what a tolerant read kept:** discard it, element by element, with
+  `edit::DiscardPreservedContent`; preview first to see what goes.
 - **Known gap.** A namespace prefix used only inside a preserved attribute's value is not
   declared on a tolerant write, so its binding is lost (LIB-COMPAT-013).
 - **Tolerant still refuses some input,** such as malformed XML, a DOCTYPE, a root that is

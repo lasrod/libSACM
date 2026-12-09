@@ -752,6 +752,7 @@ mod tests {
     /// The variant name of `operation`. The match has no wildcard, so a new
     /// variant does not compile until it has an arm, and its arm does not
     /// compile until `operations.json` has a sample of it.
+    #[expect(clippy::too_many_lines, reason = "one arm per Operation variant")]
     fn sampled_operation(operation: &Operation) -> &'static str {
         match operation {
             Operation::CreateAssuranceCasePackage(_) => {
@@ -851,6 +852,9 @@ mod tests {
             Operation::MoveElement(_) => sampled!(OPERATIONS, "MoveElement"),
             // Not serialized, so it has no sample (ADR 0030 amendment 2).
             Operation::CopyElements(_) => "CopyElements",
+            Operation::DiscardPreservedContent(_) => {
+                sampled!(OPERATIONS, "DiscardPreservedContent")
+            }
             Operation::DeleteElement(_) => sampled!(OPERATIONS, "DeleteElement"),
         }
     }

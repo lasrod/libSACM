@@ -362,7 +362,8 @@ catalog! {
     ///   [`WriteError::PreservedContent`](crate::xmi::WriteError::PreservedContent)
     ///   (SACM23-XMI-008, ADR 0033, ADR 0035).
     /// - **Fix.** Write it in tolerant mode, which writes the content back,
-    ///   or delete the elements that hold it.
+    ///   or discard the content, element by element, with
+    ///   [`edit::DiscardPreservedContent`](crate::edit::DiscardPreservedContent).
     /// - **Outside the elements.** Content the document holds outside its
     ///   elements can be written only in tolerant mode in this release.
     pub const XMI_STRICT_SAVE_REFUSED: Code = Code::from_static("SACM-XMI-006");
@@ -554,8 +555,8 @@ catalog! {
     /// exactly, case included.
     pub const CMD_TARGET_NOT_FOUND: Code = Code::from_static("SACM-CMD-001");
 
-    /// SACM-CMD-002: a delete would leave a reference dangling, and its
-    /// reference policy is `RejectIfReferenced`.
+    /// SACM-CMD-002: a delete, or a discard of preserved content, would leave a reference
+    /// dangling, and its reference policy is `RejectIfReferenced`.
     ///
     /// - **The code of**
     ///   [`EditError::Referenced`](crate::edit::EditError::Referenced)

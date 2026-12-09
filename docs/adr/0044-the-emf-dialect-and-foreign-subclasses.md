@@ -3,9 +3,11 @@
 - Status: accepted (the maintainer, 2026-11-19: M6 decisions Q6 and Q7; 2026-11-23: this ADR,
   and the slice 0075 questions Q1 and Q2, both as recommended).
 - Date: 2026-11-23
-- Matrix rows: LIB-COMPAT-002, LIB-COMPAT-017; LIB-COMPAT-005 and LIB-CLI-004 use them.
-- Amends: ADR 0016 D1, ADR 0041 D6.
-- Amended: amendment 1 (2026-11-25, an attribute in both XMI namespaces).
+- Matrix rows: LIB-COMPAT-002, LIB-COMPAT-017; LIB-COMPAT-005 and LIB-CLI-004 use them;
+  LIB-EDIT-016 (amendment 2).
+- Amends: ADR 0016 D1, ADR 0041 D6; ADR 0033 (amendment 2).
+- Amended: amendment 1 (2026-11-25, an attribute in both XMI namespaces), amendment 2
+  (2026-12-09, discarding preserved content).
 
 ## Context
 
@@ -69,8 +71,8 @@ class in a SACM role is not valid against the SACM XML Schema (rule 4f, Annex B.
   not under a new code: it is content SACM 2.3 does not have, kept.
 - **`sacm convert`** (LIB-CLI-004, ADR 0023 amendment 2) reads tolerantly, writes strictly,
   reloads strictly and compares. It writes its output only when nothing is lost. It refuses a
-  file that keeps content SACM 2.3 lacks. Discarding such content is LIB-EDIT-016 (deferred;
-  the maintainer, 2026-11-23).
+  file that keeps content SACM 2.3 lacks. An application discards such content with
+  `edit::DiscardPreservedContent` (LIB-EDIT-016); `convert` has no discard flag (amendment 2).
 - **Two corpus files** hold loose `ArgumentReasoning` and `Assertion` elements beside their
   packages. They stay refused (SACM-XMI-001), recorded under LIB-COMPAT-014 (deferred; the
   maintainer, 2026-11-23).
@@ -116,3 +118,40 @@ value's binding.
 
 *Amendment 1 status: accepted (lead ruling, 2026-11-25: it follows §7.5.3 and keeps every
 verified test; the maintainer may veto).*
+
+## Amendment 2 (2026-12-09): discarding preserved content (LIB-EDIT-016, slice 0122)
+
+Assurance Forge imports files typed with a foreign metamodel's classes into SACM 2.3 cases
+saved strictly (issue #162). After a tolerant read with D3's declarations, each such element
+holds its class as preserved content, so a strict save refuses it; until now only deleting the
+element removed it. D-PRESERVE allows content to be dropped on explicit request. On corpus
+files 12 and 13 all preserved content sits on elements: none on the document, none with an id.
+
+- **D5. An explicit discard, per element.** `edit::DiscardPreservedContent` removes all of one
+  element's preserved content: its subclass, and the attributes and children a read kept. The
+  element keeps its kind, id, features, references, children and XMI metadata. It is one
+  operation: `check`, `preview`, `batch` and `apply_all` take it, so an import is one change
+  and one undo step (ADR 0037). Nothing finer, and nothing for content outside the elements,
+  until a file needs it.
+- **D6. It says what goes.** Its mutation, and so its preview, lists the subclass, each
+  attribute (namespace, name, value) and each child (an element's namespace and name, or its
+  text). An application maps what SACM 2.3 can carry, and refuses what it cannot, before it
+  applies. The list is read-only; preserved content still has no constructors (ADR 0033). On
+  an element that holds none, the discard changes nothing.
+- **D7. Freed ids follow the reference policy.** The content's `xmi:id`s are freed. A typed
+  reference to one is handled by `ReferenceDeletePolicy`, as a delete handles one to its
+  holder's preserved ids (ADR 0033): refused by default, scrubbed, or its relationship
+  deleted. The cross-package policy is not consulted. XMI metadata naming a freed id refuses
+  the discard (ADR 0019 amendment 5).
+- **`sacm convert` is unchanged.** It still refuses a file that keeps content SACM 2.3 lacks,
+  and gets no discard flag (ADR 0023 amendment 2): it reads no subclass declarations, so a
+  discard there would drop whole elements.
+- **Amends ADR 0033.** "An explicit 'discard preserved content' edit is a later M6 row"
+  becomes this amendment. P10 reads "No edit loses preserved content except
+  `DiscardPreservedContent`, which the application asks for and which reports what it
+  removes".
+- **Evidence.** Corpus files 12 and 13 then save strictly and read back strictly with no
+  Warning or Error and no difference (LIB-EDIT-016).
+
+*Amendment 2 status: accepted (the maintainer, 2026-12-09, with `convert` left without a
+discard flag).*

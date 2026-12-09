@@ -186,8 +186,12 @@ pub struct DeleteElement {
     cross_package_policy: CrossPackageReferencePolicy,
 }
 
-/// What a delete does with a reference to a deleted element, held by an
-/// element outside the deleted element's subtree (ADR 0031).
+/// What a delete, or a discard of preserved content, does with a reference to a deleted
+/// element or a freed id, held outside the deleted element's subtree (ADR 0031).
+///
+/// A [`DiscardPreservedContent`](super::DiscardPreservedContent) frees the ids of the
+/// content it removes, and takes this policy for the references to them (ADR 0044
+/// amendment 2).
 ///
 /// # Examples
 ///
@@ -396,58 +400,11 @@ impl DeleteElement {
                 });
             }
         }
-        // Check 4 (LIB-EDIT-019, ADR 0039 D5): the package policy guards each
-        // interface or binding the delete removes for its bound: the first in
-        // pre-order that contains more than `UtilityElement`s refuses.
+        // Check 4 (LIB-EDIT-019, ADR 0039 D5).
         if rejects_non_empty {
-            let mut holders: Vec<(Vec<usize>, SacmElement<'_>)> = removed
-                .holders
-                .iter()
-                .map(|&holder| (holder.pre_order_key(), holder))
-                .collect();
-            holders.sort_by(|(a, _), (b, _)| a.cmp(b));
-            if let Some((holder, contained)) = holders
-                .iter()
-                .map(|&(_, holder)| (holder, contained(holder)))
-                .find(|&(_, contained)| contained > 0)
-            {
-                return Err(EditError::NotEmpty {
-                    element: holder.id().clone(),
-                    contained,
-                });
-            }
+            removed.check_holders()?;
         }
-
-        // The holders that survive lose the deleted ids, and a survivor whose
-        // preserved child comes after a deleted child of it has that child
-        // moved to a lower index (ADR 0033): both change, in pre-order. Only
-        // a parent of a deleted element can have such a child moved.
-        let mut changed: Vec<(Vec<usize>, SacmElement<'_>)> = Vec::new();
-        let mut listed: HashSet<&ElementId> = HashSet::new();
-        for reference in &dangling {
-            if let Some(holder) = document.get(reference.holder()) {
-                if !removed.contains(holder.id()) && listed.insert(holder.id()) {
-                    changed.push((holder.pre_order_key(), holder));
-                }
-            }
-        }
-        let mut looked_at: HashSet<&ElementId> = HashSet::new();
-        for &element in &removed.elements {
-            let Some(parent) = element.parent() else {
-                continue;
-            };
-            if removed.contains(parent.id()) || !looked_at.insert(parent.id()) {
-                continue;
-            }
-            if removed.moves_preserved(parent) && listed.insert(parent.id()) {
-                changed.push((parent.pre_order_key(), parent));
-            }
-        }
-        changed.sort_by(|(a, _), (b, _)| a.cmp(b));
-        let changed = changed
-            .into_iter()
-            .map(|(_, element)| element.id().clone())
-            .collect();
+        let changed = removed.changed(document, &dangling, None);
         let deleted = removed.in_pre_order();
         Ok(Plan::Delete(Removal {
             deleted,
@@ -455,6 +412,50 @@ impl DeleteElement {
             dangling,
         }))
     }
+}
+
+/// What discarding the preserved content of `owner` removes under `policy`, once the
+/// discard's checks 2 and 3 have passed (LIB-EDIT-016, ADR 0044 amendment 2).
+///
+/// - **Freed ids.** The ids of the content leave the id space, as a delete frees them; a
+///   typed reference to one dangles, and goes to `policy` as a delete's would.
+/// - **Fixed policies.** Every dangling reference goes to `policy`, whatever the
+///   packages (`ApplyReferencePolicy`), and an interface or binding `policy` deletes for
+///   its bound must hold only `UtilityElement`s (`RejectIfNonEmpty`).
+/// - **Changed.** `owner`, unless `policy` deletes it, with what a delete would change.
+/// - **Cost.** The content, and the references to its ids and to what `policy` deletes,
+///   through the index behind [`Document::referrers`]; no walk of the document
+///   (LIB-PERF-005).
+pub(super) fn discard_removal(
+    document: &Document,
+    owner: SacmElement<'_>,
+    policy: ReferenceDeletePolicy,
+) -> Result<Removal, EditError> {
+    let freed: Vec<&ElementId> = owner
+        .preserved()
+        .map_or(&[][..], |held| held.ids.as_slice())
+        .iter()
+        .collect();
+    let removed = Removed::freeing(document, owner, &freed, policy);
+    let dangling = removed.dangling(document, &[]);
+    // Check 2: under `RejectIfReferenced`, the first dangling reference.
+    if policy == ReferenceDeletePolicy::RejectIfReferenced {
+        if let Some(reference) = dangling.first() {
+            return Err(EditError::Referenced {
+                holder: reference.holder().clone(),
+                end: reference.end().name(),
+                id: reference.id().clone(),
+            });
+        }
+    }
+    // Check 3: the interfaces and bindings deleted for their bound.
+    removed.check_holders()?;
+    let changed = removed.changed(document, &dangling, Some(owner));
+    Ok(Removal {
+        deleted: removed.in_pre_order(),
+        changed,
+        dangling,
+    })
 }
 
 /// Whether `end` deletes its holder by the bound rule under both non-reject
@@ -528,6 +529,9 @@ struct Removed<'d> {
     /// The interfaces and bindings deleted for their bound, which the package policy
     /// guards (LIB-EDIT-019, ADR 0039 D5), in the order found.
     holders: Vec<SacmElement<'d>>,
+    /// For a discard (LIB-EDIT-016): each id of the discarded preserved content, with the
+    /// element that held it, which is not deleted for it. Empty for a delete.
+    freed: Vec<(&'d ElementId, SacmElement<'d>)>,
 }
 
 impl<'d> Removed<'d> {
@@ -539,10 +543,35 @@ impl<'d> Removed<'d> {
         subtree: &[SacmElement<'d>],
         policy: ReferenceDeletePolicy,
     ) -> Self {
+        Self::cascade(document, subtree, Vec::new(), policy)
+    }
+
+    /// What freeing `freed`, the ids of the preserved content of `owner`, removes under
+    /// `policy`: each relationship, interface and binding the policy deletes for them,
+    /// with its subtree, to a fixpoint, as a delete removes them (LIB-EDIT-016).
+    fn freeing(
+        document: &'d Document,
+        owner: SacmElement<'d>,
+        freed: &[&'d ElementId],
+        policy: ReferenceDeletePolicy,
+    ) -> Self {
+        let freed = freed.iter().map(|&id| (id, owner)).collect();
+        Self::cascade(document, &[], freed, policy)
+    }
+
+    /// The body of [`of`](Self::of) and [`freeing`](Self::freeing): `subtree` is deleted
+    /// and `freed` is freed, then the policy cascades from both.
+    fn cascade(
+        document: &'d Document,
+        subtree: &[SacmElement<'d>],
+        freed: Vec<(&'d ElementId, SacmElement<'d>)>,
+        policy: ReferenceDeletePolicy,
+    ) -> Self {
         let mut removed = Self {
             elements: Vec::with_capacity(subtree.len()),
             ids: HashSet::with_capacity(subtree.len()),
             holders: Vec::new(),
+            freed,
         };
         let mut pending: Vec<SacmElement<'d>> = Vec::with_capacity(subtree.len());
         for &element in subtree {
@@ -581,12 +610,27 @@ impl<'d> Removed<'d> {
         ends.extend([ReferenceEnd::Implements, ReferenceEnd::ParticipantPackage]);
         let rank = |end: ReferenceEnd| ends.iter().position(|other| *other == end);
         let mut remaining: HashMap<(&'d ElementId, ReferenceEnd), usize> = HashMap::new();
-        // Each element enters `pending` once, when it is first deleted; the
-        // ids of its preserved content and its XMI metadata go with it (ADR
-        // 0033, ADR 0042 D5).
-        while let Some(element) = pending.pop() {
+        // The freed ids of a discard first, then each element as it enters
+        // `pending`, once, when it is first deleted; the ids of its preserved
+        // content and its XMI metadata go with it (ADR 0033, ADR 0042 D5).
+        let mut seeds: Option<Vec<&'d ElementId>> =
+            Some(removed.freed.iter().map(|&(id, _)| id).collect());
+        // Each id triggers once: a discard's element that the policy deletes
+        // holds the freed ids again (LIB-EDIT-016). Only looked up.
+        let mut run: HashSet<&'d ElementId> = HashSet::new();
+        loop {
+            let ids: Vec<&'d ElementId> = match seeds.take() {
+                Some(freed) => freed,
+                None => match pending.pop() {
+                    Some(element) => held_ids(element).collect(),
+                    None => break,
+                },
+            };
             let mut triggers: Vec<(SacmElement<'d>, ReferenceEnd)> = Vec::new();
-            for id in held_ids(element) {
+            for id in ids {
+                if !run.insert(id) {
+                    continue;
+                }
                 // By holder in pre-order, then by end in the order of `ends`:
                 // one trigger per holder, end and distinct id.
                 let mut found: Vec<(usize, Option<usize>, SacmElement<'d>, ReferenceEnd)> =
@@ -649,6 +693,69 @@ impl<'d> Removed<'d> {
         self.ids.contains(id)
     }
 
+    /// The check of [`PackageDeletePolicy::RejectIfNonEmpty`] on each interface or binding
+    /// removed for its bound (LIB-EDIT-019, ADR 0039 D5): the first in pre-order that
+    /// contains more than `UtilityElement`s refuses.
+    fn check_holders(&self) -> Result<(), EditError> {
+        let mut holders: Vec<(Vec<usize>, SacmElement<'_>)> = self
+            .holders
+            .iter()
+            .map(|&holder| (holder.pre_order_key(), holder))
+            .collect();
+        holders.sort_by(|(a, _), (b, _)| a.cmp(b));
+        match holders
+            .iter()
+            .map(|&(_, holder)| (holder, contained(holder)))
+            .find(|&(_, contained)| contained > 0)
+        {
+            Some((holder, contained)) => Err(EditError::NotEmpty {
+                element: holder.id().clone(),
+                contained,
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// The ids the change changes, in pre-order: `first` (a discard's element) unless it is
+    /// removed, each surviving holder of a `dangling` reference, which loses the id, and
+    /// each survivor whose preserved child comes after a removed child of it, which moves
+    /// to a lower index (ADR 0033). Only a parent of a removed element can have such a
+    /// child moved.
+    fn changed(
+        &self,
+        document: &'d Document,
+        dangling: &[DanglingReference],
+        first: Option<SacmElement<'d>>,
+    ) -> Vec<ElementId> {
+        let mut changed: Vec<(Vec<usize>, SacmElement<'_>)> = Vec::new();
+        let mut listed: HashSet<&ElementId> = HashSet::new();
+        let holders = dangling
+            .iter()
+            .filter_map(|reference| document.get(reference.holder()));
+        for holder in first.into_iter().chain(holders) {
+            if !self.contains(holder.id()) && listed.insert(holder.id()) {
+                changed.push((holder.pre_order_key(), holder));
+            }
+        }
+        let mut looked_at: HashSet<&ElementId> = HashSet::new();
+        for &element in &self.elements {
+            let Some(parent) = element.parent() else {
+                continue;
+            };
+            if self.contains(parent.id()) || !looked_at.insert(parent.id()) {
+                continue;
+            }
+            if self.moves_preserved(parent) && listed.insert(parent.id()) {
+                changed.push((parent.pre_order_key(), parent));
+            }
+        }
+        changed.sort_by(|(a, _), (b, _)| a.cmp(b));
+        changed
+            .into_iter()
+            .map(|(_, element)| element.id().clone())
+            .collect()
+    }
+
     /// The ids of the removed elements, in the document's pre-order.
     fn in_pre_order(&self) -> Vec<ElementId> {
         let mut ordered: Vec<(Vec<usize>, SacmElement<'d>)> = self
@@ -684,27 +791,31 @@ impl<'d> Removed<'d> {
     }
 
     /// Every reference held by an element outside `subtree`, the deleted element's, that
-    /// names a removed element or an id it holds: by holder in pre-order, then by end in
-    /// the order of [`ReferenceEnd`], then by first position, one per distinct id and end.
+    /// names a removed element, an id it holds or a freed id: by holder in pre-order, then
+    /// by end in the order of [`ReferenceEnd`], then by first position, one per distinct
+    /// id and end.
     fn dangling(
         &self,
         document: &'d Document,
         subtree: &[SacmElement<'d>],
     ) -> Vec<DanglingReference> {
         let in_subtree: HashSet<&ElementId> = subtree.iter().map(|element| element.id()).collect();
-        // The removed element that holds each id a reference may dangle on.
-        // Only looked up.
+        // The element that holds each id a reference may dangle on: a removed
+        // one, or a discard's element for a freed id. Only looked up.
         let mut owners: HashMap<&'d ElementId, SacmElement<'d>> = HashMap::new();
         let mut holders: Vec<(Vec<usize>, SacmElement<'d>)> = Vec::new();
         let mut listed: HashSet<&'d ElementId> = HashSet::new();
-        for &element in &self.elements {
-            for id in held_ids(element) {
-                owners.insert(id, element);
-                for referrer in document.referrers(id) {
-                    let holder = referrer.holder();
-                    if !in_subtree.contains(holder.id()) && listed.insert(holder.id()) {
-                        holders.push((holder.pre_order_key(), holder));
-                    }
+        let freed = self.freed.iter().copied();
+        let held = self
+            .elements
+            .iter()
+            .flat_map(|&element| held_ids(element).map(move |id| (id, element)));
+        for (id, element) in freed.chain(held) {
+            owners.insert(id, element);
+            for referrer in document.referrers(id) {
+                let holder = referrer.holder();
+                if !in_subtree.contains(holder.id()) && listed.insert(holder.id()) {
+                    holders.push((holder.pre_order_key(), holder));
                 }
             }
         }

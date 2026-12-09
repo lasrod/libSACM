@@ -56,11 +56,11 @@ use sacm::edit::{
     CreateNote, CreateParticipant, CreateProperty, CreateResource, CreateTaggedValue,
     CreateTechnique, CreateTerm, CreateTerminologyGroup, CreateTerminologyPackage,
     CreateTerminologyPackageBinding, CreateTerminologyPackageInterface,
-    CrossPackageReferencePolicy, DeleteElement, EditError, MoveElement, Mutation, Operation,
-    PackageDeletePolicy, ReferenceDeletePolicy, RemoveReference, ReorderElements,
-    SetAssertionDeclaration, SetContent, SetDate, SetEndTime, SetExternalReference, SetFlag,
-    SetGid, SetKey, SetLocation, SetName, SetReferences, SetStartTime, SetTaggedValue, SetValue,
-    SetVersion,
+    CrossPackageReferencePolicy, DeleteElement, DiscardPreservedContent, EditError, MoveElement,
+    Mutation, Operation, PackageDeletePolicy, ReferenceDeletePolicy, RemoveReference,
+    ReorderElements, SetAssertionDeclaration, SetContent, SetDate, SetEndTime,
+    SetExternalReference, SetFlag, SetGid, SetKey, SetLocation, SetName, SetReferences,
+    SetStartTime, SetTaggedValue, SetValue, SetVersion,
 };
 use sacm::model::{
     AbstractClass, AssertionDeclaration, Document, ElementId, ElementKind, Flag, Href, LangString,
@@ -83,7 +83,7 @@ const MODES: [Mode; 2] = [Mode::Strict, Mode::Tolerant];
 /// The [`Operation`] variants in declaration order: `op % OPERATIONS.len()`
 /// selects one. [`assert_the_decoder_covers_every_operation`] checks the list
 /// against the enum's declaration and against what [`operation`] builds.
-const OPERATIONS: [&str; 59] = [
+const OPERATIONS: [&str; 60] = [
     "CreateAssuranceCasePackage",
     "CreateAssuranceCasePackageInterface",
     "CreateAssuranceCasePackageBinding",
@@ -142,6 +142,7 @@ const OPERATIONS: [&str; 59] = [
     "ReorderElements",
     "MoveElement",
     "CopyElements",
+    "DiscardPreservedContent",
     "DeleteElement",
 ];
 
@@ -674,6 +675,13 @@ fn operation(doc: &Document, step: &Step) -> Result<Operation, EditError> {
                 CopyElements::new(doc, &list, &target)?.into()
             }
         }
+        58 => DiscardPreservedContent::new(&target)
+            .with_reference_policy(match step.choice % 3 {
+                0 => ReferenceDeletePolicy::RejectIfReferenced,
+                1 => ReferenceDeletePolicy::DeleteReferencingRelationships,
+                _ => ReferenceDeletePolicy::ScrubReferences,
+            })
+            .into(),
         _ => {
             let reference = match step.choice % 3 {
                 0 => ReferenceDeletePolicy::RejectIfReferenced,
@@ -1317,7 +1325,7 @@ fn lib_rt_004_a_strict_read_document_after_accepted_edits_writes_strictly_and_re
     let documents = &*STRICT_DOCUMENTS;
     let tally = Tally::new();
     run(
-        64,
+        80,
         40_406,
         &(0..documents.len(), steps()),
         |(index, steps)| {

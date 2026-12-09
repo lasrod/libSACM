@@ -114,11 +114,14 @@ impl Preview {
     }
 
     /// The references to deleted elements, which a delete removes. Empty for every other
-    /// operation.
+    /// operation but a discard.
     ///
     /// - **Which.** For a [`DeleteElement`](super::DeleteElement), each reference held by
     ///   an element outside the deleted element's subtree that names a deleted element
     ///   (see [`DanglingReference`]).
+    /// - **A discard.** For a [`DiscardPreservedContent`](super::DiscardPreservedContent),
+    ///   also each typed reference that names an id the discarded content frees, in the
+    ///   same order.
     /// - **Order.** By holder in document pre-order, then by end in the order of
     ///   [`ReferenceEnd`]'s variants, then by position, with one entry per distinct id and
     ///   end.
@@ -201,7 +204,8 @@ impl DanglingReference {
         self.end
     }
 
-    /// The id the reference names: an element the delete would remove.
+    /// The id the reference names: an element the delete would remove, or an id of
+    /// preserved content a discard frees.
     #[must_use]
     pub fn id(&self) -> &ElementId {
         &self.id

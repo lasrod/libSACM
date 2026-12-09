@@ -13,7 +13,7 @@
 //!
 //! The operations are listed below: those that [create](#operations-that-create-an-element)
 //! an element, those that [change](#operations-that-change-an-element) one,
-//! [`DeleteElement`], [`MoveElement`] and [`CopyElements`].
+//! [`DeleteElement`], [`DiscardPreservedContent`], [`MoveElement`] and [`CopyElements`].
 //!
 //! # Rules
 //!
@@ -204,6 +204,24 @@
 //! - **A freed id may be used again.** A caller may give it with `with_id`, and a freed
 //!   id the caller gave may be generated later. An application that needs ids unique
 //!   across its history gives its own.
+//!
+//! # Discarding preserved content
+//!
+//! A strict write refuses preserved content (SACM-XMI-006). [`DiscardPreservedContent`]
+//! removes all of one element's: its subclass, and the attributes and children a read
+//! kept (LIB-EDIT-016, ADR 0044 amendment 2). The element keeps everything else: its
+//! kind, id, features, references, children and XMI metadata.
+//!
+//! - **Explicit and per element.** Nothing is dropped unless asked for (D-PRESERVE).
+//!   Discard each element that holds some; a strict write then refuses no element for it.
+//!   Content the document holds outside its elements cannot be discarded in this release,
+//!   so such a document still writes only in tolerant mode.
+//! - **Ask first.** A [`preview`](fn@preview)'s [`Mutation::discarded`] says what goes.
+//! - **Freed ids** leave the id space. A typed reference to one goes to the
+//!   [`ReferenceDeletePolicy`], as for a delete; it refuses by default.
+//! - **Content a strict read kept** for a value spelled as SACM 2.3 does not spell it
+//!   (SACM-XMI-013) is SACM 2.3 that a tolerant read reads. Read the file tolerantly
+//!   before discarding, so as not to lose it.
 //!
 //! # Moving and copying elements
 //!
@@ -416,6 +434,7 @@ mod create;
 mod delete;
 #[cfg(feature = "test-support")]
 mod delete_by_walk;
+mod discard;
 mod move_element;
 mod named;
 mod plan;
@@ -450,6 +469,7 @@ pub use create::{
 pub use delete::{
     CrossPackageReferencePolicy, DeleteElement, PackageDeletePolicy, ReferenceDeletePolicy,
 };
+pub use discard::{DiscardPreservedContent, DiscardedAttribute, DiscardedChild, DiscardedContent};
 pub use move_element::MoveElement;
 pub use preview::{DanglingReference, Preview};
 pub use references::{AddReference, RemoveReference, SetReferences};
@@ -586,6 +606,21 @@ use plan::{Features, Outcome, Plan};
 /// | 4. under `RejectIfNonEmpty`: the first interface or binding in pre-order that the delete removes for its bound (left with no `implements`, or fewer than two distinct participants) and that holds an element other than a `UtilityElement`, a preserved child element or a proxy (LIB-EDIT-019) | [`EditError::NotEmpty`] naming it | SACM-CMD-006 |
 /// | 5. no remaining element's reference end names the `xmi:id` of a deleted name or text, by holder in pre-order, then end, then position | [`EditError::PartReference`] | SACM-REF-001 |
 /// | 6. no XMI metadata outside the deleted elements names an id they held: the document's first, then each remaining element's in pre-order | [`EditError::MetadataReference`] | SACM-REF-001 |
+///
+/// ## Discards
+///
+/// [`DiscardPreservedContent`] checks, in this order:
+///
+/// | Check | Refusal | Code |
+/// |---|---|---|
+/// | 1. the element is in the document | [`EditError::ElementNotFound`] | SACM-CMD-001 |
+/// | — the element holds no preserved content: the discard changes nothing, and nothing else is checked | | |
+/// | 2. under `RejectIfReferenced`: each typed reference to an id the content frees, in the order of [`Preview::dangling_references`] | [`EditError::Referenced`] | SACM-CMD-002 |
+/// | 3. under the other policies: the first interface or binding in pre-order that the policy deletes for its bound and that holds an element other than a `UtilityElement`, a preserved child element or a proxy | [`EditError::NotEmpty`] naming it | SACM-CMD-006 |
+/// | 4. no remaining element's reference end names the `xmi:id` of a name or text of an element the policy deletes, by holder in pre-order, then end, then position | [`EditError::PartReference`] | SACM-REF-001 |
+/// | 5. no XMI metadata names a freed id or an id of a deleted element: the document's first, then each remaining element's in pre-order, the element's own included | [`EditError::MetadataReference`] | SACM-REF-001 |
+///
+/// A crossing reference refuses no discard: it goes to the reference policy.
 ///
 /// ## Moves
 ///
@@ -1150,6 +1185,7 @@ fn check_text(plan: &Plan<'_>) -> Result<(), EditError> {
         Plan::Unchanged
         | Plan::Reorder { .. }
         | Plan::Delete(_)
+        | Plan::Discard(_)
         | Plan::Move { .. }
         | Plan::Copy(_) => return Ok(()),
     };
@@ -1266,6 +1302,7 @@ fn plan_operation<'o>(
         Operation::ReorderElements(reorder) => reorder.plan(document),
         Operation::MoveElement(moved) => moved.plan(document),
         Operation::CopyElements(copy) => copy.plan(document),
+        Operation::DiscardPreservedContent(discard) => discard.plan(document),
         Operation::DeleteElement(delete) => delete.plan(document),
     }
 }
@@ -1415,6 +1452,8 @@ pub enum Operation {
     /// does not deserialize (ADR 0030 amendment 2).
     #[cfg_attr(feature = "serde", serde(skip))]
     CopyElements(CopyElements),
+    /// Removes all of one element's preserved content.
+    DiscardPreservedContent(DiscardPreservedContent),
     /// Deletes an element under explicit policies.
     DeleteElement(DeleteElement),
 }
@@ -1500,6 +1539,7 @@ impl Operation {
             Self::ReorderElements(_) => "ReorderElements",
             Self::MoveElement(_) => "MoveElement",
             Self::CopyElements(_) => "CopyElements",
+            Self::DiscardPreservedContent(_) => "DiscardPreservedContent",
             Self::DeleteElement(_) => "DeleteElement",
         }
     }
@@ -1534,6 +1574,7 @@ operation_from!(
     ReorderElements,
     MoveElement,
     CopyElements,
+    DiscardPreservedContent,
     DeleteElement,
 );
 
@@ -1624,6 +1665,9 @@ impl From<CreateTaggedValue> for Operation {
 ///   delete, and changes each surviving element that loses a reference to one of them.
 /// - **A deleted element's parent** is not changed, unless a preserved child of it comes
 ///   after a deleted child and so moves to a lower index (ADR 0033).
+/// - **A [`DiscardPreservedContent`]** changes its element, unless its policy deletes it,
+///   and lists what goes in [`discarded`](Self::discarded). Its policy changes and
+///   deletes as a delete's does.
 ///
 /// How to tell that an edit changed nothing:
 ///
@@ -1679,6 +1723,8 @@ pub struct Mutation {
     changed: Vec<ElementId>,
     #[cfg_attr(feature = "serde", serde(rename = "deleted_ids"))]
     deleted: Vec<ElementId>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    discarded: Vec<DiscardedContent>,
 }
 
 impl Mutation {
@@ -1688,12 +1734,14 @@ impl Mutation {
             created,
             changed,
             deleted,
+            discarded,
         } = outcome;
         Self {
             operation,
             created,
             changed,
             deleted,
+            discarded,
         }
     }
 
@@ -1775,6 +1823,7 @@ impl Mutation {
     /// | [`ReorderElements::new`] | the parent, or none when the order is the one held |
     /// | [`ReorderElements::roots`] | none: the order of the roots belongs to no element |
     /// | [`DeleteElement`] | each surviving element that lost an id of a deleted element, and each whose preserved child moved to a lower index (ADR 0033) |
+    /// | [`DiscardPreservedContent`] | the element, unless its policy deletes it, and what the policy changes, as for a delete; none when the element holds no preserved content |
     /// | [`MoveElement`] | the element when its parent changes, each element it contains whose preserved content or XMI metadata gains a namespace binding where it now stands, and each parent whose child order or preserved placement changes; none for a root moved among the roots |
     ///
     /// # Examples
@@ -1804,9 +1853,40 @@ impl Mutation {
     /// - **Same as** the ids `semantic_compare(before, after)` reports as only in before.
     /// - **Only a [`DeleteElement`] deletes elements:** the element, everything it
     ///   contains, and what its policies delete. [`DeleteElement`] lists them by policy.
+    /// - **And a [`DiscardPreservedContent`]'s policy:** the relationships, interfaces and
+    ///   bindings it deletes for the freed ids, with their contents, as a delete's would.
     #[must_use]
     pub fn deleted_ids(&self) -> &[ElementId] {
         &self.deleted
+    }
+
+    /// What a [`DiscardPreservedContent`] removed: one entry for its element when it held
+    /// preserved content.
+    ///
+    /// - **Also when its policy deletes the element.**
+    /// - **Empty otherwise,** and for every other operation.
+    /// - **Not an id list.** [`is_empty`](Self::is_empty) does not look at it: a discard
+    ///   that removes content changes its element or deletes it.
+    /// - **Serde.** Written as `"discarded"`, after `"deleted_ids"`, `[]` for every other
+    ///   operation; a missing key reads as `[]`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sacm::edit::{self, CreateArgumentPackage, DiscardPreservedContent};
+    /// use sacm::model::Document;
+    ///
+    /// let mut doc = Document::new();
+    /// edit::apply(&mut doc, CreateArgumentPackage::root("Arguments").with_id("p"))?;
+    /// // An element built by edits holds no preserved content.
+    /// let mutation = edit::apply(&mut doc, DiscardPreservedContent::new("p"))?;
+    /// assert!(mutation.discarded().is_empty());
+    /// assert!(mutation.is_empty());
+    /// # Ok::<(), sacm::edit::EditError>(())
+    /// ```
+    #[must_use]
+    pub fn discarded(&self) -> &[DiscardedContent] {
+        &self.discarded
     }
 
     /// Whether the mutation lists no id: the operation created, changed and deleted no
@@ -2322,11 +2402,11 @@ pub enum EditError {
         /// The first id named more than once, or `None` for an empty list.
         repeated: Option<ElementId>,
     },
-    /// A [`DeleteElement`] under [`ReferenceDeletePolicy::RejectIfReferenced`] would leave
-    /// a reference dangling (SACM-CMD-002).
+    /// A [`DeleteElement`] or a [`DiscardPreservedContent`] would leave a reference dangling,
+    /// under [`ReferenceDeletePolicy::RejectIfReferenced`] (SACM-CMD-002).
     ///
     /// - **Dangling.** An element outside the deleted element's subtree holds the id of a
-    ///   deleted element.
+    ///   deleted element, or an element holds an id of preserved content a discard frees.
     /// - **Which reference.** The first, in the order of [`Preview::dangling_references`].
     /// - **Fix.** Choose
     ///   [`DeleteReferencingRelationships`](ReferenceDeletePolicy::DeleteReferencingRelationships)
@@ -2346,7 +2426,7 @@ pub enum EditError {
     /// assert!(matches!(error, EditError::Referenced { end: "metaClaim", .. }));
     /// assert_eq!(
     ///     error.to_string(),
-    ///     "the metaClaim of \"c2\" names \"c1\", and the delete would leave it dangling"
+    ///     "the metaClaim of \"c2\" names \"c1\", and the edit would leave it dangling"
     /// );
     /// # Ok::<(), EditError>(())
     /// ```
@@ -2356,7 +2436,8 @@ pub enum EditError {
         holder: ElementId,
         /// The end, by its XMI name, such as `metaClaim`.
         end: &'static str,
-        /// The id the reference names: an element the delete would remove.
+        /// The id the reference names: an element the delete would remove, or an id of
+        /// preserved content the discard would free.
         id: ElementId,
     },
     /// [`apply_preview`] was given a [`Preview`] taken at another revision of the document
@@ -2402,8 +2483,13 @@ pub enum EditError {
     NotEmpty {
         /// The id of the element the delete would remove with its contents.
         ///
-        /// It is the element to delete, or an interface or binding the delete removes
-        /// because it is left below a bound (LIB-EDIT-019).
+        /// It is the element to delete, or an interface or binding the delete, or a
+        /// [`DiscardPreservedContent`]'s policy, removes because it is left below a bound
+        /// (LIB-EDIT-019).
+        ///
+        /// For a [`DiscardPreservedContent`], the package policy is always
+        /// `RejectIfNonEmpty`: move or delete the interface's or binding's contents, or
+        /// remove the reference, first.
         element: ElementId,
         /// How many elements it contains, at any depth, that are not `UtilityElement`s.
         ///
@@ -2894,7 +2980,7 @@ impl fmt::Display for EditError {
             ),
             Self::Referenced { holder, end, id } => write!(
                 f,
-                "the {end} of {:?} names {:?}, and the delete would leave it dangling",
+                "the {end} of {:?} names {:?}, and the edit would leave it dangling",
                 holder.as_str(),
                 id.as_str()
             ),

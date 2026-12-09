@@ -38,3 +38,20 @@
 | Non-blocking | LIB-SEC-020 | The site records `vulnerability_report_response` as Met; the page answers N/A | A "By hand" step for the maintainer |
 | Non-blocking | LIB-SEC-010 | Hand mutants survive outside the two controls: impossible days, a dated line after the table, `On ` not at the line start | `docs/follow-ups.md` |
 | Non-blocking | LIB-SEC-003 | The rustdoc cites "finding F16" with no link | `docs/follow-ups.md` |
+
+## Second pass (2026-12-09, after slices 0117 to 0121)
+
+`matrix-steward` audited the five rows added since this close (LIB-SEC-022, LIB-QA-037,
+LIB-TOOL-026, LIB-QA-036, LIB-SEC-023) and the rows they changed, on `main` at 3bacd7f. No
+code defect; the lead fixed each finding in slice 0122's branch with the steward's text.
+
+| Row | Finding | Resolution |
+|---|---|---|
+| LIB-SEC-022 | Requirement and acceptance still gave 0.6.0's inputs, limits and templates | Rewritten to the totals the tests pin since LIB-SEC-023 |
+| LIB-SEC-003 | Requirement said "everything it keeps"; three acceptance items gave pre-0121 totals | Rewritten; what is not counted is named |
+| LIB-QA-036 | Never ran in a release, yet SCVS 2.8 and the threat model said it does | Dated "from the release after 0.6.0"; LIB-QA-038 (M10) records its first run |
+| LIB-SEC-023 | The requirement stated a bound for every input; the test bounds two | The requirement names the tested inputs and calls 120 MiB the measured bound |
+| LIB-COMPAT-022 | Item 6 said both forms refuse as kept namespaces | Nested form: `kept-content` |
+| V15.2.2, SACM-SEC-003, `Limits` | "Everything a read keeps is counted" | Reworded; `Limits` rustdoc in slice 0122's step 2 |
+| LIB-TOOL-026, LIB-QA-036 | Missing dependencies on LIB-TOOL-013 and LIB-QA-003 | Added |
+| Review 2026-12-07 | A default-features clippy run "is planned" | Done since slice 0112 |
