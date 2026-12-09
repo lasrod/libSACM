@@ -1,8 +1,8 @@
 ---
 slice: 0125
 name: af-review-fixes
-state: in-progress
-step: design
+state: done
+step: close
 rows: [LIB-SEC-026, LIB-SEC-027, LIB-SEC-028, LIB-SEC-029, LIB-SEC-030, LIB-DOC-022, LIB-DOC-023, LIB-QA-040, LIB-SEC-025, LIB-CLI-011, LIB-CLI-012, LIB-QA-041, LIB-QA-042, LIB-DOC-020]
 mode: pr
 ---
@@ -86,3 +86,8 @@ check". Base: `main` (3125817).
   - The lead re-pinned seven `document.rs` mutants, and removed the `delete.rs:611:76` pin
     and its triage row, because the `rank` closure it pinned is gone. `AssertedInference`
     is added to `doc-valid-idents`.
+- 2026-12-10 verification: `sacm-verifier` FAILed LIB-CLI-011 at dba02b4, on one blocking
+  finding: LIB-CLI-009's sentence on operating-system error text was left unchanged. The
+  other 13 rows passed. One fix round (cbef826) applied the verifier's text, and added the
+  M11 test case, `checks: read` and a triaged equivalent mutant. Re-verification: PASS on
+  all 14 rows ([record](../verification/0125-af-review-fixes.md)).

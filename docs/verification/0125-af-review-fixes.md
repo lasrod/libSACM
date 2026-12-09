@@ -16,7 +16,7 @@
 - Row verdict: LIB-QA-042: PASS
 - Row verdict: LIB-DOC-020: PASS
 - Verifier: `sacm-verifier` (independent; read-only)
-- Commit: dba02b4, then one fix round. Evidence:
+- Commit: dba02b4, then the fix round cbef826. Evidence:
   - CI run 48377076944, where every required check is green, including `fuzz (smoke)`.
     `lib_cli_012_a_replaced_output_does_not_keep_setuid_or_setgid` passed on Linux and
     macOS. The PR-diff mutants caught 56, missed 1 and had 15 unviable.
