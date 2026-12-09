@@ -1,8 +1,8 @@
 ---
 slice: 0123
 name: follow-ups
-state: in-progress
-step: verification
+state: done
+step: closed
 rows: []
 mode: pr
 ---
@@ -41,7 +41,7 @@ named after that row. Quality and tooling items: acceptance by the lead, one ver
 | 16 | 0114 (LIB-SEC-019) | ASVS ids in "Rest of" lines checked by chapter only; URL check covers `/blob/main/`, `/tree/main/` only | Do |
 | 17 | 0114 | The `copilot` environment is not in the review record's "Settings checked" | Do (lead): add it, as found |
 | 18 | 0115 (LIB-DOC-017) | Link-check controls for 14 surviving hand mutants | Do: the control cases listed |
-| 19 | 0115 (LIB-DOC-017) | Bare URLs, deleted tracked files, percent-encoded destinations not checked | Close: documented limits of the check |
+| 19 | 0115 (LIB-DOC-017) | Bare URLs, deleted tracked files, percent-encoded destinations not checked | Close: bare URLs are a limit the row's requirement states; a tracked file deleted from the working tree exists only in a dirty local tree, never in CI's checkout; a percent-encoded destination is reported, so the gate fails loudly |
 | 20 | 0118 (LIB-QA-007) | Three wildcard triage rows quote stale positions | Do: update the rows |
 | 21 | 0119 (LIB-QA-037) | The test reads the whole OWASP page | Do: check the `CICD-SEC-9` row |
 | 22 | 0120 (LIB-QA-036) | The scan step's exit check is a denylist | Do: require each scanner line exactly |
@@ -58,3 +58,9 @@ named after that row. Quality and tooling items: acceptance by the lead, one ver
   and compile-checked only; Linux CI is its first run. Item 11: the wiring control only.
   Item 23: four LIB-TOOL-013 tests renamed, citations updated. New tests cited on LIB-SEC-022,
   LIB-TOOL-025, LIB-QA-036, LIB-QA-007 and LIB-QA-035. Item 17 done by the lead.
+- 2026-12-09 verify (78bcf95): PASS; no row status changes. Five wording findings fixed with
+  the verifier's text (triage history for the re-pinned rows and the `delete.rs` row, the
+  `scan_script_problems` doc, row 19's reason, the follow-ups note); its four logged
+  observations are new follow-ups. Also recorded: `main` requires a pull request and
+  Dependabot malware alerts are on (the maintainer, 2026-12-09); the Scorecard Code-Review and
+  Branch-Protection alerts are dismissed as "won't fix".

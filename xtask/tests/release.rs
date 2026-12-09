@@ -1358,7 +1358,7 @@ type Fits<'f> = &'f dyn Fn(&str) -> bool;
 /// what ignores an exit status misses forms such as `|| echo`, `if ...; then
 /// :; fi`, `! "$scanner"`, a `{ ...; } || ...` block, `--allow-no-lockfiles`
 /// or `--config <file>`; a line that is not exactly one of these is reported.
-/// An advisory the scan must ignore changes this check.
+/// osv-scanner reads ignores from a configuration file (`[[IgnoredVulns]]`), which this check refuses: an advisory the scan must ignore, as `deny.toml` ignores it, needs this check changed to allow one `--config` file that names exactly `deny.toml`'s ignores.
 fn scan_script_problems(script: &[String]) -> Vec<String> {
     let is_download = |line: &str| {
         line.strip_prefix(SCANNER_URL)
