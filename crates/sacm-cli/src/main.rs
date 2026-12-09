@@ -1209,6 +1209,7 @@ mod tests {
     // A file this user cannot write is refused by the write probe
     // (LIB-CLI-008): with the error of opening it, before a new file is made
     // or the writer is called.
+    // Assumes a non-root user (as CI is): on Unix, root may write a read-only file.
     #[test]
     fn a_read_only_target_is_refused_before_anything_is_written() {
         let directory = fresh_directory("read-only");
@@ -1243,7 +1244,8 @@ mod tests {
     }
 
     // An existing output keeps its permissions (LIB-CLI-008); the new file
-    // beside it is made with the default ones.
+    // beside it is made with the default ones, and given the output's before
+    // any content is written: the writer already sees them.
     #[cfg(unix)]
     #[test]
     fn a_replaced_file_keeps_its_permissions() {
@@ -1258,7 +1260,18 @@ mod tests {
         assert!(fs::write(&target, "old").is_ok());
         assert!(fs::set_permissions(&target, Permissions::from_mode(0o620)).is_ok());
 
-        assert!(replace_file(&target, |file| file.write_all(b"new!")).is_ok());
+        let mut while_writing = None;
+        assert!(
+            replace_file(&target, |file| {
+                while_writing = file
+                    .metadata()
+                    .ok()
+                    .map(|metadata| metadata.permissions().mode() & 0o777);
+                file.write_all(b"new!")
+            })
+            .is_ok()
+        );
+        assert_eq!(while_writing, Some(0o620));
         assert_eq!(fs::read_to_string(&target).ok().as_deref(), Some("new!"));
         let mode = fs::metadata(&target).map(|metadata| metadata.permissions().mode() & 0o777);
         assert_eq!(mode.ok(), Some(0o620));

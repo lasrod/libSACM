@@ -660,15 +660,17 @@ fn lib_qa_025_the_fallback_item_ends_at_the_next_item() {
     );
 }
 
-#[test]
-fn lib_qa_037_the_docs_date_the_sbom_attestations_from_0_6_0() {
+/// LIB-QA-037: where the threat model `threat_model` and the OWASP mapping
+/// `owasp` do not date the SBOM attestations from 0.6.0: either still says
+/// "from the release after 0.5.3", the threat model's `| Release contents |`
+/// row, or the mapping's `| CICD-SEC-9:` row, does not say "from 0.6.0".
+fn sbom_dating_problems(threat_model: &str, owasp: &str) -> Vec<String> {
     const THREAT_MODEL: &str = "docs/threat-model.md";
     const OWASP: &str = "docs/security/owasp.md";
     const STALE: &str = "from the release after 0.5.3";
     const DATED: &str = "from 0.6.0";
     let mut problems = Vec::new();
 
-    let threat_model = read(THREAT_MODEL);
     if threat_model.contains(STALE) {
         problems.push(format!("{THREAT_MODEL} still holds {STALE:?}"));
     }
@@ -685,19 +687,54 @@ fn lib_qa_037_the_docs_date_the_sbom_attestations_from_0_6_0() {
         Some(_) => {}
     }
 
-    let owasp = read(OWASP);
     if owasp.contains(STALE) {
         problems.push(format!("{OWASP} still holds {STALE:?}"));
     }
     if !owasp.contains(DATED) {
         problems.push(format!("{OWASP} does not name {DATED:?}"));
     }
+    match owasp.lines().find(|line| line.starts_with("| CICD-SEC-9:")) {
+        None => problems.push(format!(
+            "{OWASP} has no table row that starts `| CICD-SEC-9:`"
+        )),
+        Some(row) if !row.contains(DATED) => problems.push(format!(
+            "{OWASP}'s `| CICD-SEC-9:` row does not name {DATED:?}: {row:?}"
+        )),
+        Some(_) => {}
+    }
+    problems
+}
 
+#[test]
+fn lib_qa_037_the_docs_date_the_sbom_attestations_from_0_6_0() {
+    let threat_model = read("docs/threat-model.md");
+    let owasp = read("docs/security/owasp.md");
+    let problems = sbom_dating_problems(&threat_model, &owasp);
     assert!(
         problems.is_empty(),
         "LIB-QA-037: the docs must date the SBOM attestations from 0.6.0, not from \
          the release after 0.5.3; {} problem(s): {problems:#?}",
         problems.len()
+    );
+
+    // Control: the CICD-SEC-9 cell alone reverted is reported, though the
+    // page names "from 0.6.0" elsewhere.
+    let dated = "an attested SBOM from 0.6.0";
+    assert_eq!(
+        owasp.matches(dated).count(),
+        1,
+        "LIB-QA-037: setup: the mapping says {dated:?} once"
+    );
+    let reverted = owasp.replacen(dated, "an attested SBOM from the release after it", 1);
+    assert!(
+        reverted.contains("from 0.6.0"),
+        "LIB-QA-037: setup: the mapping names \"from 0.6.0\" outside the CICD-SEC-9 row"
+    );
+    let problems = sbom_dating_problems(&threat_model, &reverted);
+    assert!(
+        problems.len() == 1 && problems[0].contains("`| CICD-SEC-9:` row does not name"),
+        "LIB-QA-037: the CICD-SEC-9 row without \"from 0.6.0\" must be reported once; found \
+         {problems:#?}"
     );
 }
 
@@ -1299,6 +1336,210 @@ fn lib_qa_036_the_scan_step_check_reports_a_step_out_of_place() {
             &synthetic_problems(steps),
             expected,
             "LIB-QA-036: {what} is reported"
+        );
+    }
+}
+
+/// The download of the scanner the scan step's script runs: this, a version
+/// `x.y.z`, then [`SCANNER_ASSET`].
+const SCANNER_URL: &str = "curl --proto '=https' --tlsv1.2 -sSfL -o \"$scanner\" \
+                           https://github.com/google/osv-scanner/releases/download/v";
+
+/// The end of the scanner's download line.
+const SCANNER_ASSET: &str = "/osv-scanner_linux_amd64";
+
+/// Whether a line of the scan step's script is the one expected there.
+type Fits<'f> = &'f dyn Fn(&str) -> bool;
+
+/// LIB-QA-036: what is wrong with the `run:` script `script` of the scan step,
+/// its lines trimmed, against the one script that leaves the scanner's exit
+/// status to `set -euo pipefail`: these lines, in order, each exactly, the
+/// download's version and the SHA-256 written out in theirs. A denylist of
+/// what ignores an exit status misses forms such as `|| echo`, `if ...; then
+/// :; fi`, `! "$scanner"`, a `{ ...; } || ...` block, `--allow-no-lockfiles`
+/// or `--config <file>`; a line that is not exactly one of these is reported.
+/// An advisory the scan must ignore changes this check.
+fn scan_script_problems(script: &[String]) -> Vec<String> {
+    let is_download = |line: &str| {
+        line.strip_prefix(SCANNER_URL)
+            .and_then(|rest| rest.strip_suffix(SCANNER_ASSET))
+            .is_some_and(|version| {
+                let parts: Vec<&str> = version.split('.').collect();
+                parts.len() == 3
+                    && parts
+                        .iter()
+                        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+            })
+    };
+    let is_check = |line: &str| {
+        line.strip_prefix("echo \"")
+            .and_then(|rest| rest.strip_suffix("  $scanner\" | sha256sum --check --strict"))
+            .is_some_and(|digest| {
+                digest.len() == 64
+                    && digest
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            })
+    };
+    let expected: [(&str, Fits<'_>); 7] = [
+        ("set -euo pipefail", &|line| line == "set -euo pipefail"),
+        ("scanner=\"$RUNNER_TEMP/osv-scanner\"", &|line| {
+            line == "scanner=\"$RUNNER_TEMP/osv-scanner\""
+        }),
+        ("the download of a version x.y.z", &is_download),
+        ("the SHA-256 check", &is_check),
+        ("chmod +x \"$scanner\"", &|line| {
+            line == "chmod +x \"$scanner\""
+        }),
+        (
+            "\"$scanner\" scan source --lockfile \"target/release-files/sacm-$VERSION.cdx.json\"",
+            &|line| {
+                line == "\"$scanner\" scan source --lockfile \
+                         \"target/release-files/sacm-$VERSION.cdx.json\""
+            },
+        ),
+        (
+            "\"$scanner\" scan source --lockfile \"target/release-files/sacm-cli-$VERSION.cdx.json\"",
+            &|line| {
+                line == "\"$scanner\" scan source --lockfile \
+                         \"target/release-files/sacm-cli-$VERSION.cdx.json\""
+            },
+        ),
+    ];
+    let lines: Vec<&str> = script
+        .iter()
+        .map(String::as_str)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let mut problems = Vec::new();
+    for (n, line) in lines.iter().enumerate() {
+        match expected.get(n) {
+            Some((_, fits)) if fits(line) => {}
+            Some((want, _)) => problems.push(format!(
+                "the scan step's script line {} is `{line}`, not {want}",
+                n + 1
+            )),
+            None => problems.push(format!(
+                "the scan step's script has the line `{line}` after the scans"
+            )),
+        }
+    }
+    for (want, _) in expected.iter().skip(lines.len()) {
+        problems.push(format!("the scan step's script lacks {want}"));
+    }
+    problems
+}
+
+/// The trimmed `run:` script of the one step of the `check` job named for
+/// LIB-QA-036, and the `check` job's text.
+fn real_scan_script(row: &str) -> (Vec<String>, String) {
+    let workflow = read_for(row, RELEASE_WORKFLOW).replace("\r\n", "\n");
+    let job = workflow_job(&workflow, "check");
+    let steps = job_steps(&job);
+    let scans: Vec<&Vec<&str>> = steps
+        .iter()
+        .filter(|step| named_for(step, SCAN_ROW))
+        .collect();
+    assert_eq!(
+        scans.len(),
+        1,
+        "{row}: setup: {RELEASE_WORKFLOW}'s `check` job has exactly one step named for {SCAN_ROW}"
+    );
+    (step_script(scans[0]), job.join("\n"))
+}
+
+#[test]
+fn lib_qa_036_the_scan_step_runs_each_scanner_line_exactly() {
+    let (script, job) = real_scan_script("LIB-QA-036");
+    assert_eq!(
+        scan_script_problems(&script),
+        Vec::<String>::new(),
+        "LIB-QA-036: the scan step's script must be exactly the download, its check and one \
+         `\"$scanner\" scan source --lockfile \"<sbom>\"` line per SBOM"
+    );
+    // A configuration file is read from where the scanned file is; none may
+    // be written or named there (package-level ignores).
+    assert!(
+        !job.contains("osv-scanner.toml") && !job.contains("--config"),
+        "LIB-QA-036: the check job names no osv-scanner configuration"
+    );
+
+    // Controls: each way past a denylist is reported, once.
+    let sacm =
+        "\"$scanner\" scan source --lockfile \"target/release-files/sacm-$VERSION.cdx.json\"";
+    let cli =
+        "\"$scanner\" scan source --lockfile \"target/release-files/sacm-cli-$VERSION.cdx.json\"";
+    let with = |from: &str, to: &[&str]| -> Vec<String> {
+        assert!(
+            script.iter().any(|line| line == from),
+            "LIB-QA-036: setup: the script has the line `{from}`"
+        );
+        script
+            .iter()
+            .flat_map(|line| {
+                if line == from {
+                    to.iter().map(|&line| line.to_owned()).collect()
+                } else {
+                    vec![line.clone()]
+                }
+            })
+            .collect()
+    };
+    let cases: [(&str, Vec<String>, usize); 8] = [
+        (
+            "`|| echo`",
+            with(sacm, &[&format!("{sacm} || echo \"scan failed\"")]),
+            1,
+        ),
+        (
+            "`if ...; then :; fi`",
+            with(sacm, &[&format!("if {sacm}; then :; fi")]),
+            1,
+        ),
+        ("`! \"$scanner\"`", with(cli, &[&format!("! {cli}")]), 1),
+        (
+            "`--allow-no-lockfiles`",
+            with(
+                cli,
+                &[&cli.replacen(" scan source", " scan source --allow-no-lockfiles", 1)],
+            ),
+            1,
+        ),
+        (
+            "`--config` with a committed file",
+            with(
+                sacm,
+                &[&sacm.replacen(" --lockfile", " --config osv-scanner.toml --lockfile", 1)],
+            ),
+            1,
+        ),
+        (
+            "a block whose failure is ignored",
+            with(sacm, &["{", sacm])
+                .into_iter()
+                .flat_map(|line| {
+                    if line == cli {
+                        vec![line, "} || echo skipped".to_owned()]
+                    } else {
+                        vec![line]
+                    }
+                })
+                .collect(),
+            4,
+        ),
+        ("the sacm-cli SBOM not scanned", with(cli, &[]), 1),
+        ("a line after the scans", with(cli, &[cli, "echo done"]), 1),
+    ];
+    for (what, mutated, count) in &cases {
+        assert_ne!(
+            mutated, &script,
+            "LIB-QA-036: setup: {what} changes the script"
+        );
+        let problems = scan_script_problems(mutated);
+        assert_eq!(
+            problems.len(),
+            *count,
+            "LIB-QA-036: {what} must be reported {count} time(s): {problems:#?}"
         );
     }
 }

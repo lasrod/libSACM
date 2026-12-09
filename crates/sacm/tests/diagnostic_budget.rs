@@ -602,3 +602,89 @@ fn lib_sec_022_an_info_diagnostic_with_no_text_or_affected_id_counts_160() {
         assert_all(what, &diagnostics[1..], ELEMENT_KEPT, mode);
     }
 }
+
+// --- 4. The count never decreases -----------------------------------------------------
+
+#[test]
+fn lib_sec_022_a_diagnostic_dropped_when_its_part_is_preserved_stays_counted() {
+    // A Claim whose name has an empty `xmi:id` and a child `<bad/>`. A
+    // tolerant read reads the name, and its empty id gives a SACM-ID-002
+    // Warning, `empty-id-of-name`, at the name's `<`: `class` (`Claim`, 5),
+    // `id` (`c`, 1) and the affected `c` (1), and 160: 167. The child makes
+    // the name not conform, so the name is preserved after all and that
+    // Warning is dropped (ADR 0033); the count keeps it (ADR 0041 amendment
+    // 4: the count never decreases). The preserved name then counts its two
+    // elements (2 x 240), its attributes `xmi:id` and `content` (2 x 96) and
+    // the URI of `xmi:id`'s namespace (36): 708; and two Warnings at its `<`,
+    // `empty-id-of-kept-element` and `element-kept`, each `name` (4),
+    // `Claim` (5), `c` (1) and the affected `c` (1), and 160: 171 each.
+    let input = format!(
+        "{ROOT_START}<argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c\">\
+         <name xmi:id=\"\" content=\"C\"><bad/></name></argumentElement>{ROOT_END}"
+    );
+    assert_eq!(input.len(), 265, "{ROW}: setup: the size of the input");
+    let dropped = DIAGNOSTIC_BYTES + 5 + 1 + 1;
+    let kept_content = 2 * ELEMENT_BYTES + 2 * ATTRIBUTE_BYTES + 36;
+    let kept = 2 * (DIAGNOSTIC_BYTES + 4 + 5 + 1 + 1);
+    let total = dropped + kept_content + kept;
+    assert_eq!(
+        (dropped, kept_content, kept, total),
+        (167, 708, 342, 1217),
+        "{ROW}: setup: what the dropped Warning, the preserved name and its Warnings count"
+    );
+    let at_name = at_offset(nth_offset(&input, "<name", 0));
+    let tolerant = |max: u64| under(size(max), Mode::Tolerant);
+
+    // The total reads: the dropped Warning is not reported.
+    let what = "a name preserved after its Warning, under what the read counted";
+    let output = read_ok(what, &input, &tolerant(total));
+    let found: Vec<(&str, Severity, Option<SourceLocation>, &[ElementId])> = output
+        .diagnostics()
+        .iter()
+        .map(|d| (d.template(), d.severity(), d.location(), d.affected()))
+        .collect();
+    let c = [ElementId::new("c")];
+    assert_eq!(
+        found,
+        [
+            (
+                "SACM-ID-002/empty-id-of-kept-element",
+                Severity::Warning,
+                Some(at_name),
+                &c[..]
+            ),
+            (ELEMENT_KEPT, Severity::Warning, Some(at_name), &c[..]),
+        ],
+        "{ROW}: {what}: the read reports the preserved name's two Warnings, not the dropped one"
+    );
+
+    // One byte less is refused at the last Warning: the dropped Warning's 167
+    // bytes still count. A count that gave them back would read under the
+    // total less 167.
+    for max in [total - 1, total - dropped] {
+        let what = format!("a name preserved after its Warning, under a size limit of {max}");
+        let error = match xmi::read(input.as_bytes(), &tolerant(max)) {
+            Ok(output) => panic!(
+                "{ROW}: {what}: the read returns a document with {} diagnostics: the count gave \
+                 back the dropped Warning's {dropped} bytes",
+                output.diagnostics().len()
+            ),
+            Err(error) => error,
+        };
+        assert_eq!(
+            (
+                error.code().as_str(),
+                error.template(),
+                error.location(),
+                counts_of(&error)
+            ),
+            (
+                "SACM-SEC-003",
+                KEPT_TEXT,
+                Some(at_name),
+                vec![("max", Some(max))]
+            ),
+            "{ROW}: {what}: the refusal at the name's last Warning: {error:?}"
+        );
+    }
+}

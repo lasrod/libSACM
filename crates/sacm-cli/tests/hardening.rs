@@ -449,6 +449,7 @@ fn lib_cli_008_an_existing_output_is_replaced_and_no_temporary_file_stays() {
     }
 }
 
+/// Assumes a non-root user (as CI is): on Unix, root may write a read-only file.
 #[test]
 fn lib_cli_008_a_read_only_output_is_refused_and_kept() {
     let row = CLI_008;

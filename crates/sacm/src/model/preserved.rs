@@ -216,6 +216,15 @@ pub(crate) fn is_metadata_idref_name(local: &str) -> bool {
         .any(|kind| kind.unqualified_idrefs().contains(&local))
 }
 
+/// Whether the tokens of an attribute in no namespace named `local` are ids a
+/// reference may name: it is named after a reference end, or typed `IDREFS`
+/// on some XMI metadata type ([`is_metadata_idref_name`]). The reader counts
+/// them, and [`Preserved::remove_unqualified`] releases them, by this one
+/// predicate, so the two cannot drift (LIB-COMPAT-026).
+pub(crate) fn names_reference_tokens(local: &str) -> bool {
+    ReferenceEnd::ALL.iter().any(|end| end.name() == local) || is_metadata_idref_name(local)
+}
+
 /// The preserved content of one element, its holder, or of the document
 /// outside its elements: attributes after the typed ones (for the document,
 /// on `xmi:XMI`), in input order, and children placed among its typed
@@ -344,11 +353,11 @@ impl Preserved {
     /// c3"`), or a flag or `assertionDeclaration` whose value is no literal
     /// (ADR 0033, ADR 0035).
     pub(crate) fn remove_unqualified(&mut self, local: &str) -> Vec<ElementId> {
-        let is_end = ReferenceEnd::ALL.iter().any(|end| end.name() == local);
+        let names_ids = names_reference_tokens(local);
         let mut tokens = Vec::new();
         self.attributes.retain(|attr| {
             let removed = attr.name.namespace.is_none() && attr.name.local == local;
-            if removed && is_end {
+            if removed && names_ids {
                 tokens.extend(
                     attr.value
                         .split([' ', '\t', '\n', '\r'])
@@ -1154,6 +1163,59 @@ mod tests {
             held.references.is_empty() && held.is_empty(),
             "LIB-SEC-013: every occurrence counted went with the attribute"
         );
+    }
+
+    /// An attribute named as an `IDREFS` of some XMI metadata type, which the
+    /// reader counts in `references` whatever element carries it, releases
+    /// its tokens when an edit removes it, as a reference end does: the
+    /// reader and the edit read one predicate. Backs LIB-COMPAT-026.
+    #[test]
+    fn a_removed_metadata_idrefs_name_releases_its_tokens_as_an_end_does() {
+        let ids =
+            |ids: &[&str]| -> Vec<ElementId> { ids.iter().copied().map(ElementId::new).collect() };
+        for name in ["container", "addition", "replacement"] {
+            let mut held = Preserved {
+                attributes: vec![unqualified(name, "a b")],
+                references: ids(&["a", "b"]),
+                ..Preserved::default()
+            };
+            assert_eq!(
+                held.remove_unqualified(name),
+                ids(&["a", "b"]),
+                "LIB-COMPAT-026: removing {name:?} releases the ids the reader counted for it"
+            );
+            assert!(
+                held.references.is_empty() && held.is_empty(),
+                "LIB-COMPAT-026: nothing of {name:?} stays counted"
+            );
+        }
+    }
+
+    /// The one predicate the reader and [`Preserved::remove_unqualified`]
+    /// read: a reference end's name, or an `IDREFS` of some XMI metadata
+    /// type. Backs LIB-COMPAT-026.
+    #[test]
+    fn the_names_whose_tokens_are_ids_are_the_ends_and_the_metadata_idrefs() {
+        use super::names_reference_tokens;
+
+        for name in [
+            "container",
+            "addition",
+            "replacement",
+            "target",
+            "reasoning",
+        ] {
+            assert!(
+                names_reference_tokens(name),
+                "LIB-COMPAT-026: the tokens of {name:?} are counted and released"
+            );
+        }
+        for name in ["isCounter", "content", "href", "idref", ""] {
+            assert!(
+                !names_reference_tokens(name),
+                "LIB-COMPAT-026: {name:?} names no id"
+            );
+        }
     }
 
     #[test]

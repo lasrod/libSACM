@@ -2020,6 +2020,43 @@ fn lib_sec_010_the_scorecard_section_names_real_checks_and_the_accepted_gaps() {
     );
 }
 
+/// LIB-SEC-010: the section `good`, whose dated line is `dated` (starting
+/// `On 2026-12-08`), with an impossible day, its dated line after the table,
+/// or `On` not at the start of the line; each with the words its problem
+/// names.
+fn scorecard_date_mutations(
+    good: &str,
+    dated: &str,
+) -> Vec<(&'static str, String, &'static [&'static str])> {
+    vec![
+        (
+            "the date `2026-02-29`, in a year that is not a leap year",
+            good.replace("On 2026-12-08", "On 2026-02-29"),
+            &["`2026-02-29`", "not a real date"],
+        ),
+        (
+            "the date `2026-12-00`",
+            good.replace("On 2026-12-08", "On 2026-12-00"),
+            &["`2026-12-00`", "not a real date"],
+        ),
+        (
+            "the date `2026-04-31`, in a month of 30 days",
+            good.replace("On 2026-12-08", "On 2026-04-31"),
+            &["`2026-04-31`", "not a real date"],
+        ),
+        (
+            "the dated line after the table",
+            format!("{}\n{dated}\n", good.replace(&format!("{dated}\n"), "")),
+            &["`On YYYY-MM-DD`", "before its table"],
+        ),
+        (
+            "`On` not at the start of the line",
+            good.replace(dated, &format!("Updated {dated}")),
+            &["`On YYYY-MM-DD`"],
+        ),
+    ]
+}
+
 #[test]
 fn lib_sec_010_the_scorecard_check_reports_each_wrong_section() {
     const LINK: &str =
@@ -2037,7 +2074,7 @@ fn lib_sec_010_the_scorecard_check_reports_each_wrong_section() {
          the accepted gaps among them, has no problem"
     );
 
-    let mutations: [(&str, String, &[&str]); 13] = [
+    let fixed: [(&str, String, &[&str]); 13] = [
         (
             "no dated line",
             good.replace(&format!("{DATED}\n"), ""),
@@ -2100,6 +2137,10 @@ fn lib_sec_010_the_scorecard_check_reports_each_wrong_section() {
             &["no row"],
         ),
     ];
+    let mutations: Vec<_> = fixed
+        .into_iter()
+        .chain(scorecard_date_mutations(&good, DATED))
+        .collect();
     for (what, section, markers) in mutations {
         assert_ne!(
             section, good,
@@ -6433,6 +6474,85 @@ fn asvs_chapters(item: &str) -> Vec<u32> {
         .collect()
 }
 
+/// An ASVS requirement id `V<chapter>.<section>.<requirement>`, parsed from
+/// the word `word`.
+fn asvs_id(word: &str) -> Option<(u32, u32, u32)> {
+    let parts: Vec<&str> = word.strip_prefix('V')?.split('.').collect();
+    let [chapter, section, requirement] = parts.as_slice() else {
+        return None;
+    };
+    let number = |part: &str| {
+        (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse().ok())
+            .flatten()
+    };
+    Some((number(chapter)?, number(section)?, number(requirement)?))
+}
+
+/// The ASVS requirement ids an item names, ranges `Va.b.c to Va.b.d`
+/// expanded, with what is wrong with them. Each comma-separated part of an
+/// item starts with an id or a range; a part that does not (`V3 Web Frontend
+/// Security`) names a chapter, no requirement. A `Rest of V<n>:` item names
+/// only ids and ranges, each in chapter `n`. A range stays in one section and
+/// goes up.
+fn asvs_ids(item: &str) -> (Vec<(u32, u32, u32)>, Vec<String>) {
+    let mut ids = Vec::new();
+    let mut problems = Vec::new();
+    let (rest_of, list) = match item.strip_prefix("Rest of V") {
+        Some(rest) => match rest.split_once(": ") {
+            Some((chapter, list)) => (chapter.parse::<u32>().ok(), list),
+            None => (None, rest),
+        },
+        None => (None, item),
+    };
+    if item.starts_with("Rest of ") && rest_of.is_none() {
+        problems.push(format!(
+            "the ASVS item `{item}` does not start `Rest of V<n>: `"
+        ));
+    }
+    for part in list.split(", ") {
+        let range = part
+            .split_once(" to ")
+            .and_then(|(from, to)| Some((asvs_id(from)?, asvs_id(to)?)));
+        // In a `Rest of` item the part is exactly an id or a range; elsewhere
+        // an id may be followed by a note, such as `(level 3)`.
+        let single = if rest_of.is_some() {
+            asvs_id(part)
+        } else {
+            part.split_whitespace().next().and_then(asvs_id)
+        };
+        let named: Vec<(u32, u32, u32)> = match (range, single) {
+            (Some(((c1, s1, r1), (c2, s2, r2))), _) => {
+                if (c1, s1) != (c2, s2) || r1 >= r2 {
+                    problems.push(format!(
+                        "the ASVS range `{part}` must go up within one section"
+                    ));
+                }
+                (r1..=r2).map(|r| (c1, s1, r)).collect()
+            }
+            (None, Some(id)) => vec![id],
+            (None, None) => {
+                if rest_of.is_some() {
+                    problems.push(format!(
+                        "`{part}` in the ASVS item `{item}` is no requirement id or range"
+                    ));
+                }
+                Vec::new()
+            }
+        };
+        if let Some(chapter) = rest_of {
+            for (c, s, r) in named.iter().filter(|(c, _, _)| *c != chapter) {
+                problems.push(format!(
+                    "the ASVS item `Rest of V{chapter}` names `V{c}.{s}.{r}`, which is not in \
+                     chapter `V{chapter}`"
+                ));
+            }
+        }
+        ids.extend(named);
+    }
+    (ids, problems)
+}
+
 /// LIB-SEC-019: what is wrong with the items of the three numbered
 /// references of the mapping `page`.
 ///
@@ -6496,10 +6616,23 @@ fn published_item_problems(page: &str) -> Vec<String> {
         ));
     }
 
-    let chapters: BTreeSet<u32> = items("ASVS 5.0")
-        .iter()
-        .flat_map(|item| asvs_chapters(item))
-        .collect();
+    let asvs = items("ASVS 5.0");
+    let chapters: BTreeSet<u32> = asvs.iter().flat_map(|item| asvs_chapters(item)).collect();
+    // Each requirement id is named once, by one item: a `Rest of` line that
+    // names an id another line gives is a disposition given twice.
+    let mut named: BTreeMap<(u32, u32, u32), usize> = BTreeMap::new();
+    for item in &asvs {
+        let (ids, id_problems) = asvs_ids(item);
+        problems.extend(id_problems);
+        for id in ids {
+            *named.entry(id).or_insert(0) += 1;
+        }
+    }
+    for ((c, s, r), count) in named.iter().filter(|(_, count)| **count > 1) {
+        problems.push(format!(
+            "the ASVS requirement `V{c}.{s}.{r}` is named {count} times"
+        ));
+    }
     for chapter in 1..=ASVS_CHAPTERS {
         require(
             &mut problems,
@@ -7118,6 +7251,58 @@ fn published_line(item: &str) -> String {
     format!("| {item} | Met | It is done | LIB-QA-001 |\n")
 }
 
+/// LIB-SEC-019: in the mapping `good`, an ASVS requirement id named twice,
+/// a `Rest of` id in another chapter, a range that does not go up within one
+/// section, and a `Rest of` part that is no id are each reported.
+fn assert_asvs_id_controls(good: &str) {
+    let with = |after: &str, item: &str| {
+        let line = published_line(after);
+        swap(good, &line, &format!("{line}{}", published_line(item)))
+    };
+    let rest = |n: u32, ids: &str| published_line(&format!("Rest of V{n}: {ids}"));
+    let rest_with = |n: u32, ids: &str| {
+        swap(
+            good,
+            &rest(n, &format!("V{n}.2.1 to V{n}.2.4")),
+            &rest(n, ids),
+        )
+    };
+    let mutations: [(&str, String, &str); 6] = [
+        (
+            "a `Rest of` id in another chapter",
+            rest_with(3, "V3.2.1 to V3.2.4, V4.1.1"),
+            "the ASVS item `Rest of V3` names `V4.1.1`, which is not in chapter `V3`",
+        ),
+        (
+            "an id named by a `Rest of` line and by its own line",
+            with("V6.1.1, V6.2.3 (level 3)", "Rest of V6: V6.1.1, V6.2.1"),
+            "the ASVS requirement `V6.1.1` is named 2 times",
+        ),
+        (
+            "an id inside a `Rest of` range named by its own line",
+            with("Rest of V11: V11.2.1 to V11.2.4", "V11.2.2"),
+            "the ASVS requirement `V11.2.2` is named 2 times",
+        ),
+        (
+            "a range that goes down",
+            rest_with(7, "V7.2.4 to V7.2.1"),
+            "the ASVS range `V7.2.4 to V7.2.1` must go up within one section",
+        ),
+        (
+            "a range across two sections",
+            rest_with(15, "V15.2.1 to V15.3.4"),
+            "the ASVS range `V15.2.1 to V15.3.4` must go up within one section",
+        ),
+        (
+            "a `Rest of` part that is no id",
+            rest_with(3, "V3.2.1 to V3.2.4, and the rest"),
+            "`and the rest` in the ASVS item `Rest of V3: V3.2.1 to V3.2.4, and the rest` is no \
+             requirement id or range",
+        ),
+    ];
+    assert_each_reported("LIB-SEC-019", published_item_problems, good, &mutations);
+}
+
 /// LIB-SEC-019: each missing, repeated or unpublished item is reported.
 fn assert_published_item_controls() {
     let good = published_items_page();
@@ -7194,6 +7379,7 @@ fn assert_published_item_controls() {
         ),
     ];
     assert_each_reported("LIB-SEC-019", published_item_problems, &good, &mutations);
+    assert_asvs_id_controls(&good);
     let none = swap(&good, "## SCVS 1.0, level 1\n", "## SCVS 1.0\n");
     assert_eq!(
         published_item_problems(&none).len(),
@@ -7552,7 +7738,9 @@ fn repository_paths(text: &str) -> Vec<String> {
 }
 
 /// LIB-SEC-020: the repository URLs of `text` that name no path, or a path
-/// for which `exists` is false.
+/// for which `exists` is false; and each URL that names a path of the
+/// repository in a form [`repository_paths`] does not read, so that its path
+/// would go unchecked ([`unchecked_repository_urls`]).
 fn repository_url_problems(text: &str, exists: impl Fn(&str) -> bool) -> Vec<String> {
     repository_paths(text)
         .into_iter()
@@ -7562,7 +7750,54 @@ fn repository_url_problems(text: &str, exists: impl Fn(&str) -> bool) -> Vec<Str
                 "a URL names `{path}` on `main`, which is no file or directory of the repository"
             )
         })
+        .chain(unchecked_repository_urls(text))
         .collect()
+}
+
+/// The kinds of `github.com` URL of the repository that name a path on a
+/// ref: `<repository>/<kind>/<ref>/<path>`.
+const PATH_URL_KINDS: [&str; 5] = ["blob", "tree", "raw", "blame", "edit"];
+
+/// LIB-SEC-020: each URL of `text` that names a path of the repository other
+/// than as `blob/main/` or `tree/main/` under [`REPOSITORY_MAIN`]'s spelling:
+/// on another ref (`blob/v0.6.0/`), as another kind (`raw/main/`), with the
+/// owner or the name in other letters (GitHub reads them without case), or on
+/// `raw.githubusercontent.com`. Its path would not be checked.
+fn unchecked_repository_urls(text: &str) -> Vec<String> {
+    let lower = text.to_ascii_lowercase();
+    let mut found = Vec::new();
+    for host in [
+        "://github.com/lasrod/libsacm/",
+        "://raw.githubusercontent.com/lasrod/libsacm/",
+    ] {
+        for (at, _) in lower.match_indices(host) {
+            let start = lower[..at]
+                .rfind(|c: char| !c.is_ascii_alphabetic())
+                .map_or(0, |before| before + 1);
+            let rest = &text[start..];
+            let end = rest
+                .find(|c: char| c.is_whitespace() || "|)>]`\"'".contains(c))
+                .unwrap_or(rest.len());
+            let url = rest[..end].trim_end_matches(['.', ',', ';', ':']);
+            let kind = lower[at + host.len()..]
+                .split(['/', '#', '?'])
+                .next()
+                .unwrap_or("");
+            let names_path = host.starts_with("://raw.") || PATH_URL_KINDS.contains(&kind);
+            if names_path && !REPOSITORY_MAIN.iter().any(|main| url.starts_with(main)) {
+                found.push((
+                    start,
+                    format!(
+                        "the URL `{url}` names a path of the repository that is not checked: \
+                         write it under `{}` or `{}`",
+                        REPOSITORY_MAIN[0], REPOSITORY_MAIN[1]
+                    ),
+                ));
+            }
+        }
+    }
+    found.sort();
+    found.into_iter().map(|(_, problem)| problem).collect()
 }
 
 /// The criterion each list item of the Markdown `section` lists: its first
@@ -8037,8 +8272,56 @@ fn assert_repository_url_controls(good: &str) {
                 ),
                 "a URL names `docs/b.md` on `main`",
             ),
+            (
+                "a URL on another ref",
+                swap(good, "blob/main/README.md", "blob/v0.6.0/READYOU.md"),
+                "the URL `https://github.com/lasrod/libSACM/blob/v0.6.0/READYOU.md` names a path \
+                 of the repository that is not checked",
+            ),
+            (
+                "a URL with the repository's name in other letters",
+                swap(
+                    good,
+                    "libSACM/blob/main/README.md",
+                    "LibSacm/blob/main/READYOU.md",
+                ),
+                "the URL `https://github.com/lasrod/LibSacm/blob/main/READYOU.md` names a path",
+            ),
+            (
+                "a `raw/main` URL",
+                swap(good, "blob/main/README.md", "raw/main/READYOU.md"),
+                "the URL `https://github.com/lasrod/libSACM/raw/main/READYOU.md` names a path",
+            ),
+            (
+                "a URL on raw.githubusercontent.com",
+                swap(
+                    good,
+                    "https://github.com/lasrod/libSACM/blob/main/README.md",
+                    "https://raw.githubusercontent.com/lasrod/libSACM/main/READYOU.md",
+                ),
+                "the URL `https://raw.githubusercontent.com/lasrod/libSACM/main/READYOU.md` names \
+                 a path",
+            ),
         ],
     );
+    assert_repository_url_reading();
+}
+
+/// LIB-SEC-020: a repository URL that names no path gives no problem, and
+/// what ends a URL is not part of its path.
+fn assert_repository_url_reading() {
+    for text in [
+        "https://github.com/lasrod/libSACM",
+        "https://github.com/lasrod/libSACM/issues?q=is%3Aissue",
+        "https://github.com/lasrod/libSACM/commits/main",
+        "<https://github.com/lasrod/libSACM/releases>, https://github.com/lasrod/libSACM/tags.",
+    ] {
+        assert_eq!(
+            repository_url_problems(text, |_| false),
+            Vec::<String>::new(),
+            "LIB-SEC-020: `{text}` names no path of the repository"
+        );
+    }
     // What ends a URL is not part of its path.
     for (what, text) in [
         (

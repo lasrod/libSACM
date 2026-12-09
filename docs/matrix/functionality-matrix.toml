@@ -519,6 +519,7 @@ status = "verified"
 depends_on = ["LIB-QA-001"]
 code = [".github/workflows/ci.yml", ".github/workflows/mutants.yml", ".cargo/mutants.toml", ".gitignore", "docs/quality/mutants-triage.md"]
 tests = [
+  "xtask/tests/repo_checks.rs::lib_qa_007_each_pinned_exclusion_still_names_its_mutant",
   "xtask/tests/repo_checks.rs::lib_qa_007_mutants_config_check_accepts_only_the_reviewed_nextest_values",
   "xtask/tests/repo_checks.rs::lib_qa_007_mutants_config_check_accepts_reviewed_configuration",
   "xtask/tests/repo_checks.rs::lib_qa_007_mutants_config_check_cross_checks_the_triage_document",
@@ -876,19 +877,19 @@ acceptance = [
 ]
 depends_on = ["LIB-TOOL-010"]
 tests = [
-  "xtask/tests/reporting.rs::lib_tool_013_a_passing_check_from_the_build_root_writes_the_unnamed_ok_line",
+  "xtask/tests/reporting.rs::lib_tool_013_a_passing_check_from_a_given_root_writes_the_unnamed_ok_line",
   "xtask/tests/reporting.rs::lib_tool_013_a_passing_check_from_xtask_root_names_the_root",
   "xtask/tests/reporting.rs::lib_tool_013_a_failing_check_from_xtask_root_names_the_root_on_the_first_line_only",
   "xtask/tests/reporting.rs::lib_tool_013_a_load_failure_from_xtask_root_ends_with_the_root",
   "xtask/tests/reporting.rs::lib_tool_013_a_control_character_in_the_root_is_escaped_in_the_suffix",
   "xtask/tests/reporting.rs::lib_tool_013_a_tree_whose_name_holds_control_characters_is_named_escaped",
-  "xtask/tests/reporting.rs::lib_tool_013_xtask_root_equal_to_the_build_root_is_still_named",
+  "xtask/tests/reporting.rs::lib_tool_013_xtask_root_equal_to_the_repository_root_is_still_named",
   "xtask/tests/reporting.rs::lib_tool_013_the_named_root_is_shown_as_given",
   "xtask/tests/reporting.rs::lib_tool_013_the_other_commands_are_unchanged_under_xtask_root",
-  "xtask/tests/reporting.rs::lib_tool_013_run_is_run_from_with_the_build_source",
+  "xtask/tests/reporting.rs::lib_tool_013_run_is_run_from_with_the_given_source",
   "xtask/tests/reporting.rs::lib_tool_013_binary_names_xtask_root_on_a_passing_check",
   "xtask/tests/reporting.rs::lib_tool_013_binary_names_xtask_root_on_a_failing_check",
-  "xtask/tests/reporting.rs::lib_tool_013_binary_names_xtask_root_equal_to_the_build_root",
+  "xtask/tests/reporting.rs::lib_tool_013_binary_names_xtask_root_equal_to_the_repository_root",
   "xtask/tests/reporting.rs::lib_tool_013_binary_other_commands_are_unchanged_under_xtask_root",
   "xtask/tests/reporting.rs::lib_tool_013_binary_refuses_an_empty_xtask_root_for_matrix_check",
   "xtask/tests/reporting.rs::lib_tool_013_binary_refuses_an_empty_xtask_root_for_matrix_render_and_writes_no_page",
@@ -11066,6 +11067,7 @@ verification = "docs/verification/0113-release-tooling.md"
 depends_on = ["LIB-TOOL-002", "LIB-TOOL-012", "LIB-SEC-006"]
 code = ["xtask/src/fetch.rs"]
 tests = [
+  "xtask/tests/fetch.rs::lib_tool_025_each_fetch_command_downloads_within_the_limits",
   "xtask/tests/fetch.rs::lib_tool_025_curl_arguments_are_the_limits_then_the_transfer",
   "xtask/tests/fetch.rs::lib_tool_025_curl_download_refuses_a_url_that_is_not_https",
   "xtask/tests/fetch.rs::lib_tool_025_a_file_over_the_size_limit_is_refused",
@@ -11193,6 +11195,7 @@ verification = "docs/verification/0114-security-docs.md"
 depends_on = ["LIB-QA-001"]
 code = ["Cargo.toml"]
 tests = [
+  "xtask/tests/repo_checks.rs::lib_qa_035_no_cargo_config_caps_lints_or_sets_rustflags",
   "xtask/tests/repo_checks.rs::lib_qa_035_the_workspace_forbids_unsafe_and_every_member_inherits_the_lints",
   "xtask/tests/repo_checks.rs::lib_qa_035_the_check_reports_a_weakened_or_uninherited_lint",
 ]
@@ -11241,6 +11244,7 @@ verification = "docs/verification/0117-diagnostics-memory.md"
 depends_on = ["LIB-SEC-003", "LIB-SEC-007", "LIB-COMPAT-003"]
 code = ["crates/sacm/src/xmi/limits.rs", "crates/sacm/src/xmi/roots.rs", "crates/sacm/src/xmi.rs", "docs/adr/0041-read-limits-and-other-sacm-namespaces.md", "docs/threat-model.md", "docs/security/owasp.md", "docs/security/review-2026-12-07.md"]
 tests = [
+  "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_a_diagnostic_dropped_when_its_part_is_preserved_stays_counted",
   "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_each_kept_diagnostic_counts_160_bytes_besides_its_text",
   "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_the_fixed_cost_is_the_size_of_a_diagnostic_on_64_bit_targets",
   "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_claims_of_254_unknown_attributes_are_refused_at_the_predicted_attribute",
@@ -11303,6 +11307,7 @@ verification = "docs/verification/0120-tooling-follow-ups.md"
 depends_on = ["LIB-QA-003", "LIB-QA-023", "LIB-QA-033"]
 code = [".github/workflows/release.yml", "docs/security/owasp.md", "docs/threat-model.md", "docs/releasing.md"]
 tests = [
+  "xtask/tests/release.rs::lib_qa_036_the_scan_step_runs_each_scanner_line_exactly",
   "xtask/tests/release.rs::lib_qa_036_the_check_job_scans_each_sbom_before_recording_it",
   "xtask/tests/release.rs::lib_qa_036_deny_toml_and_the_scan_step_ignore_the_same_advisories",
   "xtask/tests/release.rs::lib_qa_036_the_scan_step_check_reports_an_unpinned_scanner_or_a_missing_sbom",

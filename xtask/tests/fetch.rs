@@ -2160,3 +2160,182 @@ fn lib_tool_025_a_failed_extraction_leaves_no_suite_directory() {
         );
     }
 }
+
+/// The commands that download, each of which may hand `fetch_each` or
+/// `fetch_suite` only [`curl_download`] (and [`tar_extract`]).
+const FETCH_COMMANDS: [&str; 3] = ["cmd_fetch", "cmd_fetch_corpus", "cmd_fetch_suite"];
+
+/// The body of `fn name` in `source`, between its outer braces; braces in
+/// string literals are skipped.
+fn function_body<'s>(source: &'s str, name: &str) -> Option<&'s str> {
+    let start = source.find(&format!("fn {name}("))?;
+    let open = start + source[start..].find('{')?;
+    let mut depth = 0_usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (at, c) in source[open..].char_indices() {
+        if in_string {
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_string = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&source[open + 1..open + at]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// `source` without its `//` comments (and so its doc comments).
+fn without_comments(source: &str) -> String {
+    source
+        .lines()
+        .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// LIB-TOOL-025: why the `fetch` commands could download outside
+/// `FETCH_LIMITS`, given the text of xtask/src/fetch.rs and xtask/src/lib.rs.
+/// Each command hands on no closure and no function by `&mut` but
+/// `curl_download` and `tar_extract`; `curl_download` is exactly
+/// `curl_download_within(&FETCH_LIMITS, url, out)`; and lib.rs reaches the
+/// `fetch` module's downloads only through the three commands.
+fn fetch_wiring_problems(fetch_rs: &str, lib_rs: &str) -> Vec<String> {
+    let fetch_rs = without_comments(fetch_rs);
+    let mut problems = Vec::new();
+    for name in FETCH_COMMANDS {
+        let Some(body) = function_body(&fetch_rs, name) else {
+            problems.push(format!("fetch.rs has no `fn {name}`"));
+            continue;
+        };
+        if body.contains('|') {
+            problems.push(format!("`{name}` has a closure"));
+        }
+        for (at, _) in body.match_indices("&mut ") {
+            let handed: String = body[at + 5..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if handed != "curl_download" && handed != "tar_extract" {
+                problems.push(format!("`{name}` hands on `&mut {handed}`"));
+            }
+        }
+        for direct in ["curl_download_within", "Command::new", "FETCH_LIMITS"] {
+            if body.contains(direct) {
+                problems.push(format!("`{name}` uses `{direct}` itself"));
+            }
+        }
+    }
+    match function_body(&fetch_rs, "curl_download") {
+        Some(body) if body.trim() == "curl_download_within(&FETCH_LIMITS, url, out)" => {}
+        Some(body) => problems.push(format!(
+            "`curl_download` is `{}`, not `curl_download_within(&FETCH_LIMITS, url, out)`",
+            body.trim()
+        )),
+        None => problems.push("fetch.rs has no `fn curl_download`".to_owned()),
+    }
+    let lib_rs = without_comments(lib_rs);
+    for (at, _) in lib_rs.match_indices("fetch::") {
+        let item: String = lib_rs[at + 7..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        let constant = !item.is_empty()
+            && item
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        if !constant && !FETCH_COMMANDS.contains(&item.as_str()) {
+            problems.push(format!("lib.rs uses `fetch::{item}`"));
+        }
+    }
+    if lib_rs.contains("curl") {
+        problems.push("lib.rs names curl".to_owned());
+    }
+    problems
+}
+
+#[test]
+fn lib_tool_025_each_fetch_command_downloads_within_the_limits() {
+    let read = |rel: &str| {
+        fs::read_to_string(repo_root().join(rel))
+            .unwrap_or_else(|e| panic!("LIB-TOOL-025: setup: read {rel}: {e}"))
+            .replace("\r\n", "\n")
+    };
+    let fetch_rs = read("xtask/src/fetch.rs");
+    let lib_rs = read("xtask/src/lib.rs");
+    assert_eq!(
+        fetch_wiring_problems(&fetch_rs, &lib_rs),
+        Vec::<String>::new(),
+        "LIB-TOOL-025: every fetch command downloads with `curl_download`, within FETCH_LIMITS"
+    );
+
+    // Controls: each way around the limits is reported.
+    let in_fetch = |from: &str, to: &str| {
+        assert!(
+            fetch_rs.contains(from),
+            "LIB-TOOL-025: setup: fetch.rs has `{from}`"
+        );
+        (fetch_rs.replacen(from, to, 1), lib_rs.clone())
+    };
+    let in_lib = |from: &str, to: &str| {
+        assert!(
+            lib_rs.contains(from),
+            "LIB-TOOL-025: setup: lib.rs has `{from}`"
+        );
+        (fetch_rs.clone(), lib_rs.replacen(from, to, 1))
+    };
+    let cases = [
+        (
+            "an unlimited closure",
+            in_fetch(
+                "fetch_each(dest, CORPUS, &mut curl_download, out)",
+                "fetch_each(dest, CORPUS, &mut |url, to| curl_download_within(&UNLIMITED, url, to), out)",
+            ),
+        ),
+        (
+            "another downloader",
+            in_fetch(
+                "fetch_each(dest, ARTIFACTS, &mut curl_download, out)",
+                "fetch_each(dest, ARTIFACTS, &mut http_download, out)",
+            ),
+        ),
+        (
+            "another extractor",
+            in_fetch("&mut tar_extract)", "&mut bsdtar_extract)"),
+        ),
+        (
+            "curl_download with wider limits",
+            in_fetch(
+                "    curl_download_within(&FETCH_LIMITS, url, out)\n}",
+                "    curl_download_within(&CurlLimits { max_bytes: u64::MAX, ..FETCH_LIMITS }, url, out)\n}",
+            ),
+        ),
+        (
+            "lib.rs downloading itself",
+            in_lib(
+                "fetch::cmd_fetch_corpus(&root.join(fetch::CORPUS_DEST), out)",
+                "fetch::fetch_each(&root.join(fetch::CORPUS_DEST), fetch::CORPUS, &mut fetch::curl_download, out)",
+            ),
+        ),
+    ];
+    for (what, (fetch_rs, lib_rs)) in &cases {
+        let problems = fetch_wiring_problems(fetch_rs, lib_rs);
+        assert!(
+            !problems.is_empty(),
+            "LIB-TOOL-025: {what} must be reported"
+        );
+    }
+}
