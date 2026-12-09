@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Each release's SBOMs are scanned for known vulnerabilities with osv-scanner before anything is published; a finding stops the release [LIB-QA-036].
+
 ## [0.6.0] - 2026-12-09
 
 ### Breaking

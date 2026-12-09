@@ -94,7 +94,8 @@ jobs:
           mv crates/sacm/sacm.cdx.json "target/release-files/sacm-$VERSION.cdx.json"
           mv crates/sacm-cli/sacm-cli.cdx.json "target/release-files/sacm-cli-$VERSION.cdx.json"
       # osv-scanner exits 1 when it finds a vulnerability, 128 when an SBOM lists no
-      # package and 127 on an error: each fails the step. One run per SBOM, so that an
+      # package, 129 when its query fails, 130 on a bad config and 127 on another error:
+      # each fails the step. One run per SBOM, so that an
       # empty SBOM fails on its own. An advisory is ignored only as deny.toml ignores it.
       - name: Scan each SBOM for known vulnerabilities (LIB-QA-036)
         env:

@@ -180,6 +180,28 @@ fn lib_tool_026_the_nearest_matrix_wins() {
 }
 
 #[test]
+fn lib_tool_026_a_directory_at_the_matrix_path_still_marks_the_root() {
+    // A matrix that cannot be read is reported by the command, not skipped
+    // for the tree further up.
+    let tree = matrix_tree("root-matrix-dir");
+    let inner = tree.root().join("inner");
+    let at_matrix = inner.join(MATRIX_PATH);
+    fs::create_dir_all(&at_matrix)
+        .unwrap_or_else(|e| panic!("LIB-TOOL-026: create {}: {e}", at_matrix.display()));
+    assert!(
+        at_matrix.is_dir() && tree.root().join(MATRIX_PATH).is_file(),
+        "LIB-TOOL-026: precondition: the inner tree has a directory at the matrix path, the \
+         outer tree a matrix file"
+    );
+    let start = subdir(&tree, "inner/a/b");
+    assert_eq!(
+        find_repo_root(&start),
+        Ok(inner),
+        "LIB-TOOL-026: anything at the matrix path marks the root, a directory included"
+    );
+}
+
+#[test]
 fn lib_tool_026_find_repo_root_reports_a_tree_without_a_matrix() {
     let tree = TempTree::new("root-none");
     let start = subdir(&tree, "a");

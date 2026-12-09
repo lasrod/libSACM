@@ -347,7 +347,6 @@ tests = [
   "xtask/tests/run.rs::lib_tool_001_run_matrix_status_prints_one_line_per_milestone_and_writes_no_page",
   "xtask/tests/run.rs::lib_tool_001_run_matrix_status_rejects_a_missing_matrix",
   "xtask/tests/run.rs::lib_tool_001_run_matrix_status_counts_each_milestones_rows_by_status",
- 
   "xtask/tests/run.rs::lib_tool_001_run_fetch_spec_uses_the_default_destination_under_the_root",
   "xtask/tests/run.rs::lib_tool_001_run_fetch_spec_dest_selects_a_directory_under_the_root",
   "xtask/tests/run.rs::lib_tool_001_run_help_writes_the_usage",
@@ -864,7 +863,7 @@ kind = "tooling"
 status = "verified"
 code = ["xtask/src/lib.rs", "xtask/src/main.rs", "xtask/src/matrix.rs"]
 acceptance = [
-  "The binary records where its root came from. With `XTASK_ROOT` set, `cargo xtask matrix check` names the root it checked. Without it, the binary names the root it found from the current directory too (LIB-TOOL-026, slice 0120); a root the caller passes to the library (`RootSource::Given`) is not named: `functionality matrix OK: <n> rows`, and the LIB-TOOL-010 error. The rule depends on where the root came from, not on its value: an `XTASK_ROOT` equal to the build root is still named.",
+  "The binary records where its root came from. With `XTASK_ROOT` set, `cargo xtask matrix check` names the root it checked. Without it, the binary names the root it found from the current directory too (LIB-TOOL-026, slice 0120); a root the caller passes to the library (`RootSource::Given`) is not named: `functionality matrix OK: <n> rows`, and the LIB-TOOL-010 error. The rule depends on where the root came from, not on its value: an `XTASK_ROOT` equal to this repository's root is still named.",
   "Under `XTASK_ROOT=<p>`, a passing check writes exactly `functionality matrix OK: <n> rows (root: <p>)` and a newline to stdout. `<p>` is the root as `Path::display` shows it, with control characters escaped as in LIB-TOOL-010.",
   "Under `XTASK_ROOT=<p>`, the first line of a failing check's error is `functionality matrix: <n> problem(s) (root: <p>)`. The problem lines are unchanged. When the matrix cannot be read or parsed, the one-line load error of LIB-TOOL-014 ends with ` (root: <p>)`. The binary prints the error with the `xtask: ` prefix.",
   "An `XTASK_ROOT` that is set but empty is an error, not a root: the binary prints `xtask: XTASK_ROOT is set but empty` on stderr, writes nothing to stdout, runs no command and exits with a failure status. This holds for every command.",
@@ -885,7 +884,6 @@ tests = [
   "xtask/tests/reporting.rs::lib_tool_013_binary_names_xtask_root_on_a_passing_check",
   "xtask/tests/reporting.rs::lib_tool_013_binary_names_xtask_root_on_a_failing_check",
   "xtask/tests/reporting.rs::lib_tool_013_binary_names_xtask_root_equal_to_the_build_root",
- 
   "xtask/tests/reporting.rs::lib_tool_013_binary_other_commands_are_unchanged_under_xtask_root",
   "xtask/tests/reporting.rs::lib_tool_013_binary_refuses_an_empty_xtask_root_for_matrix_check",
   "xtask/tests/reporting.rs::lib_tool_013_binary_refuses_an_empty_xtask_root_for_matrix_render_and_writes_no_page",
@@ -11232,7 +11230,8 @@ title = "Each SBOM is checked for advisories before it is attested"
 requirement = "`release.yml`'s `check` job scans each CycloneDX SBOM it writes with a scanner pinned by commit or hash, and fails before anything is published when it reports a vulnerability that `deny.toml` does not ignore with a reason."
 source = "docs/security/owasp.md, Gaps: SCVS 2.8 (\"Later: scan each SBOM in `release.yml` before it is attested\"); OWASP SCVS 1.0 control 2.8; M9 close audit 2026-12-08"
 kind = "quality"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0120-tooling-follow-ups.md"
 depends_on = ["LIB-QA-023", "LIB-QA-033"]
 code = [".github/workflows/release.yml", "docs/security/owasp.md", "docs/threat-model.md", "docs/releasing.md"]
 tests = [
@@ -11280,7 +11279,8 @@ title = "`cargo xtask` checks the tree it is run in"
 requirement = "`cargo xtask` takes the repository root from the directory it is run in (the nearest ancestor holding `docs/matrix/functionality-matrix.toml`), not from the path it was compiled at, and `matrix check` prints the root it checked."
 source = "M9 close audit, 2026-12-08: built from a worktree with a shared target directory, `cargo xtask matrix check` in the main tree checked the worktree (`OK: 319 rows`, the tree has 320); `xtask/src/lib.rs` takes the root from `env!(\"CARGO_MANIFEST_DIR\")`."
 kind = "tooling"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0120-tooling-follow-ups.md"
 depends_on = ["LIB-TOOL-001"]
 code = ["xtask/src/lib.rs", "xtask/src/main.rs", "xtask/src/matrix.rs"]
 tests = [
@@ -11294,6 +11294,7 @@ tests = [
   "xtask/tests/root.rs::lib_tool_026_binary_names_this_repository_from_below_it",
   "xtask/tests/root.rs::lib_tool_026_xtask_root_still_overrides_the_current_directory",
   "xtask/tests/root.rs::lib_tool_026_no_source_takes_the_root_from_cargo_manifest_dir",
+  "xtask/tests/root.rs::lib_tool_026_a_directory_at_the_matrix_path_still_marks_the_root",
   "xtask/tests/reporting.rs::lib_tool_026_a_root_from_the_current_directory_is_named_as_xtask_root_is",
   "xtask/tests/reporting.rs::lib_tool_026_binary_checks_the_tree_it_runs_in_and_names_it",
   "xtask/tests/reporting.rs::lib_tool_026_binary_names_the_found_root_on_a_failing_check_and_a_load_error",
@@ -11304,4 +11305,4 @@ acceptance = [
   "`matrix check` names the root it checked whichever way the root was found: the first line of its report (the OK line, the problem-count header or the load error) ends with ` (root: <root>)`, as it does under `XTASK_ROOT` today. Tested by running the xtask binary, without `XTASK_ROOT`, with its current directory below a temporary tree holding a minimal valid matrix and its rendered `.md`: the OK line names that tree, not this repository.",
   "Nothing in xtask's `src` takes the repository from `CARGO_MANIFEST_DIR` any more; tests may, to find this repository's own files.",
 ]
-notes = "Until then, give a worktree its own target directory, or run `cargo clean -p xtask` before the gate."
+notes = "Before slice 0120 the root came from `CARGO_MANIFEST_DIR`, so a worktree sharing a target directory needed its own, or `cargo clean -p xtask`."
