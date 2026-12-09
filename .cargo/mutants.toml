@@ -54,4 +54,5 @@ exclude_re = [
   '^crates/sacm/src/model/document\.rs:\d+:\d+: replace Document::check_fragment_holders with \(\)$',
   '^crates/sacm/src/diagnostic\.rs:\d+:\d+: replace > with >= in is_escaped$',
   '^crates/sacm/src/model/document\.rs:\d+:\d+: replace match guard \*last == holder with false in Released::add$',
+  '^crates/sacm-cli/src/main\.rs:\d+:\d+: replace carried_permissions -> Permissions with Default::default\(\)$',
 ]

@@ -821,8 +821,9 @@ fn publish_job_problems(jobs: &[(String, Vec<&str>)]) -> Vec<String> {
     );
     require(
         &mut problems,
-        permission_entries(job(jobs, "check")).is_some_and(|e| e == ["contents: read"]),
-        "`check` permissions must be exactly `contents: read`",
+        permission_entries(job(jobs, "check"))
+            .is_some_and(|e| e == ["checks: read", "contents: read"]),
+        "`check` permissions must be exactly `contents: read` and `checks: read`",
     );
     let steps = job_steps(publish);
     let auth = step_index(&steps, |step| {
@@ -5208,6 +5209,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      checks: read # the tagged commit's check runs (LIB-QA-042)
     outputs:
       version: ${{ steps.tag.outputs.version }}
       commit: ${{ steps.tag.outputs.commit }}

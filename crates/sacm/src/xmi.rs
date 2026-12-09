@@ -3115,7 +3115,7 @@ impl WriteOptions {
 /// |---|---|---|---|
 /// | [`NoRoot`](Self::NoRoot) | SACM-XMI-001 | both | has no root |
 /// | [`UnrepresentableCharacter`](Self::UnrepresentableCharacter) | SACM-XML-003 | both | holds a character XML 1.0 cannot represent |
-/// | [`DuplicateAttribute`](Self::DuplicateAttribute) | SACM-XML-004 | both | holds an attribute both typed and as preserved content |
+/// | [`DuplicateAttribute`](Self::DuplicateAttribute) | SACM-XML-004 | tolerant (strict refuses the preserved content first) | holds an attribute both typed and as preserved content |
 /// | [`PreservedContent`](Self::PreservedContent) | SACM-XMI-006 | strict | holds preserved content |
 /// | [`Invalid`](Self::Invalid) | SACM-XMI-016 | strict | would give output that is not schema-valid |
 ///

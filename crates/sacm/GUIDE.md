@@ -188,7 +188,8 @@ What a diagnostic holds:
 - **To check that a file conforms,** read it in strict mode, run `validate`, and test
   both results: `ReadOutput::has_errors` and `diagnostic::has_errors`.
 - **Bounded.** `validate` keeps findings while they count at most 64 MiB; when one is left
-  out, the result holds one SACM-SEC-004 Error; find it by its code. `validation::validate_with` sets another limit.
+  out, the result holds one SACM-SEC-004 Error; find it by its code.
+  `validation::validate_with` sets another limit.
 - **To show a finding,** print it with `{}`: `Display` escapes control and format
   characters. `message()` and the ids are the text as given; escape them yourself.
 - **Every code** is in the

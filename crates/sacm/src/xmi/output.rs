@@ -1563,6 +1563,28 @@ mod tests {
             }
         }
 
+        // Each element's text is checked before its attributes held twice
+        // (`write`'s "# Errors", steps 4 then 5): a typed gid holding U+0001
+        // beside a preserved gid is refused for the character.
+        let both = claim(
+            |d, id| assert_eq!(d.set_gid(id, Some("g\u{1}".to_owned())), Ok(())),
+            &[("gid", "x")],
+        );
+        match write(&both, Mode::Tolerant) {
+            Err(WriteError::UnrepresentableCharacter {
+                element,
+                character,
+                attribute,
+                position,
+                ..
+            }) => assert_eq!(
+                (element.as_str(), character, attribute, position),
+                ("c", '\u{1}', WriteAttribute::Gid, None),
+                "{ROW}: the character is refused before the gid held twice"
+            ),
+            other => panic!("{ROW}: the gid held twice is refused before its character: {other:?}"),
+        }
+
         // Pairs that are no clash: the typed value is not written, or the
         // preserved attribute is in a namespace. Each attribute is written
         // once.
