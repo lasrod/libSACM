@@ -12,6 +12,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking
+
+- A read counts 240 bytes against its size limit for each element that preserved content
+  keeps and 96 for each attribute, besides their namespace text, in both modes, so at the
+  default limits it keeps at most 139,810 preserved elements or 349,525 attributes. An input
+  whose preserved content passes the limit is refused with the new template
+  `SACM-SEC-003/kept-content`, which also replaces `SACM-SEC-003/kept-namespaces` at a
+  preserved element or attribute: 32 MiB of preserved `<x>` of 256 attributes each, which
+  0.6.0 read at 1,046 MiB, are refused at the 1,343rd, and 188,508 preserved `<x/>`, which
+  0.6.0 read, at the 80,274th. No known real file comes near; an application that sets the
+  size limit close to its files' size may need to raise it [LIB-SEC-023].
+
 ### Added
 
 - Each release's SBOMs are scanned for known vulnerabilities with osv-scanner before anything is published; a finding stops the release [LIB-QA-036].

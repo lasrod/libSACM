@@ -1487,7 +1487,9 @@ fn lib_compat_019_a_metadata_type_value_keeps_the_binding_of_its_prefix() {
 
 /// The binding a type value keeps counts against the size limit, as every
 /// kept binding does (ADR 0041 D2): on a root's kept `type` and on the
-/// `xmi:type` of `xmi:XMI` in EMF's namespace, each holder counts it once.
+/// `xmi:type` of `xmi:XMI` in EMF's namespace, each holder counts it once,
+/// with the 96 bytes of the kept attribute as one sum (LIB-SEC-023,
+/// `SACM-SEC-003/kept-content`).
 #[test]
 fn lib_compat_019_a_type_values_binding_counts_against_the_size_limit() {
     let what = "a long namespace named by two type values";
@@ -1513,7 +1515,7 @@ fn lib_compat_019_a_type_values_binding_counts_against_the_size_limit() {
         ),
         (
             true,
-            "SACM-SEC-003/kept-namespaces",
+            "SACM-SEC-003/kept-content",
             Some(loc(1, column_of(&input, "xmi:type=\"p:Bundle\"")))
         ),
         "{ROW}: {what}: the refusal: {error:?}"

@@ -118,6 +118,9 @@ templates! {
     SEC_003_INPUT_BYTES = LIMIT_EXCEEDED, Read("LimitExceeded"), "SACM-SEC-003/input-bytes",
         [Count("size"), Count("max")],
         "the input is {size} bytes long, over the size limit of {max} bytes";
+    SEC_003_KEPT_CONTENT = LIMIT_EXCEEDED, Read("LimitExceeded"), "SACM-SEC-003/kept-content",
+        [Count("max")],
+        "the elements, attributes and namespace text that preserved content keeps come to more than the size limit of {max} bytes";
     SEC_003_KEPT_NAMESPACES = LIMIT_EXCEEDED, Read("LimitExceeded"), "SACM-SEC-003/kept-namespaces",
         [Count("max")],
         "the namespace names and bindings that preserved content keeps come to more than the size limit of {max} bytes";
@@ -916,8 +919,9 @@ mod tests {
         // (SACM23-XMI-032); slice 0082 added one refusal template
         // (LIB-API-013); slice 0108 added one refusal template
         // (SACM23-XMI-033); slice 0110 added one diagnostic template
-        // (LIB-SEC-012).
-        assert_eq!(count, 219, "LIB-API-017: the number of templates");
+        // (LIB-SEC-012); slice 0121 added one refusal template (LIB-SEC-023;
+        // ADR 0041 amendment 5).
+        assert_eq!(count, 220, "LIB-API-017: the number of templates");
         let diagnostics = TEMPLATES
             .iter()
             .filter(|template| template.carrier == Carrier::Diagnostic)

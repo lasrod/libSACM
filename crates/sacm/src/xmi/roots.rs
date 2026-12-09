@@ -1112,10 +1112,11 @@ struct Findings<'t, 'a> {
     /// (LIB-COMPAT-004).
     revision: Option<&'static str>,
     /// What the read keeps besides the parsed tree, counted against the size
-    /// limit (LIB-SEC-003, LIB-SEC-022; ADR 0041 D2, amendments 1 and 4).
+    /// limit (ADR 0041 D2, amendments 1, 4 and 5).
     ///
-    /// The namespace text of preserved content and each diagnostic, 160 bytes
-    /// and its text.
+    /// Each element and attribute of preserved content, 240 and 96 bytes and
+    /// their namespace text (LIB-SEC-023), and each diagnostic, 160 bytes and
+    /// its text (LIB-SEC-022); LIB-SEC-003.
     budget: Budget<'t>,
     /// The subclasses the application declared, by namespace URI and class
     /// name, which only a tolerant read reads (LIB-COMPAT-017, ADR 0044 D3).
@@ -1608,13 +1609,26 @@ impl Findings<'_, '_> {
         self.push_at(diagnostic, offset)
     }
 
-    /// Counts `bytes` of namespace text that preserved content keeps at byte
-    /// `offset` against the size limit, in the budget the diagnostics share,
-    /// and refuses it there once the budget passes the limit (LIB-SEC-003,
-    /// ADR 0041 D2). The count never decreases, a part read and then
-    /// preserved included.
+    /// Counts `bytes` of namespace text that preserved content keeps apart
+    /// from a kept element or attribute at byte `offset` (the namespace of a
+    /// subclass type, LIB-COMPAT-017) against the size limit, in the budget
+    /// the diagnostics share, and refuses it there once the budget passes the
+    /// limit (LIB-SEC-003, ADR 0041 D2). The count never decreases, a part
+    /// read and then preserved included.
     fn keep_namespace_text(&self, bytes: u64, offset: usize) -> Result<(), ReadError> {
         self.budget.keep_namespace_text(bytes, offset)
+    }
+
+    /// Counts an attribute kept on a SACM element or on `xmi:XMI`, at its
+    /// name at byte `offset`: 96 bytes and its `namespace_text`, as one sum
+    /// (LIB-SEC-023, ADR 0041 amendment 5). Refuses it there
+    /// (`SACM-SEC-003/kept-content`) once the budget passes the limit.
+    fn keep_preserved_attribute(
+        &self,
+        namespace_text: u64,
+        offset: usize,
+    ) -> Result<(), ReadError> {
+        self.budget.keep_content(0, 1, namespace_text, offset)
     }
 }
 
@@ -2324,7 +2338,7 @@ impl<H: Holder> Kept<H> {
         for (prefix, uri) in self.namespaces.get(bindings..).unwrap_or_default() {
             kept = kept.saturating_add(preserve::binding_bytes(Some(prefix), uri));
         }
-        found.keep_namespace_text(kept, at)?;
+        found.keep_preserved_attribute(kept, at)?;
         self.references.extend(
             reference_tokens(attribute, false)
                 .into_iter()
@@ -2434,7 +2448,8 @@ impl<H: Holder> Kept<H> {
     /// Takes the class `declared`, which a type attribute of `node` names, as
     /// the subclass the holder is read as (LIB-COMPAT-017), with the binding
     /// its prefix needs, and counts its namespace text into the read's
-    /// budget, as for a preserved attribute (ADR 0041 D2).
+    /// budget (ADR 0041 D2): the text alone, kept apart from the type
+    /// attribute (`SACM-SEC-003/kept-namespaces`).
     ///
     /// Its prefix is written as a preserved attribute's would be (ADR 0035),
     /// without the Warning of a renamed one: `xmi` bound to XMI 2.5.1 needs
@@ -2591,7 +2606,7 @@ impl<H: Holder> Kept<H> {
             for (prefix, uri) in self.namespaces.get(bindings..).unwrap_or_default() {
                 kept = kept.saturating_add(preserve::binding_bytes(Some(prefix), uri));
             }
-            found.keep_namespace_text(kept, at)?;
+            found.keep_preserved_attribute(kept, at)?;
             self.references.extend(
                 reference_tokens(attribute, false)
                     .into_iter()
@@ -2984,6 +2999,8 @@ impl Pending {
             Err(at) => {
                 if let Some(attr) = lang {
                     let arguments = vec![Argument::text("attribute", attr.name.written())];
+                    // Unqualified, so no namespace text (LIB-SEC-023).
+                    found.keep_preserved_attribute(0, at)?;
                     self.kept.offsets.insert(at);
                     self.kept.attributes.push((at, attr));
                     found.unknown(

@@ -222,8 +222,9 @@ catalog! {
     /// - **Node limit.** The bindings that the elements declaring namespaces
     ///   hold in scope count against it.
     /// - **Size limit.** What the read keeps besides the parsed tree counts
-    ///   against it, in one budget: the namespace text of preserved content
-    ///   and each of its diagnostics, 160 bytes and its text (LIB-SEC-022).
+    ///   against it, in one budget: each element and attribute of preserved
+    ///   content, 240 and 96 bytes and their namespace text (LIB-SEC-023), and
+    ///   each diagnostic, 160 bytes and its text (LIB-SEC-022).
     /// - **Refused in both modes** as
     ///   [`ReadError::LimitExceeded`](crate::xmi::ReadError::LimitExceeded)
     ///   (LIB-SEC-003, LIB-SEC-007).

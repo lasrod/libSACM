@@ -7,9 +7,12 @@
 //!
 //! The test reads, at the default limits, the most diagnostics-heavy inputs
 //! of two shapes that the budget admits (`diagnostic_budget.rs`): a root
-//! ArgumentPackage `p` holding 754 Claims of 254 unknown attributes each
-//! (191,516 SACM-XMI-003 diagnostics), then one holding 188,508 preserved
-//! `<x/>` (188,508 diagnostics), each strictly and then tolerantly. Each
+//! ArgumentPackage `p` holding 487 Claims of 254 unknown attributes each
+//! (123,698 SACM-XMI-003 diagnostics), then one holding 80,273 preserved
+//! `<x/>` (80,273 diagnostics), each strictly and then tolerantly. Since
+//! slice 0121 each kept attribute and element counts too (LIB-SEC-023, ADR
+//! 0041 amendment 5), so the budget admits fewer of each than the 754 Claims
+//! and 188,508 `<x/>` of slice 0117. Each
 //! input is built before the bytes live before the read are taken, and each
 //! output is dropped before the next read. For each read it measures:
 //! - **document**: the live bytes after the read less those before it, the
@@ -48,10 +51,10 @@ const ROOT_START: &str = concat!(
 
 const ROOT_END: &str = "</sacm:ArgumentPackage>";
 
-/// A root ArgumentPackage `p` holding 754 Claims `c000` to `c753`, each with
+/// A root ArgumentPackage `p` holding 487 Claims `c000` to `c486`, each with
 /// the 254 attributes `aa` to `eT` (the first 254 of `xy`, `x` and `y` over
 /// `a` to `z` then `A` to `Z`), none of them SACM 2.3, each with an empty
-/// value: 1,189,968 bytes.
+/// value: 768,642 bytes.
 fn claims_of_unknown_attributes() -> String {
     let letters: Vec<char> = ('a'..='z').chain('A'..='Z').collect();
     let mut attributes = String::new();
@@ -63,28 +66,24 @@ fn claims_of_unknown_attributes() -> String {
         let _ = write!(attributes, " {x}{y}=\"\"");
     }
     let mut input = String::from(ROOT_START);
-    for n in 0..754 {
+    for n in 0..487 {
         let _ = write!(
             input,
             "<argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c{n:03}\"{attributes}/>"
         );
     }
     input.push_str(ROOT_END);
-    assert_eq!(
-        input.len(),
-        1_189_968,
-        "{ROW}: setup: the size of 754 Claims"
-    );
+    assert_eq!(input.len(), 768_642, "{ROW}: setup: the size of 487 Claims");
     input
 }
 
-/// A root ArgumentPackage `p` holding 188,508 preserved `<x/>`: 754,188 bytes.
+/// A root ArgumentPackage `p` holding 80,273 preserved `<x/>`: 321,248 bytes.
 fn empty_elements() -> String {
-    let input = format!("{ROOT_START}{}{ROOT_END}", "<x/>".repeat(188_508));
+    let input = format!("{ROOT_START}{}{ROOT_END}", "<x/>".repeat(80_273));
     assert_eq!(
         input.len(),
-        754_188,
-        "{ROW}: setup: the size of 188,508 <x/>"
+        321_248,
+        "{ROW}: setup: the size of 80,273 <x/>"
     );
     input
 }
@@ -137,15 +136,15 @@ fn lib_sec_022_reads_whose_diagnostics_fill_the_budget_peak_within_320_mib() {
     let claims = claims_of_unknown_attributes();
     for mode in [Mode::Strict, Mode::Tolerant] {
         assert_read_within_the_bound(
-            "754 Claims of 254 unknown attributes",
+            "487 Claims of 254 unknown attributes",
             &claims,
             mode,
-            191_516,
+            123_698,
         );
     }
     drop(claims);
     let elements = empty_elements();
     for mode in [Mode::Strict, Mode::Tolerant] {
-        assert_read_within_the_bound("188,508 preserved <x/>", &elements, mode, 188_508);
+        assert_read_within_the_bound("80,273 preserved <x/>", &elements, mode, 80_273);
     }
 }

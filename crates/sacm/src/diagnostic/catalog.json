@@ -1793,6 +1793,18 @@
       "english": "the input is {size} bytes long, over the size limit of {max} bytes"
     },
     {
+      "id": "SACM-SEC-003/kept-content",
+      "code": "SACM-SEC-003",
+      "carrier": "ReadError::LimitExceeded",
+      "arguments": [
+        {
+          "name": "max",
+          "kind": "count"
+        }
+      ],
+      "english": "the elements, attributes and namespace text that preserved content keeps come to more than the size limit of {max} bytes"
+    },
+    {
       "id": "SACM-SEC-003/kept-namespaces",
       "code": "SACM-SEC-003",
       "carrier": "ReadError::LimitExceeded",

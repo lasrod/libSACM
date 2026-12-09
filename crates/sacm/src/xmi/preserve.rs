@@ -9,9 +9,11 @@
 //! - **No recursion.** The walk uses a stack, so a deep subtree cannot exhaust the call
 //!   stack.
 //!
-//! The namespace text each keeps counts against a read's size limit (LIB-SEC-003,
-//! ADR 0041 D2 and amendment 1):
+//! What each keeps counts against a read's size limit (LIB-SEC-003, LIB-SEC-023;
+//! ADR 0041 D2, amendments 1 and 5):
 //!
+//! - **A kept element.** 240 bytes, and 96 for each of its attributes, with its
+//!   namespace text, as one sum at its start tag.
 //! - **A kept name.** The bytes of each namespace URI it holds.
 //! - **A kept start tag.** `prefix + URI + 10` for each binding it declares, about what
 //!   a written declaration ` xmlns:p="u"` takes.
@@ -37,13 +39,14 @@ use crate::model::{Attr, Event, Fragment, QName};
 /// size limit there, and drops each declaration inside that the scope
 /// written around it then repeats. Character data is kept exactly, adjacent
 /// pieces joined, CDATA sections and references giving their characters;
-/// comments and processing instructions are dropped. The namespace text of
-/// each element is counted into `budget` at its start tag as it is kept.
+/// comments and processing instructions are dropped. Each element, with its
+/// attributes and their namespace text, is counted into `budget` at its start
+/// tag as it is kept.
 ///
 /// # Errors
 ///
-/// `LimitExceeded` at the start tag of the first element whose namespace
-/// text passes the size limit.
+/// `LimitExceeded` at the start tag of the first element whose count, the
+/// element, its attributes and their namespace text, passes the size limit.
 pub(super) fn fragment(
     text: &str,
     node: Node<'_, '_>,
@@ -87,7 +90,8 @@ fn name_bytes(name: &QName) -> u64 {
 }
 
 /// The start event of the element `node`, declaring `namespaces`, after
-/// counting the namespace text it keeps into `budget` at its start tag.
+/// counting the element, its attributes and the namespace text they keep into
+/// `budget` at its start tag, as one sum (LIB-SEC-023).
 fn start(
     text: &str,
     node: Node<'_, '_>,
@@ -99,7 +103,7 @@ fn start(
     for (prefix, uri) in &namespaces {
         bytes = bytes.saturating_add(binding_bytes(prefix.as_deref(), uri));
     }
-    let attributes = node
+    let attributes: Vec<_> = node
         .attributes()
         .map(|attribute| {
             let (attr, uri) = attr(text, &attribute);
@@ -107,7 +111,10 @@ fn start(
             attr
         })
         .collect();
-    budget.keep_namespace_text(bytes, node.range().start)?;
+    // The element, its attributes and their namespace text, as one sum
+    // (LIB-SEC-023, ADR 0041 amendment 5).
+    let count = u64::try_from(attributes.len()).unwrap_or(u64::MAX);
+    budget.keep_content(1, count, bytes, node.range().start)?;
     Ok(Event::Start {
         name,
         namespaces,
@@ -226,8 +233,10 @@ mod tests {
             panic!("the test input keeps less than the default size limit");
         };
         // `v` bound (1 + 5 + 10), the names `v:a` and `v:b` (5 + 5), and the
-        // default binding of `c` (0 + 5 + 10) and its name (5).
-        assert_eq!(budget.kept(), 16 + 10 + 15 + 5);
+        // default binding of `c` (0 + 5 + 10) and its name (5): 46 of
+        // namespace text; and the two elements `v:a` and `c`, 240 each, and
+        // the attribute `v:b`, 96 (LIB-SEC-023, ADR 0041 amendment 5): 622.
+        assert_eq!(budget.kept(), 16 + 10 + 15 + 5 + 2 * 240 + 96);
         let events = fragment.events;
         let name = |prefix: Option<&str>, namespace: &str, local: &str| QName {
             namespace: Some(namespace.to_owned()),

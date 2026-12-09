@@ -17,7 +17,7 @@
 //!   `SACM-XMI-015/not-xmi-element`, and on
 //!   `SACM-XMI-008/other-revision-root`, whose `Display` ends with the label
 //!   of their code; and the inputs and the templates no input reaches
-//!   together are the 105 refusal templates, once each.
+//!   together are the 106 refusal templates, once each.
 //! - `lib_api_017_each_refusal_template_has_its_code_template_and_arguments`
 //!   checks that `code()`, `template()` and `arguments()` are the
 //!   table's.
@@ -81,6 +81,13 @@
 //! it adds `SACM-XML-003/unrepresentable-character-in-value`, which gives
 //! 104.
 //!
+//! Slice 0121 counts what preserved content keeps (LIB-SEC-023, ADR 0041
+//! amendment 5): it adds `SACM-SEC-003/kept-content`, a ninth `SACM-SEC-003`
+//! template, which gives 106 (slice 0108 gave 105). The input the
+//! `kept-namespaces` case had is refused with it now, and the
+//! `kept-namespaces` case is a binding a preserved element gains where it is
+//! written (LIB-COMPAT-022).
+//!
 //! Slice 0072 also changes the English of the three `SACM-XML-002` templates, which
 //! name ISO-8859-1 now, and the label of SACM-XMI-002 and SACM-XMI-008 with
 //! a row, `(strict mode never reads it; ROW reads it in tolerant mode)`
@@ -126,8 +133,9 @@ const NS: &str = concat!(
 /// amendment 2), and 104 once slice 0082 adds
 /// `SACM-XML-003/unrepresentable-character-in-value` (LIB-API-013), and 105
 /// once slice 0108 adds `SACM-XMI-001/emf-xmi-namespace-root`
-/// (SACM23-XMI-033).
-const REFUSAL_TEMPLATES: usize = 105;
+/// (SACM23-XMI-033), and 106 once slice 0121 adds
+/// `SACM-SEC-003/kept-content` (LIB-SEC-023, ADR 0041 amendment 5).
+const REFUSAL_TEMPLATES: usize = 106;
 
 /// The refusal templates no input reaches through the public API, and why.
 /// A unit test of their crate-private constructors builds each.
@@ -1106,10 +1114,12 @@ fn many_prefixes() -> Vec<u8> {
 }
 
 /// A root ArgumentPackage `p` that binds `v` to a 200-character URI and
-/// holds one preserved `<v:x/>` at line 1, column 345: 373 bytes, which keep
-/// 411 bytes of namespace text, the binding (1 + 200 + 10) and the name's
-/// URI (200) (ADR 0041 D2; the design brief of slice 0072).
-fn kept_namespaces() -> Vec<u8> {
+/// holds one preserved `<v:x/>` at line 1, column 345: 373 bytes. The `v:x`
+/// keeps 240 bytes and 411 of namespace text, the binding (1 + 200 + 10)
+/// and the name's URI (200), counted as one sum at its `<` (ADR 0041 D2 and
+/// amendment 5; the design brief of slice 0072, the kept-namespaces input
+/// until slice 0121).
+fn kept_content() -> Vec<u8> {
     let uri = format!("urn:{}", "v".repeat(196));
     let input = format!(
         "<sacm:ArgumentPackage{NS} xmlns:v=\"{uri}\" xmi:id=\"p\"><v:x/></sacm:ArgumentPackage>"
@@ -1117,7 +1127,37 @@ fn kept_namespaces() -> Vec<u8> {
     assert_eq!(
         (uri.len(), input.len(), input.find("<v:x").map(|at| at + 1)),
         (200, 373, Some(345)),
-        "LIB-SEC-003: setup: the kept-namespaces input"
+        "LIB-SEC-023: setup: the kept-content input"
+    );
+    input.into_bytes()
+}
+
+/// An `xmi:XMI` holding a root AssuranceCasePackage `case`, which binds `v`
+/// to a 200-character URI, keeps the attribute `v:a` and holds a proxy of
+/// the root ArgumentPackage `args`, and `args`, holding one preserved `<f/>`
+/// at line 1, column 469: 505 bytes. Strictly read, `v:a` keeps 96 bytes and
+/// 411 of namespace text (507) and its SACM-XMI-003 Error 191; `<f/>` keeps
+/// 240 and its Error 184: 1,122. As `args` is moved into `case`, at its `<`
+/// at line 1, column 433, `f` gains the binding of `v` where it is written,
+/// 211 bytes of namespace text (LIB-COMPAT-022): 1,333 in all.
+fn kept_namespaces() -> Vec<u8> {
+    let uri = format!("urn:{}", "v".repeat(196));
+    let input = format!(
+        "<xmi:XMI xmlns:xmi=\"{XMI_NS}\" xmlns:sacm=\"{SACM_NS}\">\
+         <sacm:AssuranceCasePackage xmi:id=\"case\" xmlns:v=\"{uri}\" v:a=\"1\">\
+         <argumentPackage xmi:idref=\"args\"/></sacm:AssuranceCasePackage>\
+         <sacm:ArgumentPackage xmi:id=\"args\"><f/></sacm:ArgumentPackage></xmi:XMI>"
+    );
+    let column = |needle: &str| input.find(needle).map(|at| at + 1);
+    assert_eq!(
+        (
+            uri.len(),
+            input.len(),
+            column("<sacm:ArgumentPackage"),
+            column("<f/>")
+        ),
+        (200, 505, Some(433), Some(469)),
+        "LIB-SEC-023: setup: the kept-namespaces input"
     );
     input.into_bytes()
 }
@@ -1138,9 +1178,10 @@ fn kept_text() -> Vec<u8> {
     input.into_bytes()
 }
 
-/// The eight `SACM-SEC-003` templates of `ReadError::LimitExceeded` (slice
-/// 0072, LIB-SEC-003; `/attributes`, slice 0077, LIB-SEC-007), each read
-/// strictly under the limits set for it.
+/// The nine `SACM-SEC-003` templates of `ReadError::LimitExceeded` (slice
+/// 0072, LIB-SEC-003; `/attributes`, slice 0077, LIB-SEC-007;
+/// `/kept-content`, slice 0121, LIB-SEC-023), each read strictly under the
+/// limits set for it.
 fn limit_cases() -> Vec<Case> {
     use sacm::xmi::Limits;
     let under = |template: &'static str,
@@ -1166,12 +1207,20 @@ fn limit_cases() -> Vec<Case> {
             "the input is 4 bytes long, over the size limit of 3 bytes",
         ),
         under(
-            "SACM-SEC-003/kept-namespaces",
-            &kept_namespaces(),
+            "SACM-SEC-003/kept-content",
+            &kept_content(),
             Limits::default().with_max_input_bytes(373),
             &[("max", n(373))],
+            "the elements, attributes and namespace text that preserved content keeps come to more than the size limit of {max} bytes",
+            "the elements, attributes and namespace text that preserved content keeps come to more than the size limit of 373 bytes at line 1, column 345",
+        ),
+        under(
+            "SACM-SEC-003/kept-namespaces",
+            &kept_namespaces(),
+            Limits::default().with_max_input_bytes(1_332),
+            &[("max", n(1_332))],
             "the namespace names and bindings that preserved content keeps come to more than the size limit of {max} bytes",
-            "the namespace names and bindings that preserved content keeps come to more than the size limit of 373 bytes at line 1, column 345",
+            "the namespace names and bindings that preserved content keeps come to more than the size limit of 1332 bytes at line 1, column 433",
         ),
         under(
             "SACM-SEC-003/kept-text",
@@ -1425,7 +1474,7 @@ fn check_row(case: &Case) {
 #[test]
 fn lib_api_017_each_refusal_template_input_gives_its_0_1_0_display() {
     let cases = cases();
-    // The inputs and the templates without one are the 105, once each.
+    // The inputs and the templates without one are the 106, once each.
     let mut ids: Vec<&str> = cases.iter().map(|case| case.template).collect();
     ids.extend(NO_INPUT.iter().map(|(template, _)| *template));
     let count = ids.len();

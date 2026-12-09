@@ -28,7 +28,7 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 |---|---|---|
 | External entities, entity expansion | Any DOCTYPE is refused before anything in it is resolved or expanded | LIB-SEC-001 |
 | Malformed, truncated or non-UTF-8 input | Refused with SACM-XML-001; no panic, no recursion | LIB-SEC-002 |
-| Memory and time exhaustion by a read | Limits: 32 MiB of input, depth 256, 1,000,000 nodes, 256 namespace bindings, 256 attributes per element; what a read keeps besides the parsed tree counts against the size limit: namespace text, and each diagnostic, 160 bytes and its arguments and affected ids, so at most 209,715 diagnostics at the defaults | LIB-SEC-003, LIB-SEC-007, LIB-SEC-011, LIB-SEC-022 |
+| Memory and time exhaustion by a read | Limits: 32 MiB of input, depth 256, 1,000,000 nodes, 256 namespace bindings, 256 attributes per element; what a read keeps besides the parsed tree counts against the size limit: each preserved element and attribute, 240 and 96 bytes and their namespace text; the namespace text of a subclass type and of the bindings a preserved element gains where it is written; and each diagnostic, 160 bytes and its arguments and affected ids, so at most 139,810 preserved elements, 349,525 preserved attributes or 209,715 diagnostics at the defaults | LIB-SEC-003, LIB-SEC-007, LIB-SEC-011, LIB-SEC-022, LIB-SEC-023 |
 | Memory exhaustion by validation | `validate` stops at an output limit, 64 MiB by default, and says so with SACM-SEC-004; a strict write lists its schema errors under the same limit | LIB-SEC-012 |
 | Time exhaustion by an edit | Setting a reference end and deleting elements take time that grows with the document and with what they change, not with their product | LIB-SEC-013 |
 | Text that forges terminal or log lines | `Display` of a diagnostic or refusal escapes control and format characters | LIB-SEC-014 |
@@ -100,10 +100,6 @@ The steps are in [releasing.md](releasing.md), step 7.
   LIB-TOOL-025). The agent write guard confines the Write and Edit calls of the four
   project agents: not Bash, and not agent types it does not list (LIB-TOOL-003; accepted).
 - **Timing and other side channels.**
-- **Open findings.** The review records in [security/](security/) list what is not fixed yet:
-  a read counts preserved elements and attributes by their namespace text only, not by the
-  structures that hold them, so 32 MiB of preserved elements of 256 attributes each peaks
-  at 1,081 MiB (`xmi::read`, "Limits"; LIB-SEC-023, found while fixing F16).
 
 ## OpenSSF Scorecard
 
