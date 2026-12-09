@@ -1533,6 +1533,27 @@ const TOLERANT_SOURCE: &str = "<xmi:XMI xmlns:xmi=\"http://www.omg.org/spec/XMI/
      <terminologyElement xmi:type=\"sacm:Term\" xmi:id=\"term2\" value=\"w\"><name content=\"Term2\"/>\
      </terminologyElement></sacm:TerminologyPackage></xmi:XMI>";
 
+/// Property 9's second strict target, read beside [`STRICT_SOURCE`]: the
+/// roots under an `xmi:XMI` that declares `x5`, bound to XMI 2.5.1 and used
+/// by its `x5:label`, so that a copy as a root, or into a root, of a fragment
+/// is completed with the document's binding (LIB-COMPAT-023). XMI metadata
+/// with bindings of its own (`x2`, `x3`) and an `xmi:Extension` in a name
+/// stand below it.
+const STRICT_XMI_BOUND: &str = "<xmi:XMI xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" \
+     xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
+     xmlns:x5=\"http://www.omg.org/spec/XMI/20131001\" x5:label=\"target\">\
+     <sacm:AssuranceCasePackage xmi:id=\"acp\"><name content=\"Case\"/>\
+     <argumentPackage xmi:id=\"p\"><name content=\"P\"/><argumentElement xmi:type=\"sacm:Claim\" \
+     xmi:id=\"c\" xmlns:x2=\"http://www.omg.org/spec/XMI/20131001\" x2:uuid=\"u-c\"><name \
+     content=\"C\"/></argumentElement><argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"d\">\
+     <name content=\"D\"><xmi:Extension extender=\"t\"><e/></xmi:Extension></name>\
+     </argumentElement></argumentPackage><artifactPackage xmi:id=\"a\"><name content=\"A\"/>\
+     </artifactPackage><terminologyPackage xmi:id=\"t\"><name content=\"T\"/><terminologyElement \
+     xmi:type=\"sacm:Term\" xmi:id=\"term\" value=\"v\"><name content=\"Term\"/>\
+     </terminologyElement></terminologyPackage></sacm:AssuranceCasePackage>\
+     <sacm:ArgumentPackage xmi:id=\"q\" xmlns:x3=\"http://www.omg.org/spec/XMI/20131001\" \
+     x3:uuid=\"u-q\"><name content=\"Q\"/></sacm:ArgumentPackage></xmi:XMI>";
+
 /// Property 9's strict source, read beside [`STRICT_BOUND`]: XMI metadata
 /// ([`MARKER`]) under prefixes of its own (`x4`, `x2`) and an
 /// `xmi:Extension` in a name, with the ids `p` and `c` reused.
@@ -1687,13 +1708,15 @@ impl CopyTally {
 /// elements, as roots and into holders of the target, bring kept content and
 /// XMI metadata under bindings the target lacks or binds otherwise; the
 /// target then writes in the read's mode, reads back `==` and writes the
-/// same bytes again.
+/// same bytes again. The strict half runs on two targets: one root alone,
+/// and roots under an `xmi:XMI` with declarations ([`STRICT_XMI_BOUND`]).
 #[test]
 fn lib_rt_006_a_document_after_copies_from_a_second_generated_document_writes_and_reads_back_equal()
 {
     for (mode, target, source, seed) in [
         (Mode::Tolerant, TOLERANT_BOUND, TOLERANT_SOURCE, 40_409),
         (Mode::Strict, STRICT_BOUND, STRICT_SOURCE, 40_410),
+        (Mode::Strict, STRICT_XMI_BOUND, STRICT_SOURCE, 40_411),
     ] {
         let start = bound_document(target, mode);
         let source_start = bound_document(source, mode);
@@ -1728,7 +1751,7 @@ fn lib_rt_006_a_document_after_copies_from_a_second_generated_document_writes_an
             },
         );
         if let Err(error) = result {
-            panic!("{RT_006}: property 9, {mode}: {error}");
+            panic!("{RT_006}: property 9, {mode}, seed {seed}: {error}");
         }
         copies.assert_reached(mode);
     }

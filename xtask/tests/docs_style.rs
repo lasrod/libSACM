@@ -3136,20 +3136,46 @@ fn lib_doc_016_the_qualified_toolchain_page_has_its_sections_in_order() {
     );
 }
 
-#[test]
-fn lib_doc_016_the_qualified_toolchain_page_says_libsacm_is_not_qualified() {
-    let text = qualified_toolchain_text()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let missing: Vec<&str> = std::iter::once(NOT_QUALIFIED)
+/// The statement and the terms of the page that `text` does not hold, with
+/// its white space normalised: a phrase wrapped across lines counts.
+fn missing_qualification_phrases(text: &str) -> Vec<&'static str> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    std::iter::once(NOT_QUALIFIED)
         .chain(QUALIFICATION_TERMS)
         .filter(|needle| !text.contains(needle))
-        .collect();
+        .collect()
+}
+
+#[test]
+fn lib_doc_016_the_qualified_toolchain_page_says_libsacm_is_not_qualified() {
+    let missing = missing_qualification_phrases(&qualified_toolchain_text());
     assert!(
         missing.is_empty(),
         "LIB-DOC-016: {QUALIFIED_TOOLCHAIN} must say \"{NOT_QUALIFIED}\" and name each of \
          {QUALIFICATION_TERMS:?}; missing {missing:?}"
+    );
+
+    // Control: each phrase wrapped across lines, as a paragraph may wrap it,
+    // is found; a missing one is reported.
+    let wrapped = format!(
+        "Note: libSACM is not\ncertified or  qualified.\n\n{}\n",
+        QUALIFICATION_TERMS
+            .map(|term| term.replace(' ', "\n   "))
+            .join(",\n")
+    );
+    assert!(
+        wrapped.contains("libSACM is not\ncertified") && wrapped.contains("ISO\n   26262-8"),
+        "LIB-DOC-016: setup: the control wraps the statement and a term across lines"
+    );
+    assert_eq!(
+        missing_qualification_phrases(&wrapped),
+        Vec::<&str>::new(),
+        "LIB-DOC-016: a statement or term wrapped across lines is found"
+    );
+    assert_eq!(
+        missing_qualification_phrases(&wrapped.replace("not\ncertified", "not\nyet")),
+        [NOT_QUALIFIED],
+        "LIB-DOC-016: a page without the statement is reported"
     );
 }
 
@@ -3690,12 +3716,22 @@ fn lib_doc_017_the_link_check_reports_each_kind_of_broken_link() {
                  \n\
                  Two.\n\
                  \n\
+                 ## Example\n\
+                 \n\
+                 Three.\n\
+                 \n\
+                 ## Über Größe\n\
+                 \n\
                  Setext title\n\
                  ============\n\
                  \n\
                  <p><a id=\"custom-anchor\"></a></p>\n\
                  \n\
                  Text <a name=\"named-anchor\"></a> here.\n\
+                 \n\
+                 <p><a id=\"Upper-Anchor\"></a> <A name=\"caps\"></A></p>\n\
+                 \n\
+                 <p><abbr id=\"abbr-anchor\">A</abbr> <a data-id=\"data-anchor\"></a></p>\n\
                  \n\
                  ## lib_doc-017 rules\n";
 
@@ -3827,6 +3863,38 @@ fn lib_doc_017_the_link_check_reports_each_kind_of_broken_link() {
             "[h](guide.md#lib_doc-017-rules)",
         ),
         not_reported("an e-mail autolink", "<user@example.com>"),
+        // Each a hand mutant of slice 0115's verification reads wrongly.
+        reported(
+            "a fragment that only an `<abbr id>` gives, which is no `<a>`",
+            "[a](guide.md#abbr-anchor)".into(),
+            "guide.md#abbr-anchor",
+        ),
+        reported(
+            "a fragment that only an `<a data-id>` gives, which is no `id`",
+            "[a](guide.md#data-anchor)".into(),
+            "guide.md#data-anchor",
+        ),
+        reported(
+            "a destination with an empty scheme",
+            "[e](:missing.md)".into(),
+            ":missing.md",
+        ),
+        not_reported(
+            "the third of three equal headings as `-2`",
+            "[h](guide.md#example-2)",
+        ),
+        not_reported("a heading of non-ASCII letters", "[h](guide.md#über-größe)"),
+        not_reported(
+            "an `<a id>` in capitals, compared lowercased",
+            "[a](guide.md#upper-anchor)",
+        ),
+        not_reported("an `<A name>` anchor", "[a](guide.md#caps)"),
+        not_reported("a `./` path", "[d](./guide.md)"),
+        not_reported(
+            "a directory that holds no file of its own",
+            "[c](../crates/)",
+        ),
+        not_reported("the repository's root", "[r](../)"),
     ];
 
     // The linking document: the cases' blocks, one blank line apart; each
@@ -3855,11 +3923,16 @@ fn lib_doc_017_the_link_check_reports_each_kind_of_broken_link() {
          // The docs: {TREE}/docs/sub\n\
          const GUIDE: &str = \"{BLOB}/docs/guide.md\";\n\
          //! The page {BLOB}/docs/missing-sentence.md.\n\
-         // Gone: {TREE}/docs/no-such-dir\n"
+         // Gone: {TREE}/docs/no-such-dir\n\
+         // Two: {BLOB}/docs/guide.md and {BLOB}/docs/second-missing.md\n\
+         // A directory: {TREE}/docs/sub/\n\
+         //! In code: `{BLOB}/docs/guide.md`.\n\
+         //! With a fragment: {BLOB}/docs/guide.md#x\n"
     );
     let rust_dest = format!("{BLOB}/docs/missing-from-rust.md");
     let rust_sentence = format!("{RUST}:8: {BLOB}/docs/missing-sentence.md");
     let rust_tree = format!("{RUST}:9: {TREE}/docs/no-such-dir");
+    let rust_second = format!("{RUST}:10: {BLOB}/docs/second-missing.md");
     let rooted_from_root = "README.md:3: /docs/guide.md".to_owned();
     let outside_crate_sources = [
         "xtask/src/sub/main.rs",
@@ -3903,6 +3976,7 @@ fn lib_doc_017_the_link_check_reports_each_kind_of_broken_link() {
         format!("{RUST}:4: {rust_dest}"),
         rust_sentence.clone(),
         rust_tree.clone(),
+        rust_second.clone(),
     ];
     for ((name, block, dest), lines) in cases.iter().zip(&lines_of) {
         if let Some(dest) = dest {
@@ -3934,6 +4008,10 @@ fn lib_doc_017_the_link_check_reports_each_kind_of_broken_link() {
         (
             "a missing `tree/main` directory in a `.rs` file",
             &rust_tree,
+        ),
+        (
+            "a missing `blob/main` file second on a line of a `.rs` file",
+            &rust_second,
         ),
     ] {
         assert_eq!(
@@ -3983,12 +4061,13 @@ fn lib_doc_017_the_link_check_reports_each_kind_of_broken_link() {
             "LIB-DOC-017: {name} ({file}) must not be reported; found {found:#?}"
         );
     }
-    for line in [3, 5, 6, 7] {
+    for line in [3, 5, 6, 7, 11, 12, 13] {
         let prefix = format!("{RUST}:{line}:");
         assert!(
             !found.iter().any(|f| f.starts_with(&prefix)),
             "LIB-DOC-017: line {line} of {RUST} (an existing `blob/main` file or `tree/main` \
-             directory, or a relative link in Rust) must not be reported; found {found:#?}"
+             directory, with a trailing `/`, in backticks or with a fragment, or a relative link \
+             in Rust) must not be reported; found {found:#?}"
         );
     }
 

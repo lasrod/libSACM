@@ -2401,6 +2401,12 @@ const FUZZ_SMOKE_XMI: &str = "cargo +nightly-2026-11-25 fuzz run xmi_read \"$GIT
 /// The smoke run of the `serde_records` target on a pull request.
 const FUZZ_SMOKE_SERDE: &str = "cargo +nightly-2026-11-25 fuzz run serde_records \"$GITHUB_WORKSPACE/fuzz/corpus/serde_records\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data/golden/serde\" -- -max_total_time=30 -max_len=16384 -timeout=10 -rss_limit_mb=2048";
 
+/// The weekly 20-minute run of the `xmi_read` target in `fuzz.yml`.
+const FUZZ_WEEKLY_XMI: &str = "cargo +nightly-2026-11-25 fuzz run xmi_read \"$GITHUB_WORKSPACE/fuzz/corpus/xmi_read\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data\" \"$GITHUB_WORKSPACE/crates/sacm-cli/tests/data\" -- \"-dict=$GITHUB_WORKSPACE/fuzz/xmi.dict\" -max_total_time=1200 -max_len=65536 -timeout=10 -rss_limit_mb=2048";
+
+/// The weekly 20-minute run of the `serde_records` target in `fuzz.yml`.
+const FUZZ_WEEKLY_SERDE: &str = "cargo +nightly-2026-11-25 fuzz run serde_records \"$GITHUB_WORKSPACE/fuzz/corpus/serde_records\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data/golden/serde\" -- -max_total_time=1200 -max_len=16384 -timeout=10 -rss_limit_mb=2048";
+
 /// The coverage threshold, which is empty (report only) until the
 /// maintainer sets one; the report fails below it once set.
 const COVERAGE_THRESHOLD: &str =
@@ -2720,6 +2726,16 @@ fn weekly_fuzz_problems(fuzz: &str) -> Vec<String> {
             &format!("fuzz.yml's `fuzz` job must run with `{limit}`"),
         );
     }
+    // Whole commands, as the smoke runs are pinned: a needle passes a lost
+    // space or an argument added between two others.
+    for command in [FUZZ_WEEKLY_XMI, FUZZ_WEEKLY_SERDE] {
+        require(
+            &mut problems,
+            runs_command(fuzz_job, command),
+            "fuzz-weekly-run",
+            &format!("fuzz.yml's `fuzz` job must run `{command}`"),
+        );
+    }
     require(
         &mut problems,
         has_job_line(fuzz_job, "timeout-minutes: 45")
@@ -2761,11 +2777,48 @@ fn lib_sec_004_the_weekly_workflow_fuzzes_both_targets() {
     let Some(fuzz) = read_optional(".github/workflows/fuzz.yml") else {
         panic!("LIB-SEC-004: .github/workflows/fuzz.yml does not exist");
     };
-    let problems = weekly_fuzz_problems(&fuzz.replace("\r\n", "\n"));
+    let fuzz = fuzz.replace("\r\n", "\n");
+    let problems = weekly_fuzz_problems(&fuzz);
     assert!(
         problems.is_empty(),
         "LIB-SEC-004: fuzz.yml does not fuzz both targets weekly: {problems:#?}"
     );
+
+    // Controls: each weekly command with a space lost between two
+    // arguments, or an argument added, is reported.
+    for (command, from, to) in [
+        (
+            FUZZ_WEEKLY_XMI,
+            " -max_len=65536 -timeout=10",
+            " -max_len=65536-timeout=10",
+        ),
+        (
+            FUZZ_WEEKLY_SERDE,
+            " -max_len=16384 -timeout=10",
+            " -max_len=16384-timeout=10",
+        ),
+        (
+            FUZZ_WEEKLY_SERDE,
+            " -- -max_total_time=1200",
+            " -- -runs=1 -max_total_time=1200",
+        ),
+    ] {
+        assert_eq!(
+            fuzz.matches(command).count(),
+            1,
+            "LIB-SEC-004: setup: fuzz.yml runs `{command}` once"
+        );
+        let mutated = fuzz.replacen(command, &command.replacen(from, to, 1), 1);
+        assert_ne!(
+            mutated, fuzz,
+            "LIB-SEC-004: setup: `{from}` is in `{command}`"
+        );
+        assert_eq!(
+            problem_codes(&weekly_fuzz_problems(&mutated)),
+            ["fuzz-weekly-run"],
+            "LIB-SEC-004: `{to}` for `{from}` in a weekly command must be reported once"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -5214,6 +5267,203 @@ fn lib_qa_007_mutants_config_check_rejects_broad_exclude_re() {
         &["config-exclusion"],
     ));
     assert_config_cases(&cases);
+}
+
+/// P4.7: `[exclusion-pin-drift]` for each `exclude_re` entry pinned to a
+/// literal `<line>:<column>` that no longer names its mutant in `workspace`:
+/// the source has no such line, the text at the 1-based character column
+/// does not start with the operator the entry replaces or deletes, or the
+/// nearest `fn` at or above the line is not the last segment of the entry's
+/// function (generics dropped). A pinned entry of another form cannot be
+/// checked this way and is reported too: it must use `\d+:\d+`. Code moves,
+/// and a stale pin excludes nothing (or another mutant) without a word.
+fn pinned_exclusion_problems(config: &str, workspace: &WorkspaceSources) -> Vec<String> {
+    let Ok(table) = config.parse::<toml::Table>() else {
+        return vec![problem("config-parse", "the configuration does not parse")];
+    };
+    let mut problems = Vec::new();
+    let entries = config_strings(&table, "exclude_re", &mut problems);
+    let sources: Vec<&(String, String)> = workspace
+        .members
+        .iter()
+        .flat_map(|member| member.sources.iter())
+        .collect();
+    for entry in &entries {
+        if let Some(fault) = pin_fault(entry, &sources) {
+            problems.push(problem(
+                "exclusion-pin-drift",
+                format!("`exclude_re` entry `{entry}` {fault}"),
+            ));
+        }
+    }
+    problems
+}
+
+/// Why the pinned `exclude_re` entry `entry` does not name its mutant in
+/// `sources`, or `None` when it does or is not pinned. Malformed entries are
+/// [`exclude_re_fault`]'s to report.
+fn pin_fault(entry: &str, sources: &[&(String, String)]) -> Option<String> {
+    let body = entry.strip_prefix('^')?.strip_suffix('$')?;
+    let (path, rest) = body.split_once(':')?;
+    let path = regex_literal(path)?;
+    if rest.starts_with(r"\d+:\d+") {
+        return None;
+    }
+    let (line, rest) = rest.split_once(':')?;
+    let (column, description) = rest.split_once(": ")?;
+    let (Ok(line), Ok(column)) = (line.parse::<usize>(), column.parse::<usize>()) else {
+        return None;
+    };
+    let description = regex_literal(description)?;
+    let operator_mutant = if let Some(rest) = description.strip_prefix("replace ") {
+        rest.split_once(" with ")
+            .and_then(|(operator, rest)| Some((operator, rest.split_once(" in ")?.1)))
+    } else if let Some(rest) = description.strip_prefix("delete ") {
+        rest.split_once(" in ")
+    } else {
+        None
+    };
+    let Some((operator, function)) = operator_mutant.filter(|(operator, function)| {
+        !operator.contains(' ') && (!function.contains(' ') || function.starts_with('<'))
+    }) else {
+        return Some(
+            "is pinned, but only an operator's mutant can be checked; use `\\d+:\\d+`".to_owned(),
+        );
+    };
+    let (_, text) = sources.iter().find(|(source, _)| *source == path)?;
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(source_line) = line.checked_sub(1).and_then(|at| lines.get(at)) else {
+        return Some(format!("is pinned to line {line}, past the end of {path}"));
+    };
+    let at: String = source_line.chars().skip(column.saturating_sub(1)).collect();
+    if column == 0 || !at.starts_with(operator) {
+        return Some(format!(
+            "is pinned to {line}:{column}, where {path} has `{}`, not `{operator}`",
+            at.chars()
+                .take(operator.chars().count())
+                .collect::<String>()
+        ));
+    }
+    let name = function_name(function);
+    let enclosing = lines[..line]
+        .iter()
+        .rev()
+        .find_map(|text| declared_function(text));
+    if enclosing != Some(name) {
+        return Some(format!(
+            "is pinned to {line}:{column}, which is in `fn {}`, not `fn {name}`",
+            enclosing.unwrap_or("(none)")
+        ));
+    }
+    None
+}
+
+/// The last path segment of a mutant's function, its generics dropped:
+/// `Removed<'d>::cascade` gives `cascade`, `<impl Deref for Out>::deref`
+/// gives `deref`.
+fn function_name(function: &str) -> &str {
+    let last = function.rsplit("::").next().unwrap_or(function);
+    last.split('<').next().unwrap_or(last)
+}
+
+/// The name of the function `line` declares, if it declares one.
+fn declared_function(line: &str) -> Option<&str> {
+    let mut rest = line;
+    while let Some(at) = rest.find("fn ") {
+        let before = rest[..at].chars().next_back();
+        let after = rest[at + 3..].trim_start();
+        let name_len = after
+            .find(|c: char| !is_identifier_char(c))
+            .unwrap_or(after.len());
+        if !before.is_some_and(is_identifier_char) && name_len > 0 {
+            return Some(&after[..name_len]);
+        }
+        rest = &rest[at + 3..];
+    }
+    None
+}
+
+#[test]
+fn lib_qa_007_each_pinned_exclusion_still_names_its_mutant() {
+    let config = read(MUTANTS_CONFIG);
+    let problems = pinned_exclusion_problems(&config, &real_workspace());
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-007: each `exclude_re` entry pinned to a line and column in {MUTANTS_CONFIG} \
+         must still name its mutant there; re-pin it with `cargo mutants --no-config --list`: \
+         {problems:#?}"
+    );
+
+    // Controls on a small workspace: the pin that names its mutant passes,
+    // each kind of drift is reported once.
+    let workspace = WorkspaceSources {
+        root_manifest: String::new(),
+        members: vec![MemberPackage {
+            dir: "crates/x".to_owned(),
+            manifest: String::new(),
+            sources: vec![(
+                "crates/x/src/a.rs".to_owned(),
+                "impl T {\n    fn pick(a: u8) -> bool {\n        a > 1 || !b(a)\n    }\n}\n\
+                 fn b(a: u8) -> bool {\n    a == 2\n}\n"
+                    .to_owned(),
+            )],
+        }],
+    };
+    let with = |entries: &[&str]| {
+        let entries: Vec<String> = entries.iter().map(|e| format!("'{e}'")).collect();
+        format!("exclude_re = [{}]\n", entries.join(", "))
+    };
+    let named = [
+        r"^crates/x/src/a\.rs:3:11: replace > with >= in T::pick$",
+        r"^crates/x/src/a\.rs:3:15: replace \|\| with && in T::pick$",
+        r"^crates/x/src/a\.rs:3:18: delete ! in T::pick$",
+        r"^crates/x/src/a\.rs:7:7: replace == with != in b$",
+        r"^crates/x/src/a\.rs:\d+:\d+: replace > with >= in T::gone$",
+        r"^crates/x/src/a\.rs:\d+:\d+: replace T::pick -> bool with true$",
+    ];
+    assert_eq!(
+        pinned_exclusion_problems(&with(&named), &workspace),
+        Vec::<String>::new(),
+        "LIB-QA-007: pins that name their mutants, and unpinned entries, are not reported"
+    );
+    let drifted = [
+        (
+            r"^crates/x/src/a\.rs:2:11: replace > with >= in T::pick$",
+            "a line moved",
+        ),
+        (
+            r"^crates/x/src/a\.rs:3:10: replace > with >= in T::pick$",
+            "a column moved",
+        ),
+        (
+            r"^crates/x/src/a\.rs:3:11: replace > with >= in T::choose$",
+            "the function renamed",
+        ),
+        (
+            r"^crates/x/src/a\.rs:7:7: replace == with != in T::pick$",
+            "another function's line",
+        ),
+        (
+            r"^crates/x/src/a\.rs:3:15: replace > with >= in T::pick$",
+            "another operator",
+        ),
+        (
+            r"^crates/x/src/a\.rs:90:1: replace > with >= in T::pick$",
+            "a line past the end",
+        ),
+        (
+            r"^crates/x/src/a\.rs:6:4: replace b -> bool with true$",
+            "a function's mutant pinned",
+        ),
+    ];
+    for (entry, what) in drifted {
+        let problems = pinned_exclusion_problems(&with(&[entry]), &workspace);
+        assert_eq!(
+            problem_codes(&problems),
+            vec!["exclusion-pin-drift"],
+            "LIB-QA-007: {what} must be reported once: {problems:#?}"
+        );
+    }
 }
 
 /// P4.8: mutations of the reference exclusions and their triage rows.
@@ -7743,12 +7993,43 @@ const ADDED_DISALLOWED: [(&str, &[&str]); 2] = [
     ("disallowed-types", &ADDED_DISALLOWED_TYPES),
 ];
 
-/// `text` with each line cut at its `//` comment. Lines keep their numbers.
+/// `text` with each line cut at its `//` comment. A `//` inside a string
+/// literal (raw ones too) or a character literal starts no comment, and
+/// literals are kept as written. Lines keep their numbers.
 fn without_line_comments(text: &str) -> String {
-    text.lines()
-        .map(|line| line.find("//").map_or(line, |at| &line[..at]))
-        .collect::<Vec<_>>()
-        .join("\n")
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let start = i;
+        if c == '/' && chars.get(i + 1) == Some(&'/') {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        } else if let Some(end) = raw_string_end(&chars, i) {
+            i = end;
+        } else if c == '"' {
+            i += 1;
+            while i < chars.len() && chars[i] != '"' {
+                i += if chars[i] == '\\' { 2 } else { 1 };
+            }
+            i += 1;
+        } else if c == '\'' && chars.get(i + 1) == Some(&'\\') {
+            i += 3;
+            while i < chars.len() && chars[i] != '\'' {
+                i += 1;
+            }
+            i += 1;
+        } else if c == '\'' && chars.get(i + 2) == Some(&'\'') {
+            i += 3;
+        } else {
+            i += 1;
+        }
+        out.extend(&chars[start..i.min(chars.len())]);
+    }
+    out
 }
 
 /// What stands between the `(` at byte `open` of `text` and its matching `)`:
@@ -8229,6 +8510,46 @@ fn assert_panic_exception_controls() {
             );
         }
     }
+    assert_string_literal_controls(extra_line);
+}
+
+/// LIB-QA-026: a `//` inside a string literal starts no comment, so neither
+/// an `expect`'s reason nor the code after such a literal is cut away.
+fn assert_string_literal_controls(extra_line: usize) {
+    assert_eq!(
+        without_line_comments(
+            "let url = \"https://example.org\"; // a comment\n\
+             let raw = r#\"a // b\"#; let c = '\"'; // \"x\n\
+             let s = \"a \\\" // b\"; // c\n"
+        ),
+        "let url = \"https://example.org\"; \n\
+         let raw = r#\"a // b\"#; let c = '\"'; \n\
+         let s = \"a \\\" // b\"; \n",
+        "LIB-QA-026: a comment is cut where it starts, outside string and character literals, \
+         and lines keep their numbers"
+    );
+    // The reason is the whole literal: its invariant is the text after `//`.
+    let reason = "#[expect(clippy::expect_used, reason = \"invariant: //the plan found it\")]\n";
+    let found: Vec<(String, bool)> = panic_lint_exceptions(&synthetic_sources(reason))
+        .into_iter()
+        .map(|e| (e.at, e.names_invariant))
+        .collect();
+    assert_eq!(
+        found.last(),
+        Some(&(format!("crates/sacm/src/a.rs:{extra_line}"), true)),
+        "LIB-QA-026: an `expect` whose reason holds `//` names its invariant; found {found:?}"
+    );
+    // An `allow` after a literal holding `//`, on the same line, is read.
+    let after = "fn j() { let u = \"https://example.org\"; \
+                 #[allow(clippy::unwrap_used)] let n = u.len(); }\n";
+    let problems = panic_lint_exception_problems(&synthetic_sources(after));
+    assert!(
+        problems.len() == 1
+            && only_code_naming(&problems, "panic-lint-allow", "clippy::unwrap_used")
+            && problems[0].contains(&format!("crates/sacm/src/a.rs:{extra_line}: ")),
+        "LIB-QA-026: an `allow` after a string literal holding `//` must be reported once, at \
+         its line; found {problems:#?}"
+    );
 }
 
 #[test]
@@ -8466,6 +8787,20 @@ fn default_clippy_problems(ci: &str, contributing: &str) -> Vec<String> {
             &format!("the `clippy` job of ci.yml must run `{command}`"),
         );
     }
+    // A failing run must fail the job: no `continue-on-error`, on the job or
+    // on a step, unless it is `false`.
+    for line in clippy {
+        let key = step_line(line);
+        if let Some(value) = key.strip_prefix("continue-on-error:") {
+            let value = value.split(" #").next().unwrap_or_default().trim();
+            if value != "false" {
+                problems.push(problem(
+                    "clippy-continue-on-error",
+                    format!("the `clippy` job of ci.yml has `{key}`: a failing run would pass"),
+                ));
+            }
+        }
+    }
     require(
         &mut problems,
         gate_block_runs_default_clippy(contributing),
@@ -8616,7 +8951,70 @@ fn lib_qa_030_the_check_reports_a_removed_or_widened_command() {
         ["clippy-all-features-ci"],
         "LIB-QA-030: the all-features run removed from the `clippy` job is not reported"
     );
+    assert_continue_on_error_controls();
     assert_gate_block_controls();
+}
+
+/// LIB-QA-030: `continue-on-error` that is not `false`, on a clippy step or
+/// on the `clippy` job, is reported; `false`, and the key on another job,
+/// are not.
+fn assert_continue_on_error_controls() {
+    let ci = CLIPPY_CI_FIXTURE;
+    let gate = CLIPPY_GATE_FIXTURE;
+    let default_step = "      - run: cargo clippy -p sacm -- -D warnings\n";
+    let on_step = |value: &str| {
+        replace_once(
+            ci,
+            default_step,
+            &format!("{default_step}        continue-on-error: {value}\n"),
+        )
+    };
+    let on_job = |value: &str| {
+        replace_once(
+            ci,
+            "    name: clippy\n",
+            &format!("    name: clippy\n    continue-on-error: {value}\n"),
+        )
+    };
+    for (what, mutated) in [
+        (
+            "`continue-on-error: true` on the default-features step",
+            on_step("true"),
+        ),
+        ("`continue-on-error: true` on the job", on_job("true")),
+        (
+            "`continue-on-error` set by an expression on the step",
+            on_step("${{ matrix.experimental }}"),
+        ),
+        (
+            "`continue-on-error: true` with a comment on the job",
+            on_job("true # flaky"),
+        ),
+    ] {
+        let problems = default_clippy_problems(&mutated, gate);
+        assert_eq!(
+            problem_codes(&problems),
+            ["clippy-continue-on-error"],
+            "LIB-QA-030: {what} must be reported once: {problems:#?}"
+        );
+    }
+    for (what, mutated) in [
+        ("`continue-on-error: false` on the step", on_step("false")),
+        (
+            "`continue-on-error: true` on another job",
+            replace_once(
+                ci,
+                "    name: rustdoc\n",
+                "    name: rustdoc\n    continue-on-error: true\n",
+            ),
+        ),
+    ] {
+        assert_eq!(
+            default_clippy_problems(&mutated, gate),
+            Vec::<String>::new(),
+            "LIB-QA-030: {what} is no problem of the clippy check"
+        );
+    }
 }
 
 /// LIB-QA-030: a gate block without the default-features line directly after
@@ -9473,6 +9871,145 @@ fn assert_unsafe_member_controls() {
             problem_codes(&synthetic_unsafe_problems(root, Some(UNSAFE_MEMBER))),
             ["unsafe-members"],
             "LIB-QA-035: {what} must be reported, once: the members cannot be checked"
+        );
+    }
+}
+
+/// The Cargo configuration files of the repository that Cargo reads: the
+/// name without an extension, which Cargo still reads, and `config.toml`.
+const CARGO_CONFIGS: [&str; 2] = [".cargo/config", ".cargo/config.toml"];
+
+/// LIB-QA-035: what in the Cargo configuration file `name`, its text `text`,
+/// could neutralise `unsafe_code = "forbid"`.
+///
+/// - A `rustflags` key in any table (`[build]`, `[host]`, `[target.<triple>]`,
+///   `[target.'cfg(..)']`): it gives every rustc flags, `--cap-lints` among
+///   them, which the manifests do not show.
+/// - `cap-lints` in any value (an alias, a `rustdocflags`): `--cap-lints`
+///   caps every lint, `forbid` included.
+fn cargo_config_lint_problems(name: &str, text: &str) -> Vec<String> {
+    fn walk(path: &str, value: &toml::Value, name: &str, problems: &mut Vec<String>) {
+        match value {
+            toml::Value::Table(table) => {
+                for (key, inner) in table {
+                    let path = if path.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{path}.{key}")
+                    };
+                    if key.eq_ignore_ascii_case("rustflags") {
+                        problems.push(problem(
+                            "unsafe-rustflags",
+                            format!("{name} sets `{path}`, which gives every rustc flags"),
+                        ));
+                    }
+                    walk(&path, inner, name, problems);
+                }
+            }
+            toml::Value::Array(items) => {
+                for item in items {
+                    walk(path, item, name, problems);
+                }
+            }
+            toml::Value::String(text) if text.contains("cap-lints") => problems.push(problem(
+                "unsafe-cap-lints",
+                format!("{name} has `cap-lints` in `{path}`: `{text}`"),
+            )),
+            _ => {}
+        }
+    }
+    match text.parse::<toml::Table>() {
+        Ok(table) => {
+            let mut problems = Vec::new();
+            walk("", &toml::Value::Table(table), name, &mut problems);
+            problems
+        }
+        Err(e) => vec![problem(
+            "unsafe-cargo-config",
+            format!("{name} does not parse: {e}"),
+        )],
+    }
+}
+
+#[test]
+fn lib_qa_035_no_cargo_config_caps_lints_or_sets_rustflags() {
+    let configs: Vec<(&str, String)> = CARGO_CONFIGS
+        .iter()
+        .filter_map(|name| read_optional(name).map(|text| (*name, text)))
+        .collect();
+    assert!(
+        configs
+            .iter()
+            .any(|(name, _)| *name == ".cargo/config.toml"),
+        "LIB-QA-035: setup: .cargo/config.toml must be read; found {:?}",
+        configs.iter().map(|(name, _)| name).collect::<Vec<_>>()
+    );
+    let problems: Vec<String> = configs
+        .iter()
+        .flat_map(|(name, text)| cargo_config_lint_problems(name, text))
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-035: no Cargo configuration of the repository may set `rustflags` or \
+         `--cap-lints`, which would neutralise `unsafe_code = \"forbid\"`. Found: {problems:#?}"
+    );
+
+    // Controls.
+    let name = ".cargo/config.toml";
+    let alias = "[alias]\nxtask = \"run --quiet --package xtask --\"\n";
+    for (what, text) in [
+        ("the alias table", alias.to_owned()),
+        ("a build setting", format!("{alias}\n[build]\njobs = 4\n")),
+    ] {
+        assert_eq!(
+            cargo_config_lint_problems(name, &text),
+            Vec::<String>::new(),
+            "LIB-QA-035: {what} is no problem"
+        );
+    }
+    let cases: [(&str, &str, &[&str]); 7] = [
+        (
+            "`--cap-lints` in `[build] rustflags`",
+            "[build]\nrustflags = [\"--cap-lints\", \"warn\"]\n",
+            &["unsafe-cap-lints", "unsafe-rustflags"],
+        ),
+        (
+            "`rustflags` as a string in `[build]`",
+            "[build]\nrustflags = \"-C debuginfo=0\"\n",
+            &["unsafe-rustflags"],
+        ),
+        (
+            "`rustflags` for a target triple",
+            "[target.x86_64-unknown-linux-gnu]\nrustflags = [\"-C\", \"debuginfo=0\"]\n",
+            &["unsafe-rustflags"],
+        ),
+        (
+            "`rustflags` for a `cfg` target",
+            "[target.'cfg(all())']\nrustflags = [\"-C\", \"debuginfo=0\"]\n",
+            &["unsafe-rustflags"],
+        ),
+        (
+            "`rustflags` for the host",
+            "[host]\nrustflags = [\"-C\", \"debuginfo=0\"]\n",
+            &["unsafe-rustflags"],
+        ),
+        (
+            "`--cap-lints` in an alias",
+            "ck = \"check --config build.rustflags=['--cap-lints=allow']\"\n",
+            &["unsafe-cap-lints"],
+        ),
+        (
+            "a file that does not parse",
+            "[build\nrustflags = 1\n",
+            &["unsafe-cargo-config"],
+        ),
+    ];
+    for (what, text, codes) in cases {
+        let problems = cargo_config_lint_problems(name, &format!("{alias}\n{text}"));
+        assert_eq!(
+            problem_codes(&problems),
+            codes,
+            "LIB-QA-035: {what} must be reported as {codes:?}: {problems:#?}"
         );
     }
 }

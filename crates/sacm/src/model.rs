@@ -128,7 +128,7 @@ pub use lang_string::{LangString, MultiLangString};
 pub(crate) use preserved::{
     Attr, Bindings, EMF_XMI_NS, Event, Fragment, Item, MetadataType, Placed, Preserved, QName,
     Region, SACM_NS, Scope, XMI_NS, XSI_NS, changes_scope, declared_bindings,
-    is_metadata_idref_name, overlay, scope_with,
+    names_reference_tokens, overlay, scope_with,
 };
 pub use reference::{Flag, ReferenceEnd};
 pub(crate) use reference::{OWNERS, flag_named, reference_end_named};

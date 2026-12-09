@@ -202,7 +202,7 @@ use crate::model::{
     AbstractClass, AssertionDeclaration, Attr, Bindings, DeclaredType, Document, ElementId,
     ElementKind, Flag, Href, IdGenerator, Item, LangString, Placed, Preserved, Proxy as HeldProxy,
     QName, ReferenceEnd, Region, Role, Scope, StringAttribute, Text, TextRole, changes_scope,
-    declared_bindings, flag_named, is_metadata_idref_name, is_ncname, reference_end_named,
+    declared_bindings, flag_named, is_ncname, names_reference_tokens, reference_end_named,
     role_named, scope_with,
 };
 
@@ -1686,11 +1686,7 @@ fn reference_tokens<'a>(attribute: &Attribute<'a, '_>, open: bool) -> Vec<&'a st
             .into_iter()
             .collect()
     } else if attribute.namespace().is_none()
-        && (attribute.name() == TEXT_SPELLING
-            || ReferenceEnd::ALL
-                .iter()
-                .any(|end| end.name() == attribute.name())
-            || is_metadata_idref_name(attribute.name()))
+        && (attribute.name() == TEXT_SPELLING || names_reference_tokens(attribute.name()))
     {
         id_tokens(value).collect()
     } else {

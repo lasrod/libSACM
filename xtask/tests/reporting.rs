@@ -826,7 +826,7 @@ fn lib_tool_014_binary_prints_an_error_without_a_span_on_one_stderr_line() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lib_tool_013_a_passing_check_from_the_build_root_writes_the_unnamed_ok_line() {
+fn lib_tool_013_a_passing_check_from_a_given_root_writes_the_unnamed_ok_line() {
     let tree = consistent_tree("report-ok-build");
     for entry in [Entry::Run, Entry::From(RootSource::Given)] {
         assert_eq!(
@@ -947,7 +947,7 @@ fn lib_tool_013_a_tree_whose_name_holds_control_characters_is_named_escaped() {
 }
 
 #[test]
-fn lib_tool_013_xtask_root_equal_to_the_build_root_is_still_named() {
+fn lib_tool_013_xtask_root_equal_to_the_repository_root_is_still_named() {
     // The real repository: whatever its state, the reports differ only by
     // the suffix on the first line.
     let root = repo_root();
@@ -1069,7 +1069,7 @@ fn lib_tool_013_the_other_commands_are_unchanged_under_xtask_root() {
 }
 
 #[test]
-fn lib_tool_013_run_is_run_from_with_the_build_source() {
+fn lib_tool_013_run_is_run_from_with_the_given_source() {
     let trees = [
         consistent_tree("report-same-ok"),
         failing_tree("report-same-fail"),
@@ -1323,7 +1323,7 @@ fn as_printed(report: (Result<(), String>, String)) -> (bool, String, String) {
 }
 
 #[test]
-fn lib_tool_013_binary_names_xtask_root_equal_to_the_build_root() {
+fn lib_tool_013_binary_names_xtask_root_equal_to_the_repository_root() {
     let root = repo_root();
     let printed = binary("LIB-TOOL-013", &["matrix", "check"], Some(&root));
     assert_eq!(
