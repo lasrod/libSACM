@@ -2,8 +2,10 @@
 
 libSACM is built in **slices**: increments of 4 to 8 related rows of the
 [functionality matrix](matrix/functionality-matrix.md), each verified independently.
-Claude Code agents with fixed roles do most of the work; the maintainer sets direction
-and merges.
+Claude Code agents with fixed roles do most of the work. The maintainer sets direction
+and approves releases. The lead merges a slice's pull request after the verifier's PASS
+and green CI, by the maintainer's standing authorization
+([ADR 0006](adr/0006-agent-roles-and-slice-loop.md), amendment 3).
 
 ## One slice
 

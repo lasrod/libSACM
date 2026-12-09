@@ -9,6 +9,7 @@ comes first, then clarity.
 - **Changes:** send a pull request against `main`. It is merged when the gate below
   passes and the maintainer accepts it.
 - **Vulnerabilities:** report them privately, as [SECURITY.md](SECURITY.md) says.
+- **Who decides:** [GOVERNANCE.md](GOVERNANCE.md) has the roles and how decisions are made.
 
 ## Before you start
 
@@ -147,7 +148,9 @@ change.
 
 Claude Code agents develop most of this repository, through the
 [engineering loop](docs/loop.md). Human and agent contributions follow the same rules and
-get the same review.
+pass the same gate. A contributor's pull request is merged when the gate passes and the
+maintainer accepts it. A slice's pull request is merged when the AI verifier passes it and
+CI is green ([GOVERNANCE.md](GOVERNANCE.md)).
 
 ## License
 

@@ -37,6 +37,11 @@
 //!   tracked file, directory or heading, and the `blob/main` and `tree/main`
 //!   URLs of this repository in Markdown and in `crates/*/src/` name a
 //!   tracked file or directory (LIB-DOC-017).
+//! - **Governance and roadmap.** `GOVERNANCE.md` has its sections in order
+//!   and README.md and CONTRIBUTING.md link it (LIB-DOC-018);
+//!   `docs/roadmap.md` opens with its review date and a horizon a year or
+//!   more later, has its sections in order, and README.md links it
+//!   (LIB-DOC-019). Both keep the four-line rule.
 //!
 //! The paragraph classifier is a function over a document's lines; its rules
 //! are pinned by synthetic snippets. Nothing on disk is changed.
@@ -4077,4 +4082,502 @@ fn lib_doc_017_the_link_check_reports_each_kind_of_broken_link() {
         "LIB-DOC-017: the report must list exactly the broken links, by file in tracked order and \
          by line within a file"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Sections and relative links, for LIB-DOC-018 and LIB-DOC-019
+// ---------------------------------------------------------------------------
+
+/// The problems of the level-2 sections of `text`, the document `rel`,
+/// against `sections`: one per section missing, matched exactly, and one if
+/// those present are not in the order of `sections`.
+fn section_problems(rel: &str, text: &str, sections: &[&str]) -> Vec<String> {
+    let headings: Vec<&str> = top_headings(text)
+        .into_iter()
+        .filter(|heading| heading.starts_with("## "))
+        .collect();
+    let mut problems = Vec::new();
+    let mut positions = Vec::new();
+    for section in sections {
+        match headings.iter().position(|heading| heading == section) {
+            Some(position) => positions.push(position),
+            None => problems.push(format!("{rel}: no `{section}` section")),
+        }
+    }
+    if !positions.windows(2).all(|pair| pair[0] < pair[1]) {
+        problems.push(format!(
+            "{rel}: the sections are not in the order {sections:?}"
+        ));
+    }
+    problems
+}
+
+/// Whether the document `doc`, of Markdown `text`, links the repository file
+/// `target` by a relative path from `doc`'s directory (docs/style.md: links
+/// that last).
+fn links_relatively(doc: &str, text: &str, target: &str) -> bool {
+    link_destinations(text)
+        .iter()
+        .any(|dest| resolve_relative(doc, dest).as_deref() == Some(target))
+}
+
+// ---------------------------------------------------------------------------
+// LIB-DOC-018: the governance model and the roles
+// ---------------------------------------------------------------------------
+
+/// The governance model and the roles (LIB-DOC-018).
+const GOVERNANCE: &str = "GOVERNANCE.md";
+
+/// The level-2 sections of the governance document, in order.
+const GOVERNANCE_SECTIONS: [&str; 3] = ["## Decisions", "## Roles", "## Continuity"];
+
+/// The documents that must link the governance document.
+const GOVERNANCE_LINKED_FROM: [&str; 2] = ["README.md", "CONTRIBUTING.md"];
+
+/// The problems of the governance document, of text `governance` (`None` if
+/// it is missing), and of its links from README.md and CONTRIBUTING.md, of
+/// texts `readme` and `contributing`: one per missing item.
+fn governance_problems(governance: Option<&str>, readme: &str, contributing: &str) -> Vec<String> {
+    let mut problems = match governance {
+        None => vec![format!("{GOVERNANCE}: missing")],
+        Some(text) => section_problems(GOVERNANCE, text, &GOVERNANCE_SECTIONS),
+    };
+    for (doc, text) in GOVERNANCE_LINKED_FROM
+        .into_iter()
+        .zip([readme, contributing])
+    {
+        if !links_relatively(doc, text, GOVERNANCE) {
+            problems.push(format!("{doc}: no link to {GOVERNANCE}"));
+        }
+    }
+    problems
+}
+
+#[test]
+fn lib_doc_018_governance_has_its_sections_and_is_linked() {
+    let governance = read_optional(GOVERNANCE);
+    let mut problems = governance_problems(
+        governance.as_deref(),
+        &read("README.md"),
+        &read("CONTRIBUTING.md"),
+    );
+    if let Some(text) = &governance {
+        problems.extend(long_block_problems(GOVERNANCE, &markdown_lines(text)));
+    }
+    assert!(
+        problems.is_empty(),
+        "LIB-DOC-018: {GOVERNANCE} must exist with the sections {GOVERNANCE_SECTIONS:?} in that \
+         order, no prose paragraph or list item in it may run over {MAX_LINES} display lines \
+         (docs/style.md), and {GOVERNANCE_LINKED_FROM:?} must each link it by a relative path. \
+         Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_doc_018_the_governance_check_reports_each_problem() {
+    let good = "# Governance\n\nWho decides.\n\n## Decisions\n\nD.\n\n### A sub-section\n\n\
+                ## Roles\n\nR.\n\n## Continuity\n\nC.\n";
+    let readme = "# libSACM\n\nSee [governance](GOVERNANCE.md).\n";
+    let contributing = "Read [how decisions are made](./GOVERNANCE.md#decisions).\n";
+    assert_eq!(
+        governance_problems(Some(good), readme, contributing),
+        Vec::<String>::new(),
+        "LIB-DOC-018: a document with the three sections in order, linked relatively from both \
+         files (with `./` and a fragment), has no problem"
+    );
+
+    let out_of_order = good
+        .replace("## Roles", "## SWAP")
+        .replace("## Continuity", "## Roles")
+        .replace("## SWAP", "## Continuity");
+    let cases: [(&str, Option<String>, &str, &str, String); 8] = [
+        (
+            "a missing document",
+            None,
+            readme,
+            contributing,
+            format!("{GOVERNANCE}: missing"),
+        ),
+        (
+            "a missing section",
+            Some(good.replace("## Roles", "## People")),
+            readme,
+            contributing,
+            format!("{GOVERNANCE}: no `## Roles` section"),
+        ),
+        (
+            "a section at level 3, not 2",
+            Some(good.replace("## Continuity", "### Continuity")),
+            readme,
+            contributing,
+            format!("{GOVERNANCE}: no `## Continuity` section"),
+        ),
+        (
+            "a section heading only inside a code fence",
+            Some(good.replace("## Decisions", "```text\n## Decisions\n```")),
+            readme,
+            contributing,
+            format!("{GOVERNANCE}: no `## Decisions` section"),
+        ),
+        (
+            "sections out of order",
+            Some(out_of_order),
+            readme,
+            contributing,
+            format!("{GOVERNANCE}: the sections are not in the order {GOVERNANCE_SECTIONS:?}"),
+        ),
+        (
+            "README.md naming the file in a code span, not a link",
+            Some(good.to_owned()),
+            "See `GOVERNANCE.md`.\n",
+            contributing,
+            format!("README.md: no link to {GOVERNANCE}"),
+        ),
+        (
+            "README.md linking another file",
+            Some(good.to_owned()),
+            "See [governance](docs/GOVERNANCE.md).\n",
+            contributing,
+            format!("README.md: no link to {GOVERNANCE}"),
+        ),
+        (
+            "CONTRIBUTING.md without a link",
+            Some(good.to_owned()),
+            readme,
+            "Open a pull request.\n",
+            format!("CONTRIBUTING.md: no link to {GOVERNANCE}"),
+        ),
+    ];
+    for (what, governance, readme, contributing, problem) in cases {
+        assert_eq!(
+            governance_problems(governance.as_deref(), readme, contributing),
+            [problem],
+            "LIB-DOC-018: {what} must be reported, once, and nothing else"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-DOC-019: the one-year roadmap
+// ---------------------------------------------------------------------------
+
+/// The roadmap (LIB-DOC-019).
+const ROADMAP: &str = "docs/roadmap.md";
+
+/// The level-2 sections of the roadmap, in order.
+const ROADMAP_SECTIONS: [&str; 2] = ["## Planned", "## Not planned"];
+
+/// The fewest days the roadmap's horizon may lie after its review date.
+const MIN_HORIZON_DAYS: i64 = 365;
+
+/// The days from 1970-01-01 to the proleptic Gregorian date `year`-`month`-
+/// `day` (H. Hinnant's `days_from_civil`); the date must be valid.
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let month_from_march = (month + 9) % 12;
+    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// The date `YYYY-MM-DD` as days from 1970-01-01, or `None` if `text` is not
+/// a valid date in that form.
+fn parse_date(text: &str) -> Option<i64> {
+    let bytes = text.as_bytes();
+    if bytes.len() != 10 || !text.is_ascii() || bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let number = |from: usize, to: usize| -> Option<i64> {
+        let digits = &text[from..to];
+        if digits.bytes().all(|b| b.is_ascii_digit()) {
+            digits.parse().ok()
+        } else {
+            None
+        }
+    };
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    (1..=days_in_month)
+        .contains(&day)
+        .then(|| days_from_civil(year, month, day))
+}
+
+/// The date of the line `<label>: YYYY-MM-DD`, a trailing `.` optional, as
+/// days from 1970-01-01; `None` for any other line.
+fn dated_line(line: &str, label: &str) -> Option<i64> {
+    let date = line.trim().strip_prefix(label)?.strip_prefix(':')?.trim();
+    parse_date(date.strip_suffix('.').unwrap_or(date))
+}
+
+/// The opening paragraph of a Markdown text: its first run of non-blank lines
+/// that are not headings, each trimmed.
+fn opening_paragraph(text: &str) -> Vec<&str> {
+    text.lines()
+        .map(str::trim)
+        .skip_while(|line| line.is_empty() || is_heading(line))
+        .take_while(|line| !line.is_empty() && !is_heading(line))
+        .collect()
+}
+
+/// The problems of the roadmap, of text `roadmap` (`None` if it is missing),
+/// and of its link from README.md, of text `readme`: one per missing item.
+fn roadmap_problems(roadmap: Option<&str>, readme: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    match roadmap {
+        None => problems.push(format!("{ROADMAP}: missing")),
+        Some(text) => {
+            let opening = opening_paragraph(text);
+            let reviewed = opening
+                .first()
+                .and_then(|line| dated_line(line, "Reviewed"));
+            let horizon = opening.iter().find_map(|line| dated_line(line, "Horizon"));
+            if reviewed.is_none() {
+                problems.push(format!(
+                    "{ROADMAP}: the opening paragraph does not start with a \
+                     `Reviewed: YYYY-MM-DD` line"
+                ));
+            }
+            if horizon.is_none() {
+                problems.push(format!(
+                    "{ROADMAP}: the opening paragraph has no `Horizon: YYYY-MM-DD` line"
+                ));
+            }
+            if let (Some(reviewed), Some(horizon)) = (reviewed, horizon) {
+                let days = horizon - reviewed;
+                if days < MIN_HORIZON_DAYS {
+                    problems.push(format!(
+                        "{ROADMAP}: the horizon is {days} days after the review date, fewer \
+                         than {MIN_HORIZON_DAYS}"
+                    ));
+                }
+            }
+            problems.extend(section_problems(ROADMAP, text, &ROADMAP_SECTIONS));
+        }
+    }
+    if !links_relatively("README.md", readme, ROADMAP) {
+        problems.push(format!("README.md: no link to {ROADMAP}"));
+    }
+    problems
+}
+
+#[test]
+fn lib_doc_019_the_roadmap_has_its_sections_horizon_and_link() {
+    let roadmap = read_optional(ROADMAP);
+    let mut problems = roadmap_problems(roadmap.as_deref(), &read("README.md"));
+    if let Some(text) = &roadmap {
+        problems.extend(long_block_problems(ROADMAP, &markdown_lines(text)));
+    }
+    assert!(
+        problems.is_empty(),
+        "LIB-DOC-019: {ROADMAP} must exist, open with a `Reviewed: YYYY-MM-DD` line and a \
+         `Horizon: YYYY-MM-DD` line at least {MIN_HORIZON_DAYS} days after it, have the sections \
+         {ROADMAP_SECTIONS:?} in that order, no prose paragraph or list item in it may run over \
+         {MAX_LINES} display lines (docs/style.md), and README.md must link it by a relative \
+         path. Found: {problems:#?}"
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // one table of cases, read top to bottom
+fn lib_doc_019_the_roadmap_check_reports_each_problem() {
+    // The date reader: day counts across leap years, and invalid dates.
+    assert_eq!(
+        parse_date("1970-01-01"),
+        Some(0),
+        "LIB-DOC-019: 1970-01-01 is day 0"
+    );
+    for (from, to, days) in [
+        ("2025-12-09", "2026-12-09", 365),
+        ("2023-12-09", "2024-12-09", 366),
+        ("2027-03-01", "2028-03-01", 366),
+        ("1999-03-01", "2000-03-01", 366),
+        ("1899-03-01", "1900-03-01", 365),
+    ] {
+        assert_eq!(
+            parse_date(to).zip(parse_date(from)).map(|(t, f)| t - f),
+            Some(days),
+            "LIB-DOC-019: {from} to {to} is {days} days"
+        );
+    }
+    for invalid in [
+        "2027-02-29",
+        "1900-02-29",
+        "2026-13-01",
+        "2026-00-10",
+        "2026-04-31",
+        "2026-12-00",
+        "2026-1-09",
+        "2026/12/09",
+        "2026-12-9x",
+        "+026-12-09",
+    ] {
+        assert_eq!(
+            parse_date(invalid),
+            None,
+            "LIB-DOC-019: `{invalid}` is not a date"
+        );
+    }
+    assert!(
+        parse_date("2000-02-29").is_some() && parse_date("2028-02-29").is_some(),
+        "LIB-DOC-019: 2000-02-29 and 2028-02-29 are dates"
+    );
+
+    let good = "# Roadmap\n\nReviewed: 2026-12-09.\nHorizon: 2027-12-09.\n\nWhat we intend.\n\n\
+                ## Planned\n\n- SACM 2.4.\n\n## Not planned\n\n- A GUI.\n";
+    let readme = "# libSACM\n\nSee the [roadmap](docs/roadmap.md).\n";
+    assert_eq!(
+        roadmap_problems(Some(good), readme),
+        Vec::<String>::new(),
+        "LIB-DOC-019: a roadmap reviewed 2026-12-09 with the horizon 2027-12-09, exactly \
+         {MIN_HORIZON_DAYS} days later, its sections in order and linked from README.md, has no \
+         problem"
+    );
+    for (what, roadmap) in [
+        (
+            "dates without a trailing `.`",
+            good.replace("2026-12-09.", "2026-12-09")
+                .replace("2027-12-09.", "2027-12-09"),
+        ),
+        (
+            "a horizon 365 days later across a leap day",
+            good.replace("2026-12-09", "2027-03-01")
+                .replace("2027-12-09", "2028-02-29"),
+        ),
+        (
+            "a horizon more than a year later",
+            good.replace("2027-12-09", "2028-06-30"),
+        ),
+    ] {
+        assert_eq!(
+            roadmap_problems(Some(&roadmap), readme),
+            Vec::<String>::new(),
+            "LIB-DOC-019: {what} must be accepted"
+        );
+    }
+
+    let no_reviewed = format!(
+        "{ROADMAP}: the opening paragraph does not start with a `Reviewed: YYYY-MM-DD` line"
+    );
+    let no_horizon = format!("{ROADMAP}: the opening paragraph has no `Horizon: YYYY-MM-DD` line");
+    let short = |days: i64| {
+        format!(
+            "{ROADMAP}: the horizon is {days} days after the review date, fewer than \
+             {MIN_HORIZON_DAYS}"
+        )
+    };
+    let out_of_order = good
+        .replace("## Planned", "## SWAP")
+        .replace("## Not planned", "## Planned")
+        .replace("## SWAP", "## Not planned");
+    let cases: Vec<(&str, Option<String>, &str, String)> = vec![
+        (
+            "a missing roadmap",
+            None,
+            readme,
+            format!("{ROADMAP}: missing"),
+        ),
+        (
+            "a missing Reviewed line",
+            Some(good.replace("Reviewed: 2026-12-09.\n", "")),
+            readme,
+            no_reviewed.clone(),
+        ),
+        (
+            "a Reviewed line that is not the first of the opening paragraph",
+            Some(good.replace("Reviewed:", "Intro.\nReviewed:")),
+            readme,
+            no_reviewed.clone(),
+        ),
+        (
+            "a Reviewed line with an invalid date",
+            Some(good.replace("2026-12-09", "2026-02-30")),
+            readme,
+            no_reviewed,
+        ),
+        (
+            "a missing Horizon line",
+            Some(good.replace("Horizon: 2027-12-09.\n", "")),
+            readme,
+            no_horizon.clone(),
+        ),
+        (
+            "a Horizon line after the opening paragraph",
+            Some(good.replace("Horizon: 2027-12-09.\n", "\nHorizon: 2027-12-09.\n")),
+            readme,
+            no_horizon.clone(),
+        ),
+        (
+            "a Horizon line with an invalid date",
+            Some(good.replace("2027-12-09", "2027-02-29")),
+            readme,
+            no_horizon,
+        ),
+        (
+            "a horizon 364 days after the review date",
+            Some(good.replace("2027-12-09", "2027-12-08")),
+            readme,
+            short(364),
+        ),
+        (
+            "a horizon 364 days later across a leap day",
+            Some(
+                good.replace("2026-12-09", "2027-03-01")
+                    .replace("2027-12-09", "2028-02-28"),
+            ),
+            readme,
+            short(364),
+        ),
+        (
+            "a horizon before the review date",
+            Some(good.replace("2027-12-09", "2026-12-01")),
+            readme,
+            short(-8),
+        ),
+        (
+            "a missing Not planned section",
+            Some(good.replace("## Not planned", "## Later")),
+            readme,
+            format!("{ROADMAP}: no `## Not planned` section"),
+        ),
+        (
+            "a missing Planned section",
+            Some(good.replace("## Planned", "## Intended")),
+            readme,
+            format!("{ROADMAP}: no `## Planned` section"),
+        ),
+        (
+            "sections out of order",
+            Some(out_of_order),
+            readme,
+            format!("{ROADMAP}: the sections are not in the order {ROADMAP_SECTIONS:?}"),
+        ),
+        (
+            "README.md naming the roadmap in a code span, not a link",
+            Some(good.to_owned()),
+            "See `docs/roadmap.md`.\n",
+            format!("README.md: no link to {ROADMAP}"),
+        ),
+        (
+            "README.md linking another file",
+            Some(good.to_owned()),
+            "See the [roadmap](roadmap.md).\n",
+            format!("README.md: no link to {ROADMAP}"),
+        ),
+    ];
+    for (what, roadmap, readme, problem) in cases {
+        assert_eq!(
+            roadmap_problems(roadmap.as_deref(), readme),
+            [problem],
+            "LIB-DOC-019: {what} must be reported, once, and nothing else"
+        );
+    }
 }

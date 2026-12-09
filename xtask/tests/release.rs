@@ -739,6 +739,102 @@ fn lib_qa_037_the_docs_date_the_sbom_attestations_from_0_6_0() {
 }
 
 // ---------------------------------------------------------------------------
+// LIB-QA-038: 0.7.0 is the first release with the SBOM scan; the docs date it
+// ---------------------------------------------------------------------------
+
+/// LIB-QA-038: the date the SBOM scan runs from, as the docs name it; the
+/// first letter may be either case ("From 0.7.0, ..." or "... from 0.7.0").
+const SCAN_DATED: [&str; 2] = ["From 0.7.0", "from 0.7.0"];
+
+/// LIB-QA-038: where the threat model `threat_model` and the OWASP mapping
+/// `owasp` do not date the SBOM scan from 0.7.0: the threat model's
+/// `| Release scan |` row, or the mapping's `| 2.8 SBOM is analyzed for risk |`
+/// row, does not name "from 0.7.0"; either page still says "release after
+/// 0.6.0"; or the 2.8 row still marks LIB-QA-038 "(not yet verified)".
+fn sbom_scan_dating_problems(threat_model: &str, owasp: &str) -> Vec<String> {
+    const THREAT_MODEL: &str = "docs/threat-model.md";
+    const OWASP: &str = "docs/security/owasp.md";
+    const RELEASE_SCAN_ROW: &str = "| Release scan |";
+    const ANALYZED_ROW: &str = "| 2.8 SBOM is analyzed for risk |";
+    const STALE: &str = "release after 0.6.0";
+    const UNVERIFIED: &str = "LIB-QA-038 (not yet verified)";
+    let dated = |row: &str| SCAN_DATED.iter().any(|date| row.contains(date));
+    let mut problems = Vec::new();
+
+    if threat_model.contains(STALE) {
+        problems.push(format!("{THREAT_MODEL} still holds {STALE:?}"));
+    }
+    match threat_model
+        .lines()
+        .find(|line| line.starts_with(RELEASE_SCAN_ROW))
+    {
+        None => problems.push(format!(
+            "{THREAT_MODEL} has no table row that starts `{RELEASE_SCAN_ROW}`"
+        )),
+        Some(row) if !dated(row) => problems.push(format!(
+            "{THREAT_MODEL}'s `{RELEASE_SCAN_ROW}` row does not name \"from 0.7.0\": {row:?}"
+        )),
+        Some(_) => {}
+    }
+
+    if owasp.contains(STALE) {
+        problems.push(format!("{OWASP} still holds {STALE:?}"));
+    }
+    match owasp.lines().find(|line| line.starts_with(ANALYZED_ROW)) {
+        None => problems.push(format!(
+            "{OWASP} has no table row that starts `{ANALYZED_ROW}`"
+        )),
+        Some(row) => {
+            if !dated(row) {
+                problems.push(format!(
+                    "{OWASP}'s `{ANALYZED_ROW}` row does not name \"from 0.7.0\": {row:?}"
+                ));
+            }
+            if row.contains(UNVERIFIED) {
+                problems.push(format!(
+                    "{OWASP}'s `{ANALYZED_ROW}` row still marks {UNVERIFIED:?}: {row:?}"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn lib_qa_038_the_docs_date_the_sbom_scan_from_0_7_0() {
+    let threat_model = read("docs/threat-model.md");
+    let owasp = read("docs/security/owasp.md");
+    let problems = sbom_scan_dating_problems(&threat_model, &owasp);
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-038: the docs must date the SBOM scan from 0.7.0, not from the release \
+         after 0.6.0, and mark LIB-QA-038 verified; {} problem(s): {problems:#?}",
+        problems.len()
+    );
+
+    // Control: the 2.8 row's date alone reverted is reported, once.
+    let row = owasp
+        .lines()
+        .find(|line| line.starts_with("| 2.8 SBOM is analyzed for risk |"))
+        .unwrap_or_default();
+    let reverted_row = SCAN_DATED.iter().fold(row.to_owned(), |row, date| {
+        row.replace(date, "with the next release")
+    });
+    assert!(
+        !row.is_empty() && reverted_row != row,
+        "LIB-QA-038: setup: the mapping's 2.8 row names \"from 0.7.0\""
+    );
+    let reverted = owasp.replacen(row, &reverted_row, 1);
+    let problems = sbom_scan_dating_problems(&threat_model, &reverted);
+    assert!(
+        problems.len() == 1
+            && problems[0].contains("`| 2.8 SBOM is analyzed for risk |` row does not name"),
+        "LIB-QA-038: the 2.8 row without \"from 0.7.0\" must be reported once; found \
+         {problems:#?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // LIB-QA-036: each SBOM is scanned for advisories before it is recorded
 // ---------------------------------------------------------------------------
 
