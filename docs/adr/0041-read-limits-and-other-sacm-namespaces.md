@@ -4,7 +4,7 @@
   accounting in D2).
 - Date: 2026-11-19
 - Matrix rows: LIB-SEC-003, LIB-COMPAT-004, LIB-COMPAT-016; LIB-SEC-007 (amendment 2);
-  LIB-COMPAT-024 (amendment 3); LIB-SEC-022 (amendment 4).
+  LIB-COMPAT-024 (amendment 3); LIB-SEC-022 (amendment 4); LIB-SEC-023 (amendment 5).
 - Amends: ADR 0005 B2, ADR 0016 D6 (closed here), ADR 0030 amendment 3 (labels) and ADR 0035 D1.
 
 ## Context
@@ -201,3 +201,46 @@ diagnostics (rejected: a new setting where the one budget of amendment 1 suffice
 bound and changing nothing (rejected: 2.65 GiB from 17.8 MB).
 
 *Amendment 4 status: accepted (the maintainer, 2026-12-08).*
+
+## Amendment 5 (2026-12-09): each kept element counts 240 bytes and each kept attribute 96 (LIB-SEC-023, slice 0121)
+
+Amendment 4 left preserved elements and attributes counted by their namespace text only. Slice
+0121 measured them (a counting allocator, a release build, both modes alike). A kept element takes
+two events of 120 bytes, its start and its end, and a kept attribute 96 bytes, before the slack of
+growing vectors. 32 MiB of preserved `<x>` of 256 attributes each peaked at 935 MiB, and 29 MB of
+preserved elements of five attributes each at 1,115 MiB, where 32 MiB of plain Claims peak at
+766 MiB. The real corpus keeps at most 1,431 elements and 1,529 attributes per file.
+
+- **D14. A fixed cost per kept element and attribute.** Each element that preserved content keeps
+  counts 240 bytes against the budget, and each attribute it keeps 96, besides their namespace text
+  (D2), in both modes. An element is counted at its start tag, with its attributes. An attribute of
+  a SACM element or of `xmi:XMI` is counted at its name. Each is one sum. The first that passes the
+  limit refuses the read there with a new template, `SACM-SEC-003/kept-content`. `kept-namespaces`
+  stays for the namespace text kept apart from them: a subclass type, and the bindings a preserved
+  element gains where it is written. So a read keeps at most 139,810 preserved elements, or 349,525
+  attributes, at the defaults.
+- **D15. Constants.** 240 is two of `size_of::<Event>()`, and 96 is `size_of::<Attr>()`, on a
+  64-bit target in 0.6.0. As in D13, the budget uses constants, not `size_of`; a test pins the
+  sizes on 64-bit targets; the constants are not public.
+- **Unchanged.** Text in preserved content has no fixed cost: it is about one piece per kept
+  element, and its characters are the input's. A namespace binding keeps D2's count, and its copies
+  the node limit. The ids and references derived from preserved content are not counted: 32 MiB of
+  them peaks at 656 MiB, below a plain read. The count never decreases.
+- **Bound.** Whatever fills the budget now costs at most about 120 MiB at the defaults. A read
+  peaks at no more than a plain strict read of its size and about 120 MiB more: at most 862 MiB
+  measured, 1.13 times 32 MiB of plain Claims.
+
+Consequences: breaking, in both modes. Input read today is refused once its preserved content
+passes the budget: 32 MiB of preserved `<x>` of 256 attributes each, at the 1,343rd; 188,508
+preserved `<x/>`, at the 80,274th; 754 Claims of 254 unknown attributes each, at the 123,818th
+attribute. No corpus file comes near: the heaviest keeps 0.6 MB, 1.9% of the budget, so a file of
+its shape is refused from about 4 MB. An application that reads larger files of mostly preserved
+content raises the size limit.
+
+Alternatives considered: the measured live sizes, 250 to 390 bytes: rejected, as in amendment 4;
+they depend on the shape and the allocator. A cost per piece of text: rejected; it changes the
+worst kept document by about 22 MiB. A separate limit on preserved nodes: rejected; a new setting
+where amendment 1's one budget suffices. Stating the bound and changing nothing: rejected; 1.45
+times a plain read from 29 MB, and amendment 1 promises that what a read keeps is counted.
+
+*Amendment 5 status: accepted (the maintainer, 2026-12-09).*

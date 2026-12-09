@@ -9,6 +9,12 @@
 //! template `SACM-SEC-003/kept-text`, argument `max`. So a read keeps at most
 //! `max_input_bytes / 160` diagnostics, 209,715 at the defaults.
 //!
+//! Since slice 0121 each element that preserved content keeps counts 240
+//! bytes too, at its `<`, and each attribute 96, at its name, besides their
+//! namespace text (LIB-SEC-023, ADR 0041 amendment 5, template
+//! `SACM-SEC-003/kept-content`): a preserved `<x/>` counts 240 and then its
+//! diagnostic, and a preserved attribute 96 and then its diagnostic.
+//!
 //! Every input is built from the pinned root start of an ArgumentPackage
 //! (133 bytes with the id `p`) and its end tag, and its length is asserted,
 //! so a change of the input fails here rather than shifting the arithmetic.
@@ -44,11 +50,22 @@ const ROOT_END: &str = "</sacm:ArgumentPackage>";
 /// What each kept diagnostic counts besides its text.
 const DIAGNOSTIC_BYTES: u64 = 160;
 
+/// What each element preserved content keeps counts besides its namespace
+/// text (LIB-SEC-023).
+const ELEMENT_BYTES: u64 = 240;
+
+/// What each attribute preserved content keeps counts besides its namespace
+/// text (LIB-SEC-023).
+const ATTRIBUTE_BYTES: u64 = 96;
+
 /// The default size limit, 32 MiB.
 const DEFAULT_INPUT_BYTES: u64 = 33_554_432;
 
-/// The template of the refusal.
+/// The template of the refusal at a diagnostic.
 const KEPT_TEXT: &str = "SACM-SEC-003/kept-text";
+
+/// The template of the refusal at a kept element or attribute (LIB-SEC-023).
+const KEPT_CONTENT: &str = "SACM-SEC-003/kept-content";
 
 /// The template of each preserved `<x/>`'s diagnostic.
 const ELEMENT_KEPT: &str = "SACM-XMI-003/element-kept";
@@ -132,6 +149,20 @@ fn counts_of(error: &ReadError) -> Vec<(&'static str, Option<u64>)> {
 /// `location`, with the code SACM-SEC-003, the template
 /// `SACM-SEC-003/kept-text`, the one argument `max` and its Display.
 fn assert_kept_text_refusal(what: &str, input: &str, limits: Limits, location: SourceLocation) {
+    assert_budget_refusal(what, input, limits, KEPT_TEXT, location);
+}
+
+/// Asserts that `input`, read under `limits` in both modes alike, is
+/// `LimitExceeded` for the input's size with the limit's value at
+/// `location`, with the code SACM-SEC-003, `template` (`kept-text` or
+/// `kept-content`), the one argument `max` and its Display.
+fn assert_budget_refusal(
+    what: &str,
+    input: &str,
+    limits: Limits,
+    template: &str,
+    location: SourceLocation,
+) {
     let max = limits.max_input_bytes();
     let strict = refusal(what, input, &under(limits, Mode::Strict));
     let tolerant = refusal(what, input, &under(limits, Mode::Tolerant));
@@ -155,7 +186,7 @@ fn assert_kept_text_refusal(what: &str, input: &str, limits: Limits, location: S
     );
     assert_eq!(
         (strict.code().as_str(), strict.template(), strict.location()),
-        ("SACM-SEC-003", KEPT_TEXT, Some(location)),
+        ("SACM-SEC-003", template, Some(location)),
         "{ROW}: {what}: code(), template() and location()"
     );
     assert_eq!(
@@ -163,11 +194,15 @@ fn assert_kept_text_refusal(what: &str, input: &str, limits: Limits, location: S
         [("max", Some(max))],
         "{ROW}: {what}: the arguments"
     );
+    let kept = if template == KEPT_CONTENT {
+        "the elements, attributes and namespace text that preserved content keeps"
+    } else {
+        "the namespace text and diagnostics that the read keeps"
+    };
     assert_eq!(
         strict.to_string(),
         format!(
-            "the namespace text and diagnostics that the read keeps come to more than the size \
-             limit of {max} bytes at line {}, column {}",
+            "{kept} come to more than the size limit of {max} bytes at line {}, column {}",
             location.line(),
             location.column()
         ),
@@ -248,8 +283,8 @@ fn claims_of_unknown_attributes(count: usize) -> String {
 // --- 1. The rule -----------------------------------------------------------------------
 
 /// Size limits and what each does to ten `<x/>`: refuses the read at the
-/// `<` of the nth (0-based) `<x`, or `None`, reads it.
-type Table = [(u64, Option<usize>); 6];
+/// `<` of the nth (0-based) `<x` with a template, or `None`, reads it.
+type Table = [(u64, Option<(usize, &'static str)>); 6];
 
 #[test]
 fn lib_sec_022_each_kept_diagnostic_counts_160_bytes_besides_its_text() {
@@ -257,22 +292,24 @@ fn lib_sec_022_each_kept_diagnostic_counts_160_bytes_besides_its_text() {
         ROOT_START.len() == 133 && empty_elements("p", 0) == format!("{ROOT_START}{ROOT_END}"),
         "{ROW}: setup: the pinned root start"
     );
-    // Each `<x/>` keeps one SACM-XMI-003 diagnostic at its `<`: its text
-    // arguments `element` (`x`), `holder_class` (`ArgumentPackage`) and
-    // `holder_id` (the root's id) and its affected id (the root's id), and
-    // 160 bytes besides. No namespace text: `x` is in no namespace.
+    // Each `<x/>` counts 240 bytes at its `<` as a kept element (LIB-SEC-023,
+    // `kept-content`), then keeps one SACM-XMI-003 diagnostic at its `<`:
+    // its text arguments `element` (`x`), `holder_class` (`ArgumentPackage`)
+    // and `holder_id` (the root's id) and its affected id (the root's id),
+    // and 160 bytes besides (`kept-text`). No namespace text: `x` is in no
+    // namespace.
     let inputs: [(&str, usize, u64, Table); 2] = [
         (
             "p",
             196,
             18,
             [
-                (355, Some(1)),
-                (356, Some(2)),
-                (889, Some(4)),
-                (890, Some(5)),
-                (1_779, Some(9)),
-                (1_780, None),
+                (417, Some((0, KEPT_TEXT))),
+                (418, Some((1, KEPT_CONTENT))),
+                (657, Some((1, KEPT_CONTENT))),
+                (658, Some((1, KEPT_TEXT))),
+                (4_179, Some((9, KEPT_TEXT))),
+                (4_180, None),
             ],
         ),
         (
@@ -280,12 +317,12 @@ fn lib_sec_022_each_kept_diagnostic_counts_160_bytes_besides_its_text() {
             206,
             38,
             [
-                (395, Some(1)),
-                (396, Some(2)),
-                (989, Some(4)),
-                (990, Some(5)),
-                (1_979, Some(9)),
-                (1_980, None),
+                (437, Some((0, KEPT_TEXT))),
+                (438, Some((1, KEPT_CONTENT))),
+                (677, Some((1, KEPT_CONTENT))),
+                (678, Some((1, KEPT_TEXT))),
+                (4_379, Some((9, KEPT_TEXT))),
+                (4_380, None),
             ],
         ),
     ];
@@ -302,22 +339,28 @@ fn lib_sec_022_each_kept_diagnostic_counts_160_bytes_besides_its_text() {
             text,
             "{ROW}: setup: the text of each diagnostic under the root {id:?}"
         );
-        let counted = DIAGNOSTIC_BYTES + text;
+        let counted = ELEMENT_BYTES + DIAGNOSTIC_BYTES + text;
         for (max, refused_at) in table {
             let what = format!("ten <x/> in the root {id:?} under a size limit of {max}");
-            if let Some(n) = refused_at {
-                // The nth (0-based) diagnostic is the first to pass it.
-                let kept = u64::try_from(n).unwrap_or(u64::MAX);
+            if let Some((n, template)) = refused_at {
+                // The nth (0-based) `<x/>` is the first to pass it: at its
+                // 240 (kept-content) or at its diagnostic (kept-text).
+                let kept = u64::try_from(n).unwrap_or(u64::MAX) * counted;
+                let passes_here = if template == KEPT_CONTENT {
+                    kept <= max && kept + ELEMENT_BYTES > max
+                } else {
+                    kept + ELEMENT_BYTES <= max && kept + counted > max
+                };
                 assert!(
-                    kept * counted <= max && (kept + 1) * counted > max,
-                    "{ROW}: setup: {what}: the {n}th <x> is not where the count passes"
+                    passes_here,
+                    "{ROW}: setup: {what}: the {n}th <x> is not where the count passes as {template}"
                 );
                 let location = at_offset(nth_offset(&input, "<x", n));
-                assert_kept_text_refusal(&what, &input, size(max), location);
+                assert_budget_refusal(&what, &input, size(max), template, location);
             } else {
                 assert!(
                     10 * counted <= max,
-                    "{ROW}: setup: {what}: the ten diagnostics pass the limit"
+                    "{ROW}: setup: {what}: the ten elements and diagnostics pass the limit"
                 );
                 assert_reads_with(&what, &input, size(max), 10, ELEMENT_KEPT);
                 // Each is located at its `<x` and affects the root.
@@ -355,35 +398,43 @@ fn lib_sec_022_the_fixed_cost_is_the_size_of_a_diagnostic_on_64_bit_targets() {
 // --- 2. At the defaults ----------------------------------------------------------------
 
 #[test]
-fn lib_sec_022_claims_of_254_unknown_attributes_are_refused_at_the_predicted_diagnostic() {
+fn lib_sec_022_claims_of_254_unknown_attributes_are_refused_at_the_predicted_attribute() {
     let names = attribute_names();
     assert_eq!(
         (
             names.len(),
             names[0].as_str(),
             names[51].as_str(),
-            names[223].as_str(),
+            names[119].as_str(),
             names[253].as_str()
         ),
-        (254, "aa", "aZ", "ep", "eT"),
+        (254, "aa", "aZ", "cp", "eT"),
         "{ROW}: setup: the attribute names"
     );
     // A Claim has `xmi:type`, `xmi:id` and the 254: 256 attributes, the
-    // default attribute limit. Each attribute keeps one SACM-XMI-003
-    // diagnostic at its name: `attribute` (2), `holder_class` (`Claim`, 5),
-    // `holder_id` (`cNNN`, 4) and the affected id (4), and 160 besides.
-    let counted = DIAGNOSTIC_BYTES + 2 + 5 + 4 + 4;
-    assert_eq!(counted, 175, "{ROW}: setup: what each diagnostic counts");
-    // 191,739 x 175 = 33,554,325 <= 33,554,432 < 33,554,500: the 191,740th
-    // diagnostic, index 191,739 = 754 x 254 + 223, the name `ep` of `c754`,
-    // passes the default limit.
-    let kept: u64 = 191_739;
+    // default attribute limit. Each attribute counts 96 bytes at its name as
+    // a kept attribute (LIB-SEC-023, `kept-content`), then keeps one
+    // SACM-XMI-003 diagnostic at its name: `attribute` (2), `holder_class`
+    // (`Claim`, 5), `holder_id` (`cNNN`, 4) and the affected id (4), and 160
+    // besides (`kept-text`).
+    let diagnostic = DIAGNOSTIC_BYTES + 2 + 5 + 4 + 4;
+    let counted = ATTRIBUTE_BYTES + diagnostic;
+    assert_eq!(
+        (diagnostic, counted),
+        (175, 271),
+        "{ROW}: setup: what each diagnostic and each attribute count"
+    );
+    // 123,817 x 271 = 33,554,407 <= 33,554,432 < 33,554,503 = 33,554,407 +
+    // 96: the 123,818th attribute, index 123,817 = 487 x 254 + 119, the name
+    // `cp` of `c487`, passes the default limit as kept content.
+    let kept: u64 = 123_817;
     assert!(
-        kept * counted == 33_554_325
+        kept * counted == 33_554_407
             && kept * counted <= DEFAULT_INPUT_BYTES
-            && (kept + 1) * counted == 33_554_500
-            && kept == 754 * 254 + 223,
-        "{ROW}: setup: the diagnostic where the count passes the default limit"
+            && kept * counted + ATTRIBUTE_BYTES == 33_554_503
+            && kept * counted + ATTRIBUTE_BYTES > DEFAULT_INPUT_BYTES
+            && kept == 487 * 254 + 119,
+        "{ROW}: setup: the attribute where the count passes the default limit"
     );
     let input = claims_of_unknown_attributes(1_000);
     assert_eq!(
@@ -391,52 +442,61 @@ fn lib_sec_022_claims_of_254_unknown_attributes_are_refused_at_the_predicted_dia
         1_578_156,
         "{ROW}: setup: the size of 1,000 Claims"
     );
-    let claim = nth_offset(&input, "xmi:id=\"c754\"", 0);
+    let claim = nth_offset(&input, "xmi:id=\"c487\"", 0);
     let name = claim
         + input[claim..]
-            .find(" ep=\"\"")
-            .unwrap_or_else(|| panic!("{ROW}: setup: c754 has no attribute ep"))
+            .find(" cp=\"\"")
+            .unwrap_or_else(|| panic!("{ROW}: setup: c487 has no attribute cp"))
         + 1;
     let location = at_offset(name);
     assert_eq!(
         location,
-        at_offset(1_191_336),
-        "{ROW}: setup: the name ep of c754 is at line 1, column 1,191,337"
+        at_offset(769_386),
+        "{ROW}: setup: the name cp of c487 is at line 1, column 769,387"
     );
-    assert_kept_text_refusal(
+    assert_budget_refusal(
         "1,000 Claims of 254 unknown attributes at the defaults",
         &input,
         Limits::default(),
+        KEPT_CONTENT,
         location,
     );
     drop(input);
-    // The first 754 Claims keep 191,516 diagnostics, 33,515,300 bytes.
-    let input = claims_of_unknown_attributes(754);
+    // The first 487 Claims keep 123,698 attributes and diagnostics,
+    // 33,522,158 bytes.
     assert_eq!(
-        input.len(),
-        1_189_968,
-        "{ROW}: setup: the size of 754 Claims"
+        487 * 254 * counted,
+        33_522_158,
+        "{ROW}: setup: what 487 Claims keep"
     );
+    let input = claims_of_unknown_attributes(487);
+    assert_eq!(input.len(), 768_642, "{ROW}: setup: the size of 487 Claims");
     assert_reads_with(
-        "754 Claims of 254 unknown attributes at the defaults",
+        "487 Claims of 254 unknown attributes at the defaults",
         &input,
         Limits::default(),
-        191_516,
+        123_698,
         ATTRIBUTE_KEPT,
     );
 }
 
 #[test]
 fn lib_sec_022_preserved_empty_elements_are_refused_at_the_predicted_diagnostic() {
-    // 188,508 x 178 = 33,554,424 <= 33,554,432 < 33,554,602: the 188,509th
-    // `<x`, index 188,508, passes the default limit. 999,998 `<x/>`, the root
-    // and the document are the default node limit, 1,000,000.
-    let counted = DIAGNOSTIC_BYTES + 18;
-    let kept: u64 = 188_508;
+    // Each `<x/>` counts 240 as a kept element (LIB-SEC-023), then 178 for
+    // its diagnostic: 418. 80,273 x 418 = 33,554,114, and 33,554,114 + 240 =
+    // 33,554,354 <= 33,554,432 < 33,554,532 = 33,554,354 + 178: the 80,274th
+    // `<x`'s diagnostic, index 80,273, passes the default limit. 999,998
+    // `<x/>`, the root and the document are the default node limit,
+    // 1,000,000.
+    let diagnostic = DIAGNOSTIC_BYTES + 18;
+    let counted = ELEMENT_BYTES + diagnostic;
+    let kept: u64 = 80_273;
     assert!(
-        kept * counted == 33_554_424
-            && kept * counted <= DEFAULT_INPUT_BYTES
-            && (kept + 1) * counted == 33_554_602,
+        kept * counted == 33_554_114
+            && kept * counted + ELEMENT_BYTES == 33_554_354
+            && kept * counted + ELEMENT_BYTES <= DEFAULT_INPUT_BYTES
+            && (kept + 1) * counted == 33_554_532
+            && (kept + 1) * counted > DEFAULT_INPUT_BYTES,
         "{ROW}: setup: the diagnostic where the count passes the default limit"
     );
     let input = empty_elements("p", 999_998);
@@ -445,11 +505,11 @@ fn lib_sec_022_preserved_empty_elements_are_refused_at_the_predicted_diagnostic(
         4_000_148,
         "{ROW}: setup: the size of 999,998 <x/>"
     );
-    let location = at_offset(nth_offset(&input, "<x", 188_508));
+    let location = at_offset(nth_offset(&input, "<x", 80_273));
     assert_eq!(
         location,
-        at_offset(754_165),
-        "{ROW}: setup: the 188,509th <x is at line 1, column 754,166"
+        at_offset(321_225),
+        "{ROW}: setup: the 80,274th <x is at line 1, column 321,226"
     );
     assert_kept_text_refusal(
         "999,998 preserved <x/> at the defaults",
@@ -458,17 +518,17 @@ fn lib_sec_022_preserved_empty_elements_are_refused_at_the_predicted_diagnostic(
         location,
     );
     drop(input);
-    let input = empty_elements("p", 188_508);
+    let input = empty_elements("p", 80_273);
     assert_eq!(
         input.len(),
-        754_188,
-        "{ROW}: setup: the size of 188,508 <x/>"
+        321_248,
+        "{ROW}: setup: the size of 80,273 <x/>"
     );
     assert_reads_with(
-        "188,508 preserved <x/> at the defaults",
+        "80,273 preserved <x/> at the defaults",
         &input,
         Limits::default(),
-        188_508,
+        80_273,
         ELEMENT_KEPT,
     );
 }
@@ -485,18 +545,20 @@ fn lib_sec_022_an_info_diagnostic_with_no_text_or_affected_id_counts_160() {
     assert_eq!(input.len(), 198, "{ROW}: setup: the size of the input");
     // The empty `xmi:version` keeps one SACM-XMI-011 Info: its text argument
     // `value` is empty and it affects no id, so it counts 160 and no text.
-    // Each `<x/>` then keeps one SACM-XMI-003 diagnostic: 160 and 18 of
-    // text (`x`, `ArgumentPackage`, `p` and the affected `p`).
+    // Each `<x/>` then counts 240 as a kept element (LIB-SEC-023) and keeps
+    // one SACM-XMI-003 diagnostic: 160 and 18 of text (`x`,
+    // `ArgumentPackage`, `p` and the affected `p`).
     let info = DIAGNOSTIC_BYTES;
     let element = DIAGNOSTIC_BYTES + 1 + 15 + 1 + 1;
     assert!(
         info == 160 && element == 178,
         "{ROW}: setup: what each diagnostic counts"
     );
-    // 160 + 178 = 338 passes 337 at the first `<x`; 160 + 2 x 178 = 516
-    // passes 515 at the second and reads under 516.
+    // 160 + 240 + 178 = 578 passes 577 at the first `<x`'s diagnostic;
+    // 160 + 2 x (240 + 178) = 996 passes 995 at the second's and reads
+    // under 996.
     assert!(
-        info + element == 338 && info + 2 * element == 516,
+        info + ELEMENT_BYTES + element == 578 && info + 2 * (ELEMENT_BYTES + element) == 996,
         "{ROW}: setup: where the count passes"
     );
     let first = nth_offset(input, "<x/>", 0);
@@ -507,20 +569,20 @@ fn lib_sec_022_an_info_diagnostic_with_no_text_or_affected_id_counts_160() {
         "{ROW}: setup: the <x/> are at line 1, columns 158 and 162"
     );
     assert_kept_text_refusal(
-        "an empty xmi:version and two <x/> under a size limit of 337",
+        "an empty xmi:version and two <x/> under a size limit of 577",
         input,
-        size(337),
+        size(577),
         at_offset(first),
     );
     assert_kept_text_refusal(
-        "an empty xmi:version and two <x/> under a size limit of 515",
+        "an empty xmi:version and two <x/> under a size limit of 995",
         input,
-        size(515),
+        size(995),
         at_offset(second),
     );
-    let what = "an empty xmi:version and two <x/> under a size limit of 516";
+    let what = "an empty xmi:version and two <x/> under a size limit of 996";
     for mode in MODES {
-        let output = read_ok(what, input, &under(size(516), mode));
+        let output = read_ok(what, input, &under(size(996), mode));
         let diagnostics = output.diagnostics();
         assert_eq!(
             diagnostics.len(),

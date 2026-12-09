@@ -779,9 +779,13 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// (LIB-SEC-003, LIB-SEC-007). A breach is [`ReadError::LimitExceeded`]
 /// (SACM-SEC-003).
 ///
-/// The limits bound what a read keeps. Preserved elements and attributes are
-/// counted by their namespace text only, not by the structures that hold them
-/// (LIB-SEC-023), so the peaks below depend on the input's shape.
+/// The limits bound what a read keeps, preserved elements and attributes included (LIB-SEC-023,
+/// ADR 0041 amendment 5), so whatever fills the budget, a read at the defaults peaks at no more
+/// than a plain strict read of its size and about 120 MiB more.
+///
+/// The worst measured, 32 MiB of Claims and preserved content up to the budget, peaked at
+/// 862 MiB, 1.13 times 32 MiB of plain Claims (766 MiB), and 32 MiB of preserved content alone
+/// at 448 MiB (a counting allocator, 2026-12-09).
 ///
 /// | Limit | Default | Checked |
 /// |---|---|---|
@@ -810,9 +814,16 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// - **One budget for what a read keeps** besides the parsed tree, against the
 ///   size limit (ADR 0041 amendment 1). The read is refused at the element,
 ///   attribute or diagnostic where the budget passes the limit.
-/// - **Kept namespace text** (`SACM-SEC-003/kept-namespaces`): each namespace URI
-///   of a kept name, and `prefix + URI + 10` for each binding preserved content
-///   keeps, counted as each element or attribute is kept.
+/// - **Kept content** (`SACM-SEC-003/kept-content`): 240 bytes for each element preserved
+///   content keeps and 96 for each attribute, about the size of what holds each, and the
+///   namespace URIs their names hold and `prefix + URI + 10` for each binding an element declares.
+/// - **Counted as one sum** as each element, with its attributes, or each attribute is kept. So
+///   a read keeps at most 139,810 preserved elements, or 349,525 attributes, at the defaults
+///   (LIB-SEC-023, ADR 0041 amendment 5).
+/// - **Kept namespace text** (`SACM-SEC-003/kept-namespaces`): the namespace of a
+///   subclass type (LIB-COMPAT-017), and `prefix + URI + 10` for each binding a
+///   preserved element gains where it is written (LIB-COMPAT-022), counted where
+///   it is added.
 /// - **Kept diagnostics** (`SACM-SEC-003/kept-text`): 160 bytes for each
 ///   diagnostic the read emits, and the bytes of its text arguments and of its
 ///   affected ids, counted as one sum where it is emitted (LIB-SEC-022, ADR 0041
@@ -823,24 +834,26 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///   diagnostics take at most about seven times what the budget counts for them.
 ///
 /// The peak memory of a read at the defaults, the input included, was measured
-/// (2026-12-08: a release build, rustc 1.100, Windows 11, an AMD Ryzen 9 8945HS
+/// (2026-12-09: a release build, rustc 1.100, Windows 11, an AMD Ryzen 9 8945HS
 /// with 31 GiB; the process's `PeakWorkingSet64`, read through PowerShell).
 ///
 /// | Input | Peak | Time |
 /// |---|---|---|
-/// | strict: a flat ArgumentPackage of 341,176 named Claims, 98 bytes each: 33.4 MB | 836 MiB | 2.4 to 2.5 s |
-/// | strict: 754 Claims, each with 254 unknown attributes, whose 191,516 diagnostics are the most the budget keeps in whole Claims of that shape: 1.2 MB | 175 MiB | 0.32 to 0.40 s |
-/// | tolerant: 188,508 preserved `<x/>`, the most the budget keeps: 754,188 bytes | 254 MiB | 0.45 to 0.48 s |
-/// | tolerant: 22,549 preserved `<x>` of 256 attributes each, up to the size limit: 33.6 MB | 1081 MiB | 3.1 to 3.3 s |
-/// | strict: a root with 255 bindings whose 3,905 Claims declare one more each, up to the namespace-copy limit: 281,647 bytes | 15 MiB | 0.28 to 0.31 s |
+/// | strict: a flat ArgumentPackage of 341,176 named Claims, 98 bytes each: 33.4 MB | 836 MiB | 2.9 to 4.1 s |
+/// | strict: 487 Claims, each with 254 unknown attributes, the most the budget keeps in whole Claims of that shape: 768,642 bytes | 115 MiB | 0.23 to 0.28 s |
+/// | tolerant: 80,273 preserved `<x/>`, the most the budget keeps: 321,248 bytes | 111 MiB | 0.21 to 0.24 s |
+/// | tolerant: one preserved `<x>` holding 99,863 `<y a=""/>` each followed by `t`, the most the budget keeps of that shape: 998,793 bytes | 124 MiB | 0.12 to 0.14 s |
+/// | tolerant: 21,788 preserved `<x>` of 256 attributes each, up to the size limit, refused at the 1,343rd: 33.6 MB | 460 MiB | 3.4 to 4.2 s |
+/// | strict: a root with 255 bindings whose 3,905 Claims declare one more each, up to the namespace-copy limit: 282,108 bytes | 15 MiB | 0.36 to 0.41 s |
 ///
 /// - **Diagnostics.** The second and third are mostly their SACM-XMI-003
 ///   diagnostics; a test bounds each at 320 MiB besides the input (LIB-SEC-022).
 ///   Before 0.6.0 a diagnostic's fixed size was not counted, and 999,998
-///   preserved `<x/>` (4 MB) read at 1,326 MiB; now the 188,509th is refused.
-/// - **Preserved content.** The fourth is mostly the kept elements and
-///   attributes, which the budget counts by their namespace text only
-///   (LIB-SEC-023).
+///   preserved `<x/>` (4 MB) read at 1,326 MiB; now the 80,274th is refused.
+/// - **Preserved content.** The fourth is mostly its kept elements and text; a
+///   test bounds it at 160 MiB besides the input (LIB-SEC-023). The fifth is
+///   refused after 2 MB, so its peak is the parsed tree; 0.6.0 read it at
+///   1,046 MiB.
 /// - **Less memory than that?** An application that reads untrusted files sets
 ///   lower limits.
 ///
@@ -1053,8 +1066,8 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///   [`locations`](ReadError::locations) even if it does not conform itself.
 /// - **Nowhere to be kept.** Content on or beside the roots that no element can
 ///   hold is `Unsupported`.
-/// - **The budget.** Kept namespace text and kept diagnostics count against the
-///   size limit as [Limits](#limits) says (`LimitExceeded`).
+/// - **The budget.** Kept content, namespace text and diagnostics count against
+///   the size limit as [Limits](#limits) says (`LimitExceeded`).
 ///
 /// The refusals. A tolerant read gives only those marked both; it keeps every
 /// other construct, with a Warning (see [Diagnostics](#diagnostics)):
@@ -2261,8 +2274,8 @@ pub enum ReadError {
         ///
         /// - **Depth, bindings in scope or namespace copies:** the `<` of the
         ///   element.
-        /// - **Kept namespace text:** the `<` of the preserved element, or the
-        ///   name of the preserved attribute.
+        /// - **Kept content or namespace text:** the `<` of the preserved
+        ///   element, or the name of the preserved attribute.
         /// - **Kept diagnostics:** where the diagnostic is located.
         location: Option<SourceLocation>,
         /// The template and arguments of the refusal's message.

@@ -1053,7 +1053,12 @@ fn lib_compat_022_completed_bindings_count_against_the_size_limit() {
          xmi:id=\"case\"{bindings}><argumentPackage xmi:id=\"args\">{preserved}\
          </argumentPackage></sacm:AssuranceCasePackage>"
     );
-    let max = 100_000_u64;
+    // Since slice 0121 each preserved element counts 240 bytes besides its
+    // namespace text (LIB-SEC-023, ADR 0041 amendment 5): 150,000 leaves the
+    // proxy form room for its 200 elements, and refuses it where `args` gains
+    // the bindings of `case`; the nested form counts them with each element,
+    // as one sum (`kept-content`).
+    let max = 150_000_u64;
     for input in [&proxy, &nested] {
         assert!(
             u64::try_from(input.len()).unwrap_or(u64::MAX) < max / 4,
@@ -1071,11 +1076,11 @@ fn lib_compat_022_completed_bindings_count_against_the_size_limit() {
             error,
             ReadError::LimitExceeded {
                 limit: Limit::InputBytes,
-                max: 100_000,
+                max: 150_000,
                 ..
             }
         ),
-        "{ROW}: {what}: not LimitExceeded for the input bytes at 100,000: {error:?}"
+        "{ROW}: {what}: not LimitExceeded for the input bytes at 150,000: {error:?}"
     );
     assert_eq!(
         (error.code().as_str(), error.template(), error.location()),
@@ -1098,15 +1103,15 @@ fn lib_compat_022_completed_bindings_count_against_the_size_limit() {
             error,
             ReadError::LimitExceeded {
                 limit: Limit::InputBytes,
-                max: 100_000,
+                max: 150_000,
                 ..
             }
         ),
-        "{ROW}: {what}: not LimitExceeded for the input bytes at 100,000: {error:?}"
+        "{ROW}: {what}: not LimitExceeded for the input bytes at 150,000: {error:?}"
     );
     assert_eq!(
         (error.code().as_str(), error.template()),
-        ("SACM-SEC-003", "SACM-SEC-003/kept-namespaces"),
+        ("SACM-SEC-003", "SACM-SEC-003/kept-content"),
         "{ROW}: {what}: the code and template of the refusal: {error}"
     );
 

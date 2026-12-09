@@ -11194,7 +11194,7 @@ code = ["crates/sacm/src/xmi/limits.rs", "crates/sacm/src/xmi/roots.rs", "crates
 tests = [
   "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_each_kept_diagnostic_counts_160_bytes_besides_its_text",
   "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_the_fixed_cost_is_the_size_of_a_diagnostic_on_64_bit_targets",
-  "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_claims_of_254_unknown_attributes_are_refused_at_the_predicted_diagnostic",
+  "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_claims_of_254_unknown_attributes_are_refused_at_the_predicted_attribute",
   "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_preserved_empty_elements_are_refused_at_the_predicted_diagnostic",
   "crates/sacm/tests/diagnostic_budget.rs::lib_sec_022_an_info_diagnostic_with_no_text_or_affected_id_counts_160",
   "crates/sacm/tests/diagnostic_budget_memory.rs::lib_sec_022_reads_whose_diagnostics_fill_the_budget_peak_within_320_mib",
@@ -11208,18 +11208,35 @@ acceptance = [
   "`lib_sec_022_reads_whose_diagnostics_fill_the_budget_peak_within_320_mib` (`tests/diagnostic_budget_memory.rs`, counting allocator, the file's only test): the two accepted inputs above, read at the defaults strict then tolerant, the Claims first, each peak at most 335,544,320 bytes above the live bytes before the read, the input built before it.",
   "Docs: `xmi::read` (\"# Limits\") and `Limits` state the rule and 209,715, and the peak table is re-measured with the two inputs above and 22,549 preserved `<x>` of 256 attributes; `docs/threat-model.md`, `docs/security/owasp.md` (V15.2.2 Met) and the F16 disposition name this row; ADR 0041 amendment 4; CHANGELOG Breaking. LIB-SEC-003's tests that count diagnostics move by 160 per diagnostic and pass.",
 ]
-notes = "Breaking, for 0.6.0. The structures that hold preserved content are not counted: LIB-SEC-023. Design: slice 0117 (saved by the lead in target/slice-0117-design.md)."
+notes = "Breaking, for 0.6.0. The structures that hold preserved content are not counted: LIB-SEC-023. Design: slice 0117 (saved by the lead in target/slice-0117-design.md). The numbers in the acceptance are 0.6.0's: since LIB-SEC-023 (slice 0121, ADR 0041 amendment 5) a preserved element and attribute count too, so its tests pin the amended totals (the Claims test, renamed `…_at_the_predicted_attribute`, is refused with `kept-content`)."
 
 [[row]]
 id = "LIB-SEC-023"
 area = "SEC"
 milestone = "M9"
 title = "What preserved content takes is counted in the read budget"
-requirement = "A read counts, against the size limit, a fixed cost for each element and attribute that preserved content keeps, besides the namespace text it counts today, in both modes, so that a read of preserved content at the default limits peaks at no more than a stated bound, recorded in `xmi::read` (\"# Limits\"). Measure first: what a kept element and a kept attribute take, and how much the real corpus keeps."
-source = "slice 0117 measurement (2026-12-08, `target/scratch/f16-measure`, counting allocator, release build): 22,549 preserved `<x>` of 256 attributes each, 33.6 MB, peaked at 966 MiB with 550 MiB of document, about 100 bytes per kept attribute and 520 per kept element; 32 MiB of plain strict Claims peaked at 671 MiB; ADR 0041 amendments 1 and 4; OWASP ASVS 5.0 V15.2.2"
+requirement = "A read counts, against the size limit, 240 bytes for each element that preserved content keeps and 96 for each attribute, besides their namespace text, as one sum where each is kept, in both modes (ADR 0041 amendment 5), refusing the first that passes the limit with `SACM-SEC-003/kept-content`; so a read at the default limits peaks at no more than a plain strict read of its size and about 120 MiB more, a bound stated in `xmi::read` (\"# Limits\")."
+source = "slice 0121 measurement (2026-12-09, `target/scratch/s0121`, counting allocator, release build): a kept element is two 120-byte events, a kept attribute 96 bytes; 21,788 preserved `<x>` of 256 attributes each (33.6 MB) peaked at 935 MiB, and 999,000 preserved elements of five attributes each (29 MB) at 1,115 MiB, where 32 MiB of plain strict Claims peak at 766 MiB; the corpus keeps at most 1,431 elements and 1,529 attributes per file; ADR 0041 amendments 1, 4 and 5; OWASP ASVS 5.0 V15.2.2"
 kind = "security"
-status = "planned"
+status = "implemented"
 depends_on = ["LIB-SEC-022", "LIB-COMPAT-003"]
+code = ["crates/sacm/src/xmi/limits.rs", "crates/sacm/src/xmi/preserve.rs", "crates/sacm/src/xmi/roots.rs", "crates/sacm/src/diagnostic/template.rs", "crates/sacm/src/xmi.rs", "docs/sacm/diagnostics.md", "docs/adr/0041-read-limits-and-other-sacm-namespaces.md", "docs/threat-model.md", "docs/security/owasp.md"]
+tests = [
+  "crates/sacm/tests/preserved_budget.rs::lib_sec_023_each_kept_element_counts_240_bytes_and_each_kept_attribute_96",
+  "crates/sacm/tests/preserved_budget.rs::lib_sec_023_each_attribute_kept_on_a_sacm_element_counts_96_bytes",
+  "crates/sacm/tests/preserved_budget.rs::lib_sec_023_text_and_bindings_have_no_fixed_cost",
+  "crates/sacm/tests/preserved_budget.rs::lib_sec_023_preserved_content_is_refused_at_the_predicted_element_at_the_defaults",
+  "crates/sacm/tests/preserved_budget.rs::lib_sec_023_an_xmi_attribute_in_emf_s_namespace_counts_96_bytes",
+  "crates/sacm/tests/preserved_budget_memory.rs::lib_sec_023_reads_whose_preserved_content_fills_the_budget_peak_within_160_mib",
+]
+acceptance = [
+  "Each element of preserved content counts 240 bytes plus 96 per attribute plus its namespace text, as one sum at its `<`; each attribute kept on a SACM element or `xmi:XMI` counts 96 plus its namespace text at its name. Text, namespace declarations and derived ids have no fixed cost. Both modes give the same refusal (`==`). Exact boundaries, from the slice brief `docs/slices/0121-kept-content-budget.md` (\"Acceptance details\" 1 to 3) (inputs E, A, A2, H, T and N on the pinned 133-byte root of `diagnostic_budget.rs`): each limit gives the stated template and column, and one byte more the next outcome.",
+  "A refusal is `ReadError::LimitExceeded { limit: Limit::InputBytes, .. }` with the new template `SACM-SEC-003/kept-content`, arguments `[max]`, Display `the elements, attributes and namespace text that preserved content keeps come to more than the size limit of <max> bytes at line <l>, column <c>`; `kept-namespaces` stays for a subclass type and bindings a preserved element gains where it is written. The catalog, `catalog.json` and `docs/sacm/diagnostics.md` list it.",
+  "At the default limits, both modes: 99,863 preserved `<y a=\"\"/>t` in one `<x>` (998,793 bytes) read and 99,864 are refused at column 998,767; 1,342 preserved `<x>` of 256 attributes read and the 1,343rd is refused at column 2,066,814; the 21,788-`<x>` input of 33.6 MB is refused at the same column.",
+  "The two accepted inputs above, read strictly and tolerantly, peak at no more than 160 MiB besides the input (`crates/sacm/tests/preserved_budget_memory.rs`).",
+  "The fixed costs are constants, not `size_of`; a unit test pins `2 * size_of::<Event>() == 240` and `size_of::<Attr>() == 96` on 64-bit targets. The corpus report (LIB-COMPAT-015) is unchanged.",
+  "The `Limits`, `xmi::read` (\"# Limits\", with the bound), `ReadError`, threat-model and OWASP texts say what is counted, as the slice brief's design (ADR 0041 amendment 5) gives them; CHANGELOG `### Breaking` entry.",
+]
 notes = "Found while fixing F16 (LIB-SEC-022). The node and attribute limits already bound it, at about 1.4 times a plain strict read of the same size, so it is Low. A fixed cost per kept element or attribute refuses inputs read today in both modes, a Breaking change."
 
 [[row]]

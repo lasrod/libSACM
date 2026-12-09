@@ -13,7 +13,10 @@
 //! (ADR 0041 amendment 1, the maintainer, 2026-11-20): the namespace text
 //! that preserved content keeps, for each preserved name the bytes of its
 //! namespace URI and for each binding it keeps `prefix + URI + 10`, counted
-//! as each element or attribute is kept (`SACM-SEC-003/kept-namespaces`);
+//! as each element or attribute is kept, with 240 bytes for each element and
+//! 96 for each attribute (LIB-SEC-023, ADR 0041 amendment 5), as one sum
+//! (`SACM-SEC-003/kept-content`; `SACM-SEC-003/kept-namespaces` for the
+//! namespace text kept apart from them);
 //! and each diagnostic, 160 bytes (LIB-SEC-022) and the bytes of its text
 //! arguments and of its affected ids, counted where it is emitted
 //! (`SACM-SEC-003/kept-text`).
@@ -242,6 +245,14 @@ const TEXT_PER_CHILD: usize = 3 + 15 + 1 + 1;
 /// What each kept diagnostic counts besides its text (LIB-SEC-022, ADR 0041
 /// amendment 4).
 const DIAGNOSTIC_BYTES: usize = 160;
+
+/// What each element preserved content keeps counts besides its namespace
+/// text (LIB-SEC-023, ADR 0041 amendment 5).
+const KEPT_ELEMENT_BYTES: usize = 240;
+
+/// What each attribute preserved content keeps counts besides its namespace
+/// text (LIB-SEC-023, ADR 0041 amendment 5).
+const KEPT_ATTRIBUTE_BYTES: usize = 96;
 
 // --- 1. The type and its defaults ------------------------------------------------------
 
@@ -612,15 +623,17 @@ fn lib_sec_003_kept_namespace_text_counts_against_the_size_limit() {
     let input = ten_preserved();
     let len = input.len();
     assert_eq!(len, 269, "{ROW}: setup: the input's size");
-    // Each child keeps 95 bytes of namespace text and then its diagnostic,
-    // 20 bytes of text and 160 besides, in the one budget (ADR 0041
-    // amendments 1 and 4). Under a limit of the input's size the first
-    // child's diagnostic passes it: 95 <= 269, and 95 + 20 + 160 = 275 > 269.
+    // Each child keeps 95 bytes of namespace text and 240 for the element,
+    // as one sum at its `<` (LIB-SEC-023, `kept-content`), and then its
+    // diagnostic, 20 bytes of text and 160 besides, in the one budget (ADR
+    // 0041 amendments 1, 4 and 5). Under a limit of the input's size the
+    // first child passes it as kept content: 95 + 240 = 335 > 269.
     let max = u64::try_from(len).unwrap_or(u64::MAX);
-    let per_child = KEPT_PER_CHILD + TEXT_PER_CHILD + DIAGNOSTIC_BYTES;
+    let kept_per_child = KEPT_PER_CHILD + KEPT_ELEMENT_BYTES;
+    let per_child = kept_per_child + TEXT_PER_CHILD + DIAGNOSTIC_BYTES;
     assert!(
-        KEPT_PER_CHILD <= len && per_child > len,
-        "{ROW}: setup: the first child's diagnostic is where the count passes"
+        kept_per_child == 335 && kept_per_child > len && per_child == 515,
+        "{ROW}: setup: the first child's kept content is where the count passes"
     );
     assert_exceeded(
         "ten preserved children under a limit of the input's size",
@@ -631,12 +644,12 @@ fn lib_sec_003_kept_namespace_text_counts_against_the_size_limit() {
             max,
             Some(nth_position_of(&input, "<v:x", 0)),
         ),
-        "SACM-SEC-003/kept-text",
+        "SACM-SEC-003/kept-content",
     );
-    // The count is 2,750 in all: a limit of 2,750 reads it, and 2,749 passes
+    // The count is 5,150 in all: a limit of 5,150 reads it, and 5,149 passes
     // it at the tenth child's diagnostic, which is located at its `<`.
     let total = 10 * per_child;
-    assert_eq!(total, 2750, "{ROW}: setup: what the ten children keep");
+    assert_eq!(total, 5150, "{ROW}: setup: what the ten children keep");
     let total_max = u64::try_from(total).unwrap_or(u64::MAX);
     assert_reads_under(
         "ten preserved children under a limit of what they keep",
@@ -654,11 +667,15 @@ fn lib_sec_003_kept_namespace_text_counts_against_the_size_limit() {
         ),
         "SACM-SEC-003/kept-text",
     );
-    // One byte less than the namespace text up to the tenth child's: it
-    // passes there, as namespace text.
-    let namespaces_max = u64::try_from(9 * per_child + KEPT_PER_CHILD - 1).unwrap_or(u64::MAX);
+    // One byte less than the count up to the tenth child's kept content: it
+    // passes there, as kept content.
+    let namespaces_max = u64::try_from(9 * per_child + kept_per_child - 1).unwrap_or(u64::MAX);
+    assert_eq!(
+        namespaces_max, 4969,
+        "{ROW}: setup: one byte less than the count up to the tenth child's kept content"
+    );
     assert_exceeded(
-        "ten preserved children under one byte less than the tenth child's namespace text",
+        "ten preserved children under one byte less than the tenth child's kept content",
         input.as_bytes(),
         Limits::default().with_max_input_bytes(namespaces_max),
         (
@@ -666,13 +683,13 @@ fn lib_sec_003_kept_namespace_text_counts_against_the_size_limit() {
             namespaces_max,
             Some(nth_position_of(&input, "<v:x", 9)),
         ),
-        "SACM-SEC-003/kept-namespaces",
+        "SACM-SEC-003/kept-content",
     );
     // XMI metadata counts the same (SACM23-XMI-019, slice 0073a): the same
     // ten `<v:x/>`, each held in an `<xmi:Extension>`, keep at least the
-    // same namespace text, and give no diagnostic. Under a limit of the
-    // input's size the count passes it at a kept element's `<`; under a
-    // large limit the input reads with no diagnostic.
+    // same namespace text and element count, and give no diagnostic. Under a
+    // limit of the input's size the count passes it at a kept element's `<`;
+    // under a large limit the input reads with no diagnostic.
     let holders = format!(
         "{}{}{ROOT_END}",
         v_root_start(),
@@ -680,14 +697,14 @@ fn lib_sec_003_kept_namespace_text_counts_against_the_size_limit() {
     );
     let len = u64::try_from(holders.len()).unwrap_or(u64::MAX);
     assert!(
-        10 * KEPT_PER_CHILD > holders.len(),
+        10 * kept_per_child > holders.len(),
         "{ROW}: setup: the ten extensions keep more than the input's size"
     );
     let error = assert_exceeded_somewhere(
         "ten xmi:Extension holders under a limit of the input's size",
         holders.as_bytes(),
         Limits::default().with_max_input_bytes(len),
-        "SACM-SEC-003/kept-namespaces",
+        "SACM-SEC-003/kept-content",
     );
     let sites: Vec<SourceLocation> = (0..10)
         .flat_map(|n| {
@@ -752,9 +769,10 @@ fn assert_exceeded_somewhere(
 #[test]
 fn lib_sec_003_a_preserved_subtree_is_counted_as_it_is_kept() {
     // One preserved `<v:x>` holding ten `<v:y/>`. The `v:x` keeps the
-    // binding of `v` (1 + 42 + 10) and its name's URI (42), 95 bytes; each
-    // `v:y` declares nothing and keeps its name's URI, 42 bytes. Each is
-    // counted at its `<` as the subtree is built.
+    // binding of `v` (1 + 42 + 10) and its name's URI (42), 95 bytes, and
+    // 240 for the element (LIB-SEC-023): 335; each `v:y` declares nothing
+    // and keeps its name's URI, 42 bytes, and 240: 282. Each is counted at
+    // its `<` as the subtree is built.
     let input = format!(
         "{}<v:x>{}</v:x>{ROOT_END}",
         v_root_start(),
@@ -762,11 +780,13 @@ fn lib_sec_003_a_preserved_subtree_is_counted_as_it_is_kept() {
     );
     let len = input.len();
     assert_eq!(len, 280, "{ROW}: setup: the input's size");
-    // Under a limit of 280: 95 + 4 x 42 = 263 <= 280, and 263 + 42 = 305 >
-    // 280, so the count passes at the fifth `v:y`, not at `v:x`.
-    let max = u64::try_from(len).unwrap_or(u64::MAX);
+    // Under a limit of 1,463: 335 + 4 x 282 = 1,463, and 1,463 + 282 >
+    // 1,463, so the count passes at the fifth `v:y`, not at `v:x`.
+    let max =
+        u64::try_from(95 + KEPT_ELEMENT_BYTES + 4 * (42 + KEPT_ELEMENT_BYTES)).unwrap_or(u64::MAX);
+    assert_eq!(max, 1463, "{ROW}: setup: what v:x and four v:y keep");
     assert_exceeded(
-        "a preserved subtree under a limit of the input's size",
+        "a preserved subtree under a limit of what v:x and four v:y keep",
         input.as_bytes(),
         Limits::default().with_max_input_bytes(max),
         (
@@ -774,16 +794,16 @@ fn lib_sec_003_a_preserved_subtree_is_counted_as_it_is_kept() {
             max,
             Some(nth_position_of(&input, "<v:y", 4)),
         ),
-        "SACM-SEC-003/kept-namespaces",
+        "SACM-SEC-003/kept-content",
     );
-    // The subtree keeps 95 + 10 x 42 = 515 bytes of namespace text, and its
-    // SACM-XMI-003 diagnostic at `<v:x` 20 bytes of text, `v:x` (3),
-    // `ArgumentPackage` (15), `p` (1) and the affected `p` (1), and 160
-    // besides. 695 reads; 694 passes at the diagnostic; 514 passes at the
-    // tenth `v:y`.
-    let namespace_text = 95 + 10 * 42;
-    let total = u64::try_from(namespace_text + 20 + DIAGNOSTIC_BYTES).unwrap_or(u64::MAX);
-    assert_eq!(total, 695, "{ROW}: setup: what the subtree keeps");
+    // The subtree keeps 95 + 10 x 42 = 515 bytes of namespace text and 11 x
+    // 240 for its elements, 3,155, and its SACM-XMI-003 diagnostic at `<v:x`
+    // 20 bytes of text, `v:x` (3), `ArgumentPackage` (15), `p` (1) and the
+    // affected `p` (1), and 160 besides. 3,335 reads; 3,334 passes at the
+    // diagnostic; 3,154 passes at the tenth `v:y`.
+    let kept_content = 95 + 10 * 42 + 11 * KEPT_ELEMENT_BYTES;
+    let total = u64::try_from(kept_content + 20 + DIAGNOSTIC_BYTES).unwrap_or(u64::MAX);
+    assert_eq!(total, 3335, "{ROW}: setup: what the subtree keeps");
     assert_reads_under(
         "a preserved subtree under a limit of what it keeps",
         input.as_bytes(),
@@ -800,17 +820,21 @@ fn lib_sec_003_a_preserved_subtree_is_counted_as_it_is_kept() {
         ),
         "SACM-SEC-003/kept-text",
     );
-    let namespaces_max = u64::try_from(namespace_text - 1).unwrap_or(u64::MAX);
+    let content_max = u64::try_from(kept_content - 1).unwrap_or(u64::MAX);
+    assert_eq!(
+        content_max, 3154,
+        "{ROW}: setup: one byte less than the subtree's kept content"
+    );
     assert_exceeded(
-        "a preserved subtree under one byte less than its namespace text",
+        "a preserved subtree under one byte less than its kept content",
         input.as_bytes(),
-        Limits::default().with_max_input_bytes(namespaces_max),
+        Limits::default().with_max_input_bytes(content_max),
         (
             Limit::InputBytes,
-            namespaces_max,
+            content_max,
             Some(nth_position_of(&input, "<v:y", 9)),
         ),
-        "SACM-SEC-003/kept-namespaces",
+        "SACM-SEC-003/kept-content",
     );
 }
 
@@ -818,13 +842,14 @@ fn lib_sec_003_a_preserved_subtree_is_counted_as_it_is_kept() {
 fn lib_sec_003_kept_namespace_text_counts_preserved_attributes() {
     // Ten Claims, each with the attribute `v:a="1"`, which is preserved. Each
     // attribute keeps its name's URI (42) and the binding of `v` on its
-    // holder, the Claim (1 + 42 + 10): 95 bytes of namespace text. Then its
+    // holder, the Claim (1 + 42 + 10): 95 bytes of namespace text, and 96
+    // for the attribute (LIB-SEC-023), as one sum at its name: 191. Then its
     // SACM-XMI-003 diagnostic, at the attribute's name, keeps its text
     // arguments `attribute` (`v:a`, 3), `holder_class` (`Claim`, 5) and
     // `holder_id` (`cN`, 2) and its affected id (`cN`, 2): 12 bytes, and 160
     // besides (LIB-SEC-022). The design brief's 950 is the namespace text
-    // alone; the rule as implemented adds the diagnostics' 1,720 (ADR 0041
-    // amendments 1 and 4).
+    // alone; the rule as implemented adds the diagnostics' 1,720 and the
+    // attributes' 960 (ADR 0041 amendments 1, 4 and 5).
     let mut body = String::new();
     for n in 0..10 {
         let _ = write!(
@@ -833,16 +858,26 @@ fn lib_sec_003_kept_namespace_text_counts_preserved_attributes() {
         );
     }
     let input = format!("{}{body}{ROOT_END}", v_root_start());
-    let namespace_text = 42 + (1 + 42 + 10);
+    let kept_content = 42 + (1 + 42 + 10) + KEPT_ATTRIBUTE_BYTES;
     let diagnostic_text = 3 + 5 + 2 + 2;
-    let per_claim = namespace_text + diagnostic_text + DIAGNOSTIC_BYTES;
+    let per_claim = kept_content + diagnostic_text + DIAGNOSTIC_BYTES;
+    assert_eq!(
+        (kept_content, per_claim),
+        (191, 363),
+        "{ROW}: setup: what each attribute keeps"
+    );
     let total = 10 * per_claim;
-    assert_eq!(total, 2670, "{ROW}: setup: what the ten attributes keep");
+    assert_eq!(total, 3630, "{ROW}: setup: what the ten attributes keep");
     assert!(
         input.len() < 9 * per_claim,
         "{ROW}: setup: the input is smaller than the limits below"
     );
     let tenth = nth_position_of(&input, "v:a=", 9);
+    assert_eq!(
+        tenth,
+        loc(1, 778),
+        "{ROW}: setup: the tenth v:a is at line 1, column 778"
+    );
     // The exact total reads, in both modes.
     let total_max = u64::try_from(total).unwrap_or(u64::MAX);
     assert_reads_under(
@@ -858,15 +893,19 @@ fn lib_sec_003_kept_namespace_text_counts_preserved_attributes() {
         (Limit::InputBytes, total_max - 1, Some(tenth)),
         "SACM-SEC-003/kept-text",
     );
-    // One byte less than the namespace text up to the tenth attribute's
-    // passes at its name, as namespace text.
-    let namespaces_max = u64::try_from(9 * per_claim + namespace_text - 1).unwrap_or(u64::MAX);
+    // One byte less than the count up to the tenth attribute's kept content
+    // passes at its name, as kept content.
+    let content_max = u64::try_from(9 * per_claim + kept_content - 1).unwrap_or(u64::MAX);
+    assert_eq!(
+        content_max, 3457,
+        "{ROW}: setup: one byte less than the count up to the tenth attribute's kept content"
+    );
     assert_exceeded(
-        "ten preserved attributes under one byte less than the tenth one's namespace text",
+        "ten preserved attributes under one byte less than the tenth one's kept content",
         input.as_bytes(),
-        Limits::default().with_max_input_bytes(namespaces_max),
-        (Limit::InputBytes, namespaces_max, Some(tenth)),
-        "SACM-SEC-003/kept-namespaces",
+        Limits::default().with_max_input_bytes(content_max),
+        (Limit::InputBytes, content_max, Some(tenth)),
+        "SACM-SEC-003/kept-content",
     );
 }
 
@@ -993,10 +1032,11 @@ fn lib_sec_003_root_namespace_warnings_count_against_the_size_limit() {
 fn lib_sec_003_diagnostic_text_counts_against_the_size_limit() {
     // A root whose `xmi:id` is 10,000 characters, holding 100 preserved
     // `<x/>`. Each `x` keeps no namespace text (it is in no namespace, and
-    // the root binds only `sacm` and `xmi`, to SACM 2.3 and XMI 2.5.1), and
-    // its SACM-XMI-003 diagnostic keeps its text arguments `element` (`x`,
-    // 1), `holder_class` (`ArgumentPackage`, 15) and `holder_id` (10,000),
-    // and its affected id (10,000): 20,016 bytes, and 160 besides.
+    // the root binds only `sacm` and `xmi`, to SACM 2.3 and XMI 2.5.1) and
+    // counts 240 for the element (LIB-SEC-023), and its SACM-XMI-003
+    // diagnostic keeps its text arguments `element` (`x`, 1), `holder_class`
+    // (`ArgumentPackage`, 15) and `holder_id` (10,000), and its affected id
+    // (10,000): 20,016 bytes, and 160 besides.
     let id = "a".repeat(10_000);
     let input = format!(
         "<sacm:ArgumentPackage{NS} xmi:id=\"{id}\">{}{ROOT_END}",
@@ -1004,12 +1044,13 @@ fn lib_sec_003_diagnostic_text_counts_against_the_size_limit() {
     );
     let len = input.len();
     assert_eq!(len, 10_555, "{ROW}: setup: the input's size");
-    let per_child = 1 + 15 + 10_000 + 10_000 + DIAGNOSTIC_BYTES;
-    // Under a limit of the input's size, the first `x` passes it: 20,176 >
-    // 10,555.
+    let per_diagnostic = 1 + 15 + 10_000 + 10_000 + DIAGNOSTIC_BYTES;
+    let per_child = KEPT_ELEMENT_BYTES + per_diagnostic;
+    // Under a limit of the input's size, the first `x`'s diagnostic passes
+    // it: 240 <= 10,555 < 20,416.
     assert!(
-        per_child > len,
-        "{ROW}: setup: the first child passes the limit"
+        KEPT_ELEMENT_BYTES <= len && per_child > len,
+        "{ROW}: setup: the first child's diagnostic passes the limit"
     );
     let max = u64::try_from(len).unwrap_or(u64::MAX);
     let error = assert_exceeded(
@@ -1028,12 +1069,12 @@ fn lib_sec_003_diagnostic_text_counts_against_the_size_limit() {
         ),
         "{ROW}: the Display of the kept-text refusal"
     );
-    // 100 x 20,176 = 2,017,600 reads; one byte less passes at the hundredth
-    // `x`.
+    // 100 x 20,416 = 2,041,600 reads; one byte less passes at the hundredth
+    // `x`'s diagnostic.
     let total = u64::try_from(100 * per_child).unwrap_or(u64::MAX);
     assert_eq!(
-        total, 2_017_600,
-        "{ROW}: setup: what the 100 diagnostics keep"
+        total, 2_041_600,
+        "{ROW}: setup: what the 100 children and their diagnostics keep"
     );
     assert_reads_under(
         "100 preserved children of a long id under what they keep",
@@ -1305,9 +1346,10 @@ fn escaped_names() -> String {
 
 /// 1,000 preserved `<v0:x/>` under 200 bindings in scope, and what they keep
 /// against the size limit: each keeps the 198 bindings that are not `sacm`
-/// and `xmi` (`prefix + URI + 10` each) and its name's URI, and the text of
-/// its SACM-XMI-003 diagnostic: `v0:x`, `ArgumentPackage`, `p` and the
-/// affected `p`, and the 160 bytes of the diagnostic.
+/// and `xmi` (`prefix + URI + 10` each) and its name's URI, 240 for the
+/// element (LIB-SEC-023), and the text of its SACM-XMI-003 diagnostic:
+/// `v0:x`, `ArgumentPackage`, `p` and the affected `p`, and the 160 bytes of
+/// the diagnostic.
 fn preserved_under_bindings() -> (String, usize) {
     let mut start = format!("<sacm:ArgumentPackage{NS}");
     let mut per_child = 0;
@@ -1320,6 +1362,12 @@ fn preserved_under_bindings() -> (String, usize) {
     per_child += "urn:v0".len();
     per_child += "v0:x".len() + "ArgumentPackage".len() + 2 * "p".len();
     per_child += DIAGNOSTIC_BYTES;
+    per_child += KEPT_ELEMENT_BYTES;
+    assert_eq!(
+        1000 * per_child,
+        4_563_000,
+        "{ROW}: setup: what 1,000 preserved elements under 200 bindings keep"
+    );
     start.push_str(" xmi:id=\"p\">");
     let input = format!("{start}{}{ROOT_END}", "<v0:x/>".repeat(1000));
     (input, 1000 * per_child)
