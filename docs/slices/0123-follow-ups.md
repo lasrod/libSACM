@@ -64,3 +64,9 @@ named after that row. Quality and tooling items: acceptance by the lead, one ver
   observations are new follow-ups. Also recorded: `main` requires a pull request and
   Dependabot malware alerts are on (the maintainer, 2026-12-09); the Scorecard Code-Review and
   Branch-Protection alerts are dismissed as "won't fix".
+- 2026-12-09 lead: the release gate's full run 48269711556 on `main` (6be486c, the 0.7.0
+  code) missed 10 mutants, all known equivalents: the 9 pins re-pinned here (`roots.rs`
+  `complete_element` is at 4960 on `main` and 4956 after this slice's edit) and the
+  `remove_elements` wildcard, which slice 0122 moved into `Document::remove_and_free`;
+  re-pinned under its new name. Shard 25 hit its 180-minute limit after its last mutant;
+  all 32 shards tested every mutant.

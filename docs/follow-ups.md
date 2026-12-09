@@ -29,6 +29,6 @@ a network. Each disposition is in
 | Source | Where | Finding |
 |---|---|---|
 | Slice 0123 verification (LIB-QA-007) | `xtask/tests/repo_checks.rs` | The pin check compares operator and function, not which occurrence: a pin that drifts exactly onto another same-operator site in the same function passes (the one that matters: `move_changes` 2423:45, the non-equivalent `<`). |
-| Slice 0123 verification (LIB-QA-007) | `docs/quality/mutants-triage.md` | The wildcard `replace && with \|\| in Document::remove_elements` matches no mutant now, and other wildcard rows quote old positions (`legacy_shape` 791:48, `check_preserved_ids` 1353:5 and others). |
+| Slice 0123 verification (LIB-QA-007) | `docs/quality/mutants-triage.md` | Wildcard rows quote old positions (`legacy_shape` 791:48, `check_preserved_ids` 1353:5 and others). |
 | Slice 0123 verification (LIB-TOOL-025) | `xtask/tests/fetch.rs` | `without_comments` cuts at `//` inside string literals, as `without_line_comments` did before slice 0123; latent while the three command bodies hold no such literal. |
 | Slice 0123 verification (LIB-QA-026) | `xtask/tests/repo_checks.rs` | `without_line_comments` does not skip block comments, so a `"` inside `/* */` would open a string. |
