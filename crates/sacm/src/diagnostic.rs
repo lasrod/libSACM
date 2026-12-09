@@ -555,8 +555,8 @@ catalog! {
     /// exactly, case included.
     pub const CMD_TARGET_NOT_FOUND: Code = Code::from_static("SACM-CMD-001");
 
-    /// SACM-CMD-002: a delete would leave a reference dangling, and its
-    /// reference policy is `RejectIfReferenced`.
+    /// SACM-CMD-002: a delete, or a discard of preserved content, would leave a reference
+    /// dangling, and its reference policy is `RejectIfReferenced`.
     ///
     /// - **The code of**
     ///   [`EditError::Referenced`](crate::edit::EditError::Referenced)

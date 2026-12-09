@@ -14,9 +14,10 @@ use crate::model::{Document, ElementId, Event, Item, Preserved, Subclass};
 /// Ask first with [`preview`](fn@super::preview): its
 /// [`Mutation::discarded`](super::Mutation::discarded) says what goes.
 ///
-/// - **For.** A strict write refuses preserved content (SACM-XMI-006). Discarding it,
-///   element by element, makes a document a tolerant read kept content in savable as
-///   SACM 2.3. Nothing is dropped unless asked for (D-PRESERVE).
+/// - **For.** A strict write refuses preserved content (SACM-XMI-006). Discarding it from
+///   each element that holds some lets a strict write accept the document, unless the
+///   document holds content outside its elements. Nothing is dropped unless asked for
+///   (D-PRESERVE).
 /// - **All or nothing per element.** Its subclass, every kept attribute and every kept
 ///   child, text included, go; the content of its parent and of its children stays.
 /// - **Freed ids.** The `xmi:id`s inside the content leave the id space, so they no

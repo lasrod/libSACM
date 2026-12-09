@@ -213,7 +213,9 @@
 //! kind, id, features, references, children and XMI metadata.
 //!
 //! - **Explicit and per element.** Nothing is dropped unless asked for (D-PRESERVE).
-//!   Discard each element that holds some, then save strictly.
+//!   Discard each element that holds some; a strict write then refuses no element for it.
+//!   Content the document holds outside its elements cannot be discarded in this release,
+//!   so such a document still writes only in tolerant mode.
 //! - **Ask first.** A [`preview`](fn@preview)'s [`Mutation::discarded`] says what goes.
 //! - **Freed ids** leave the id space. A typed reference to one goes to the
 //!   [`ReferenceDeletePolicy`], as for a delete; it refuses by default.
@@ -2484,6 +2486,10 @@ pub enum EditError {
         /// It is the element to delete, or an interface or binding the delete, or a
         /// [`DiscardPreservedContent`]'s policy, removes because it is left below a bound
         /// (LIB-EDIT-019).
+        ///
+        /// For a [`DiscardPreservedContent`], the package policy is always
+        /// `RejectIfNonEmpty`: move or delete the interface's or binding's contents, or
+        /// remove the reference, first.
         element: ElementId,
         /// How many elements it contains, at any depth, that are not `UtilityElement`s.
         ///

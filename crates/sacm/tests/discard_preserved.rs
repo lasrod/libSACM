@@ -1078,6 +1078,144 @@ fn lib_edit_016_a_discard_releases_the_ids_its_content_names() {
     );
 }
 
+/// `doc`'s preview and apply of `discard`, which must agree.
+fn previewed_and_applied(
+    doc: &mut Document,
+    discard: DiscardPreservedContent,
+) -> (Preview, Mutation) {
+    let preview = previewed(doc, discard.clone());
+    let mutation = applied(doc, discard);
+    assert_eq!(
+        &mutation,
+        preview.mutation(),
+        "{ROW}: apply differs from preview"
+    );
+    (preview, mutation)
+}
+
+#[test]
+fn lib_edit_016_a_relationship_that_keeps_another_source_stays_when_the_policy_deletes_the_element()
+{
+    // i1's only source is the id of its own preserved child, so freeing it
+    // deletes i1; x loses n1 once and keeps c2. Each freed id counts once
+    // against x's sources, though i1 goes too.
+    let text = package_holding(
+        "<argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c2\"><name content=\"C2\"/></argumentElement>
+           <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c3\"><name content=\"C3\"/></argumentElement>
+           <argumentElement xmi:type=\"sacm:AssertedInference\" xmi:id=\"i1\" source=\"n1\" target=\"c3\">         <name content=\"I1\"/><v:note xmi:id=\"n1\"/></argumentElement>
+           <argumentElement xmi:type=\"sacm:AssertedInference\" xmi:id=\"x\" source=\"n1 c2\" target=\"c3\">         <name content=\"X\"/></argumentElement>",
+    );
+    let mut doc = document("p with i1 holding its own source n1, and x", &text);
+    let (preview, mutation) = previewed_and_applied(&mut doc, scrub("i1"));
+    assert_eq!(
+        (ids(mutation.deleted_ids()), ids(mutation.changed_ids())),
+        (vec!["i1".to_owned()], vec!["x".to_owned()]),
+        "{ROW}: the deleted and changed ids"
+    );
+    assert_eq!(
+        dangling(&preview),
+        [
+            (
+                "i1".to_owned(),
+                ReferenceEnd::Source,
+                "n1".to_owned(),
+                false
+            ),
+            ("x".to_owned(), ReferenceEnd::Source, "n1".to_owned(), false),
+        ],
+        "{ROW}: the dangling references"
+    );
+    assert_eq!(
+        doc.get("x").map(|x| ids(x.sources())),
+        Some(vec!["c2".to_owned()]),
+        "{ROW}: x's sources after"
+    );
+    written(&doc, Mode::Strict);
+}
+
+#[test]
+fn lib_edit_016_a_binding_that_keeps_two_participants_stays_when_the_policy_deletes_the_element() {
+    // The bound end participantPackage under DeleteReferencingRelationships:
+    // i1 goes for its source n1, and the binding b loses n1 once and keeps
+    // two distinct participants, pa and pb.
+    let text = package_holding(
+        "<argumentElement xmi:type=\"sacm:ArgumentPackage\" xmi:id=\"pa\"><name content=\"PA\"/></argumentElement>
+           <argumentElement xmi:type=\"sacm:ArgumentPackage\" xmi:id=\"pb\"><name content=\"PB\"/></argumentElement>
+           <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c3\"><name content=\"C3\"/></argumentElement>
+           <argumentElement xmi:type=\"sacm:AssertedInference\" xmi:id=\"i1\" source=\"n1\" target=\"c3\">         <name content=\"I1\"/><v:note xmi:id=\"n1\"/></argumentElement>
+           <argumentElement xmi:type=\"sacm:ArgumentPackageBinding\" xmi:id=\"b\" participantPackage=\"n1 pa pb\">         <name content=\"B\"/></argumentElement>",
+    );
+    let mut doc = document(
+        "p with i1 holding its own source n1, and the binding b",
+        &text,
+    );
+    let discard = DiscardPreservedContent::new("i1")
+        .with_reference_policy(ReferenceDeletePolicy::DeleteReferencingRelationships);
+    let (preview, mutation) = previewed_and_applied(&mut doc, discard);
+    assert_eq!(
+        (ids(mutation.deleted_ids()), ids(mutation.changed_ids())),
+        (vec!["i1".to_owned()], vec!["b".to_owned()]),
+        "{ROW}: the deleted and changed ids"
+    );
+    assert_eq!(
+        dangling(&preview)
+            .into_iter()
+            .map(|(holder, end, id, _)| (holder, end, id))
+            .collect::<Vec<_>>(),
+        [
+            ("i1".to_owned(), ReferenceEnd::Source, "n1".to_owned()),
+            (
+                "b".to_owned(),
+                ReferenceEnd::ParticipantPackage,
+                "n1".to_owned()
+            ),
+        ],
+        "{ROW}: the dangling references"
+    );
+    assert_eq!(
+        doc.get("b")
+            .map(|b| ids(b.references(ReferenceEnd::ParticipantPackage))),
+        Some(vec!["pa".to_owned(), "pb".to_owned()]),
+        "{ROW}: b's participants after"
+    );
+}
+
+#[test]
+fn lib_edit_016_xmi_metadata_of_the_element_itself_naming_a_freed_id_is_a_metadata_reference() {
+    // Check 5, the element's own metadata: an xmi:Extension inside c1 names
+    // the id n1 of c1's preserved child.
+    let text = variant(
+        &fixture_a(),
+        "<name content=\"C1\"/>",
+        "<name content=\"C1\"/>
+    <xmi:Extension xmi:idref=\"n1\"/>",
+    );
+    let mut doc = document("fixture A with c1's xmi:Extension", &text);
+    let before = doc.clone();
+    let scrubbing = Operation::from(scrub("c1"));
+    let refusals = [
+        edit::check(&doc, &scrubbing).expect_err("LIB-EDIT-016: check accepted it"),
+        edit::preview(&doc, &scrubbing)
+            .map(|preview| preview.mutation().clone())
+            .expect_err("LIB-EDIT-016: preview accepted it"),
+        edit::apply(&mut doc, scrubbing.clone()).expect_err("LIB-EDIT-016: apply accepted it"),
+    ];
+    for error in &refusals {
+        assert_eq!(
+            metadata(error),
+            Some((
+                Some("c1".to_owned()),
+                "xmi:Extension".to_owned(),
+                "xmi:idref".to_owned(),
+                "n1".to_owned()
+            )),
+            "{ROW}: not MetadataReference by c1's own xmi:Extension: {error:?}"
+        );
+        assert_eq!(error.code(), Code::REF_DANGLING, "{ROW}: the code");
+    }
+    assert_unchanged("the refused apply", &doc, &before);
+}
+
 // ---------------------------------------------------------------------------
 // 10. Batches and undo
 // ---------------------------------------------------------------------------

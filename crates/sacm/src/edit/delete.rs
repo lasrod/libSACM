@@ -615,6 +615,9 @@ impl<'d> Removed<'d> {
         // content and its XMI metadata go with it (ADR 0033, ADR 0042 D5).
         let mut seeds: Option<Vec<&'d ElementId>> =
             Some(removed.freed.iter().map(|&(id, _)| id).collect());
+        // Each id triggers once: a discard's element that the policy deletes
+        // holds the freed ids again (LIB-EDIT-016). Only looked up.
+        let mut run: HashSet<&'d ElementId> = HashSet::new();
         loop {
             let ids: Vec<&'d ElementId> = match seeds.take() {
                 Some(freed) => freed,
@@ -625,6 +628,9 @@ impl<'d> Removed<'d> {
             };
             let mut triggers: Vec<(SacmElement<'d>, ReferenceEnd)> = Vec::new();
             for id in ids {
+                if !run.insert(id) {
+                    continue;
+                }
                 // By holder in pre-order, then by end in the order of `ends`:
                 // one trigger per holder, end and distinct id.
                 let mut found: Vec<(usize, Option<usize>, SacmElement<'d>, ReferenceEnd)> =

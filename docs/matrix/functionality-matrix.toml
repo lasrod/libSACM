@@ -6052,6 +6052,9 @@ tests = [
   "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_name_of_a_relationship_the_policy_deletes_that_a_remaining_end_names_is_a_part_reference",
   "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_policy_that_deletes_the_element_takes_its_content_with_it",
   "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_discard_releases_the_ids_its_content_names",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_relationship_that_keeps_another_source_stays_when_the_policy_deletes_the_element",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_binding_that_keeps_two_participants_stays_when_the_policy_deletes_the_element",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_xmi_metadata_of_the_element_itself_naming_a_freed_id_is_a_metadata_reference",
   "xtask/tests/corpus.rs::lib_edit_016_the_gsn_files_save_strictly_once_their_preserved_content_is_discarded",
   "xtask/tests/corpus.rs::lib_edit_016_an_absent_corpus_skips_naming_this_row",
 ]

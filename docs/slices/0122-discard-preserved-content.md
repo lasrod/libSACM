@@ -255,3 +255,10 @@ Every existing mutation in `mutations.json`, `previews.json`, `batch-mutations.j
   constructors and reordered so LIB-EDIT-017's placement checks hold. Doc summaries split
   for LIB-DOC-014, words kept. Of 20 hand mutations one survives as equivalent (checks 2 and 3
   swapped: under `RejectIfReferenced` nothing cascades).
+- 2026-12-09 verify round 1 (3f6ff12): FAIL on two blocking findings. (1) When the policy
+  deleted the discarded element, `Removed::cascade` ran its freed ids twice, so a relationship
+  that kept another source (or a binding that kept two participants) was deleted; fixed by
+  running each id at most once. Tests `…a_relationship_that_keeps_another_source_stays…` and
+  `…a_binding_that_keeps_two_participants_stays…`, red on 3f6ff12. (2) No test had XMI metadata
+  on the discarded element itself: `…xmi_metadata_of_the_element_itself…` added (it passes on
+  3f6ff12; a test gap, not a defect). Five wording fixes with the verifier's text.
