@@ -209,8 +209,10 @@
 //!
 //! A strict write refuses preserved content (SACM-XMI-006). [`DiscardPreservedContent`]
 //! removes all of one element's: its subclass, and the attributes and children a read
-//! kept (LIB-EDIT-016, ADR 0044 amendment 2). The element keeps everything else: its
-//! kind, id, features, references, children and XMI metadata.
+//! kept (LIB-EDIT-016, ADR 0044 amendment 2).
+//!
+//! The element keeps everything else, unless the reference policy deletes it: its kind,
+//! id, features, references, children and XMI metadata.
 //!
 //! - **Explicit and per element.** Nothing is dropped unless asked for (D-PRESERVE).
 //!   Discard each element that holds some; a strict write then refuses no element for it.

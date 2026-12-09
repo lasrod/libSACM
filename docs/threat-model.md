@@ -109,7 +109,7 @@ On 2026-12-08 the run on `main` at `0b83a63` scored 7.7 of 10; the first publish
 
 | Check | Score | Why |
 |---|---|---|
-| Code-Review | 0 | Accepted: one maintainer merges after CI and an independent verifier agent; a second human review is not required (the maintainer, 2026-12-06) |
+| Code-Review | 0 | Accepted: merges follow CI and an independent verifier agent ([GOVERNANCE.md](../GOVERNANCE.md)); a second human review is not required (the maintainer, 2026-12-06) |
 | Contributors | 0 | Accepted: one maintainer, and no contributing organisation |
 | Branch-Protection | 3 | `main` requires a pull request (since 2026-12-09) and 16 CI checks, among them CodeQL and zizmor, and a ruleset requires CodeQL results; force pushes and deletion are forbidden, but no approving review is required (as Code-Review). The Code-Review and Branch-Protection alerts are dismissed in code scanning as "won't fix", with this reason |
 | Maintained | 0 | The repository was created on 2026-11-06; Scorecard scores activity only from 90 days |

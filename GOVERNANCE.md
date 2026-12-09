@@ -1,7 +1,9 @@
 # Governance
 
-libSACM has one maintainer, who decides. AI agents with fixed roles do the engineering.
-No human reviews the code before it merges, and no second person can merge or release.
+libSACM currently has one maintainer, who decides, and is looking for a collaborator
+([Continuity](#continuity)). AI agents with fixed roles do the engineering. No human code
+review is required before a merge. That is a deliberate choice, and [Roles](#roles) lists
+what the project relies on instead.
 
 ## Decisions
 
@@ -29,8 +31,14 @@ No human reviews the code before it merges, and no second person can merge or re
 merged when the gate passes and the maintainer accepts it
 ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
-**AI agents** do the engineering, in the loop [docs/loop.md](docs/loop.md) describes. A
-hook confines what each role may write, and no agent can change the hook or its scopes.
+**AI agents** do the engineering, in the loop [docs/loop.md](docs/loop.md) describes.
+
+- **The hook** confines the file edits of the designer, builder, verifier and steward to
+  their scopes. It does not cover shell commands, which their instructions forbid for
+  writing outside their scope.
+- **Changing the hook** or its scopes needs the maintainer's review of the diff
+  ([ADR 0006](docs/adr/0006-agent-roles-and-slice-loop.md), amendment 1). No other agent
+  can change them; the hook does not confine the lead.
 
 | Role | Does | May not |
 |---|---|---|
@@ -43,21 +51,40 @@ hook confines what each role may write, and no agent can change the hook or its 
 - **The lead merges by standing authorization.** The maintainer gave it on 2026-11-13
   ([ADR 0006](docs/adr/0006-agent-roles-and-slice-loop.md), amendment 3). It covers a
   slice's pull request only.
-- **No human code review is required** (the maintainer, 2026-12-06). The verifier is an
-  AI agent, not a human reviewer.
 - **A release** needs a signed tag on `main` and the maintainer's approval of the
   `release` deployment. CI then publishes through crates.io's trusted publishing
   ([docs/releasing.md](docs/releasing.md)).
+- **No human code review is required** (the maintainer, 2026-12-06). The verifier is an
+  AI agent, not a human reviewer. This is a deliberate choice, and the maintainer stands
+  by it: quality and security rest on the measures below.
+
+What the project relies on instead of human review:
+
+- **Tests first.** A slice's tests are written and seen to fail before its code, and each
+  is named after its row in the [functionality matrix](docs/matrix/functionality-matrix.md).
+- **An independent verifier.** A row becomes `verified` only on the verifier agent's
+  recorded PASS ([docs/verification/](docs/verification/)).
+- **16 required CI checks.** rustfmt, clippy, the tests on Linux, Windows and macOS, the
+  MSRV, rustdoc, the matrix gate, cargo-deny, the SACM XML Schema, semver checks, the
+  hook tests, CodeQL and zizmor ([docs/threat-model.md](docs/threat-model.md#openssf-scorecard)).
+- **Mutation testing.** Before a release, a full run must be clean: every survivor
+  killed or triaged ([docs/releasing.md](docs/releasing.md)).
+- **Property tests, fuzzing and coverage.** Property tests run with the tests. CI fuzzes
+  each pull request that changes code, and weekly, and its coverage job fails below 98%
+  of `sacm`'s lines; those two are not required checks.
+- **Releases you can verify.** Signed tags, build provenance and SBOMs from 0.5.3, and
+  attested SBOMs from 0.6.0 ([docs/threat-model.md](docs/threat-model.md)).
 
 ## Continuity
 
-- **The bus factor is 1.** Today no one but the maintainer can merge outside the
-  agents' authorization, approve a release or publish a crate.
-- **If the maintainer is unavailable,** merges that need a decision, releases and
-  security fixes stop. There is no one to take over.
-- **A second person is wanted.** The project is looking for a second trusted person to
-  hold repository and crates.io rights. There is no date for it.
+- **The bus factor is 1.** Today no one but the maintainer can merge, approve a release
+  or publish a crate. The lead agent merges only in sessions the maintainer runs, under
+  the maintainer's account.
+- **If the maintainer is unavailable,** releases and security fixes stop, and so does
+  the loop once the maintainer's session ends. There is no one to take over.
+- **A collaborator is wanted.** The maintainer is looking for a collaborator: a second
+  trusted person to hold repository and crates.io rights. There is no date for it.
 - **What you can rely on meanwhile.** The licence is [MIT](LICENSE), and the code,
   tests, decisions and verification records are all public, so anyone can fork. Each
-  release is a signed tag whose crates you can verify
+  release from 0.5.3 is a signed tag whose crates you can verify
   ([docs/threat-model.md](docs/threat-model.md)).

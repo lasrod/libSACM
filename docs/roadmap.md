@@ -11,9 +11,9 @@ promises. The [functionality matrix](matrix/functionality-matrix.md) shows what 
 - **SACM 2.4.** OMG's SACM 2.4 is at Beta 1, and it restructures the metamodel. Today a
   SACM 2.4 file is refused, in both read modes, rather than read as 2.3 with loss. The
   aim is to read and write 2.4 once OMG publishes it as formal. SACM 2.3 stays supported.
-- **Performance.** Faster reading, writing, validating and editing of large cases of
-  20,000 to 35,000 elements, in less memory. Each change is measured against the latest
-  release, with the figures in [performance.md](performance.md).
+- **Performance.** Faster reading, writing, validating and editing of the large cases
+  Assurance Forge uses (4,440 to 35,520 elements), in less memory. Each change is measured
+  against the latest release, with the figures in [performance.md](performance.md).
 - **Quality.** More of what is there: mutation testing, fuzzing, property tests and
   coverage. The aim is the OpenSSF Best Practices silver badge; the
   [passing answers](security/openssf-best-practices.md) are the start.
@@ -24,9 +24,9 @@ promises. The [functionality matrix](matrix/functionality-matrix.md) shows what 
 
 - **Notation layers,** such as GSN or CAE. They belong in
   [Assurance Forge](https://github.com/lasrod/assurance-forge); the API stays SACM-only.
-- **Layout or diagrams.** Coordinates and visual state are not SACM, so the model and
-  its output do not hold them.
+- **Layout or diagrams.** Coordinates and visual state are not SACM, so the model has no
+  place for them. XMI extensions that carry them are kept as read, not interpreted.
 - **A GUI.** libSACM is a library and a command-line tool; applications are built on it.
 - **Network access.** The library does no I/O of its own; the caller fetches the files.
-- **Unsafe code.** `unsafe` is forbidden in the whole workspace, so memory safety does
-  not rest on review.
+- **Unsafe code.** `unsafe` is forbidden in `sacm`, `sacm-cli` and `xtask`, so their own
+  memory safety does not rest on review.
