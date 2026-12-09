@@ -59,7 +59,7 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 | Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main` | LIB-QA-022 |
 | Publishing | crates.io trusted publishing from `release.yml`, with one pinned toolchain, after the maintainer approves; no token stored in the repository. *Trusted Publishing only* has been on for both crates since 0.5.3 was published, so crates.io refuses an API token for them unless the maintainer turns it off to publish by hand (`docs/releasing.md`, "Without the workflow") | LIB-QA-021, LIB-QA-025, LIB-QA-034 |
 | Release contents | A CycloneDX SBOM of each crate and signed build provenance of each `.crate`, from 0.5.3; from 0.6.0, a signed attestation binding each SBOM to its `.crate`, and only what the workflow packaged is published, attested and released | LIB-QA-023, LIB-QA-033, LIB-QA-034 |
-| Release scan | From the release after 0.6.0, before anything is recorded or published, the release workflow scans each SBOM with osv-scanner, pinned by version and SHA-256, and stops on any known vulnerability. It may ignore only an advisory `deny.toml` ignores, with a reason | LIB-QA-036 |
+| Release scan | From 0.7.0, before anything is recorded or published, the release workflow scans each SBOM with osv-scanner, pinned by version and SHA-256, and stops on any known vulnerability. It may ignore only an advisory `deny.toml` ignores, with a reason | LIB-QA-036 |
 | Posture | OpenSSF Scorecard, weekly and on each push to `main` | LIB-QA-024 |
 
 ## Verifying a release
@@ -109,7 +109,7 @@ On 2026-12-08 the run on `main` at `0b83a63` scored 7.7 of 10; the first publish
 
 | Check | Score | Why |
 |---|---|---|
-| Code-Review | 0 | Accepted: one maintainer merges after CI and an independent verifier agent; a second human review is not required (the maintainer, 2026-12-06) |
+| Code-Review | 0 | Accepted: merges follow CI and an independent verifier agent ([GOVERNANCE.md](../GOVERNANCE.md)); a second human review is not required (the maintainer, 2026-12-06) |
 | Contributors | 0 | Accepted: one maintainer, and no contributing organisation |
 | Branch-Protection | 3 | `main` requires a pull request (since 2026-12-09) and 16 CI checks, among them CodeQL and zizmor, and a ruleset requires CodeQL results; force pushes and deletion are forbidden, but no approving review is required (as Code-Review). The Code-Review and Branch-Protection alerts are dismissed in code scanning as "won't fix", with this reason |
 | Maintained | 0 | The repository was created on 2026-11-06; Scorecard scores activity only from 90 days |

@@ -2,8 +2,10 @@
 
 libSACM is built in **slices**: increments of 4 to 8 related rows of the
 [functionality matrix](matrix/functionality-matrix.md), each verified independently.
-Claude Code agents with fixed roles do most of the work; the maintainer sets direction
-and merges.
+Claude Code agents with fixed roles do most of the work. The maintainer sets direction
+and approves releases. The lead merges a slice's pull request after the verifier's PASS
+and green CI, by the maintainer's standing authorization
+([ADR 0006](adr/0006-agent-roles-and-slice-loop.md), amendment 3).
 
 ## One slice
 
@@ -33,8 +35,10 @@ The builder writes tests and code in two separately briefed steps, and the lead 
 the red between them, so the tests are settled before any code exists. The builder never
 weakens a test from its first step; the verifier checks that.
 
-A hook (`.claude/hooks/agent_write_guard.py`) enforces the write scopes. No agent can
-change the hook or its scopes.
+A hook (`.claude/hooks/agent_write_guard.py`) confines the file edits of the designer,
+builder, verifier and steward to their scopes; it does not cover shell commands or the
+lead. A change to the hook or its scopes needs the maintainer's review of the diff
+([ADR 0006](adr/0006-agent-roles-and-slice-loop.md), amendment 1).
 
 ## Running it
 

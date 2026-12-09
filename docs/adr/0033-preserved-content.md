@@ -118,8 +118,9 @@ preserved.
 - **P9.** C++ invents `sacm.import.*` TaggedValues (`xmi_reader.cpp:1192-1216, 1772-1787`).
   Here nothing is invented.
 - **P10.** C++ `compat::adopt_preserved_content` is not adopted. No edit loses preserved
-  content except `DiscardPreservedContent`, which the application asks for and which reports
-  what it removes (ADR 0044 amendment 2), so there is nothing to restore.
+  content except deleting the element that holds it and `DiscardPreservedContent`, which
+  the application asks for and which reports what it removes (ADR 0044 amendment 2), so
+  there is nothing to restore.
 - **P11.** The code constant is `XMI_UNKNOWN_CONTENT`, where C++ has `kXmiUnknownElement`,
   because it covers attributes and text too.
 

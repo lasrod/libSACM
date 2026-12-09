@@ -24,7 +24,7 @@ single actor both builds and judges.
 1. **Run `git status`.** If the tree is dirty, resume the slice whose brief says
    `state: in-progress`. Otherwise ask the user.
 2. **`mode=pr`: find the base (stacked PRs).** Slices stack, so the loop never waits for a
-   merge just to start the next one. The maintainer merges the stack from the bottom.
+   merge just to start the next one. The stack is merged from the bottom (step 6).
    1. **List the open slice PRs, and only those:**
       `gh pr list --json number,headRefName,baseRefName,isDraft,reviewDecision --jq '[.[] | select(.headRefName | startswith("slice/"))]'`.
       Other PRs never count as the base, a resume or the limit.

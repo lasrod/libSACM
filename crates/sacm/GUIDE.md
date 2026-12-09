@@ -484,6 +484,11 @@ assert!(text.contains(r#"tool:colour="green""#));
 - **Hand a file on as SACM 2.3:** write in strict mode.
 - **Save as SACM 2.3 what a tolerant read kept:** discard it, element by element, with
   `edit::DiscardPreservedContent`; preview first to see what goes.
+  - For a file typed with another metamodel's classes, declare each class as a subclass
+    of a SACM class when reading (`ReadOptions::with_subclass`), so each element is read
+    and only its class is discarded.
+  - Content the document holds outside its elements cannot be discarded yet; such a
+    document still saves only in tolerant mode.
 - **Known gap.** A namespace prefix used only inside a preserved attribute's value is not
   declared on a tolerant write, so its binding is lost (LIB-COMPAT-013).
 - **Tolerant still refuses some input,** such as malformed XML, a DOCTYPE, a root that is
