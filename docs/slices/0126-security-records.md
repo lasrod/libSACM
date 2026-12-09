@@ -39,3 +39,11 @@ findings", "Run the secruity review". Quality and docs rows: acceptance by the l
   `lib_sec_024_the_security_case_reads_strict_and_validates` passes already: the case file
   Assurance Forge wrote reads strict and validates with 0 errors, and `sacm roundtrip`
   gives "round trip ok". It stays as a regression guard.
+- 2026-12-10 lead: LIB-DOC-024 and LIB-DOC-021 are implemented; their tests pass. The R1
+  record was written by Fable from the saved review. Its section on how the revised case
+  answers R1 lists the findings that proposals P6 to P10 leave open; P11, planned in
+  `target/p11-plan.md`, answers most of them. Assurance Forge's recovery copy had been
+  committed by mistake in slice 0125; it is removed, and `*.sacm.af/` is ignored.
+- 2026-12-10 lead: paused until Assurance Forge runs again (the maintainer, 2026-12-10). Left:
+  file P11; the maintainer accepts P6 to P11 and saves the case; review R2 and its section of
+  the record; verifier; PR.

@@ -11636,8 +11636,9 @@ title = "The first Assurance Forge review of the security case is recorded"
 requirement = "`docs/security/assurance-forge-review-2026-12-10.md` records request R1 of the security assurance case: what was reviewed, by whom and against what (the Safety Case Core Guidelines), the 82 findings by guideline, which of them found a real gap in the library or the repository and the row that fixes each, which were about the argument and how the case answers them, the repository settings read as evidence, the Assurance Forge issues filed, and the limits of the review."
 source = "the maintainer, 2026-12-10 (\"Document that our first run of Assurance forge found these findings\"); Assurance Forge review R1"
 kind = "docs"
-status = "tests-failing"
+status = "implemented"
 depends_on = ["LIB-SEC-024"]
+code = ["docs/security/assurance-forge-review-2026-12-10.md"]
 tests = [
   "xtask/tests/docs_style.rs::lib_doc_021_the_assurance_forge_record_is_complete",
 ]
@@ -11816,8 +11817,9 @@ title = "The security review of 0.7.0 is recorded"
 requirement = "`docs/security/review-2026-12-10.md` records the review of the changes from 0.5.3 (0ad6c32) to main after 0.7.0 (3125817), in the form of `review-2026-12-07.md`: method and limits, each finding with its severity and how it was confirmed, its disposition with the row that fixes it, and what was checked and found sound."
 source = "the maintainer, 2026-12-10 (\"Run the secruity review\"); `docs/security/review-2026-12-07.md`"
 kind = "docs"
-status = "tests-failing"
+status = "implemented"
 depends_on = ["LIB-SEC-027", "LIB-SEC-028", "LIB-SEC-029", "LIB-SEC-030", "LIB-CLI-012", "LIB-QA-042"]
+code = ["docs/security/review-2026-12-10.md"]
 tests = [
   "xtask/tests/docs_style.rs::lib_doc_024_the_security_review_record_is_complete",
 ]

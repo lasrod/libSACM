@@ -24,3 +24,6 @@ __pycache__/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Assurance Forge keeps crash-recovery copies beside an open case; never committed.
+*.sacm.af/
