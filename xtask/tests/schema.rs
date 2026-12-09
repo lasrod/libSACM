@@ -928,6 +928,15 @@ fn run_cmd_schema(root: &Path, out_dir: &Path) -> (Result<(), String>, String) {
     (result, text)
 }
 
+/// This repository's root, for reading its own files: the parent of the
+/// `xtask` crate directory.
+fn repo_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the xtask manifest directory has the repository root as its parent")
+        .to_path_buf()
+}
+
 #[test]
 fn lib_tool_023_cmd_schema_writes_the_schema_and_the_xmi_xsd_copy() {
     assert_eq!(
@@ -935,7 +944,7 @@ fn lib_tool_023_cmd_schema_writes_the_schema_and_the_xmi_xsd_copy() {
         ("target/schema", "SACM-2.3.xsd", "XMI.xsd"),
         "{ROW}: the default out dir and the two file names"
     );
-    let ignore = fs::read_to_string(xtask::repo_root().join(".gitignore"))
+    let ignore = fs::read_to_string(repo_root().join(".gitignore"))
         .unwrap_or_else(|e| panic!("{ROW}: read .gitignore: {e}"));
     assert!(
         ignore

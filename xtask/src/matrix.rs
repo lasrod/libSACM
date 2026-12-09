@@ -2144,7 +2144,7 @@ fn load_from(root: &Path) -> Result<Matrix, String> {
 
 /// `text` with every control character ([`char::is_control`]) escaped as by
 /// [`char::escape_default`], so that it fits on one line.
-fn escape_controls(text: &str) -> String {
+pub(crate) fn escape_controls(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if c.is_control() {
@@ -2161,10 +2161,10 @@ fn escape_controls(text: &str) -> String {
 /// On success, writes `functionality matrix OK: <n> rows` to `out`. On
 /// failure, writes nothing: every problem is in the returned error.
 ///
-/// The root is not named in the report: this is the check of a root from
-/// [`RootSource::Build`]. [`run_from`](crate::run_from) with
-/// [`RootSource::Environment`] adds ` (root: <root>)` to the report's first
-/// line.
+/// The root is not named in the report: this is the check of a root the
+/// caller passed, [`RootSource::Given`]. [`run_from`](crate::run_from) with
+/// [`RootSource::Environment`] or [`RootSource::CurrentDirectory`] adds
+/// ` (root: <root>)` to the report's first line.
 ///
 /// # Errors
 ///
@@ -2177,21 +2177,22 @@ fn escape_controls(text: &str) -> String {
 /// [`check`] returns them. Control characters in a problem are escaped (for
 /// example `\n` and `\u{1b}`), so that each problem takes exactly one line.
 pub fn cmd_check(root: &Path, out: &mut dyn io::Write) -> Result<(), String> {
-    cmd_check_from(root, RootSource::Build, out)
+    cmd_check_from(root, RootSource::Given, out)
 }
 
 /// [`cmd_check`] of a root that came from `source`. With
-/// [`RootSource::Environment`], the first line of the report (the OK line,
-/// the problem-count header or the load error) ends with ` (root: <root>)`,
-/// `<root>` shown by [`Path::display`] with control characters escaped.
+/// [`RootSource::Environment`] or [`RootSource::CurrentDirectory`], the first
+/// line of the report (the OK line, the problem-count header or the load
+/// error) ends with ` (root: <root>)`, `<root>` shown by [`Path::display`]
+/// with control characters escaped.
 pub(crate) fn cmd_check_from(
     root: &Path,
     source: RootSource,
     out: &mut dyn io::Write,
 ) -> Result<(), String> {
     let named = match source {
-        RootSource::Build => String::new(),
-        RootSource::Environment => {
+        RootSource::Given => String::new(),
+        RootSource::Environment | RootSource::CurrentDirectory => {
             format!(" (root: {})", escape_controls(&root.display().to_string()))
         }
     };

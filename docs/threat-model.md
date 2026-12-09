@@ -59,6 +59,7 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 | Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main` | LIB-QA-022 |
 | Publishing | crates.io trusted publishing from `release.yml`, with one pinned toolchain, after the maintainer approves; no token stored in the repository. *Trusted Publishing only* has been on for both crates since 0.5.3 was published, so crates.io refuses an API token for them unless the maintainer turns it off to publish by hand (`docs/releasing.md`, "Without the workflow") | LIB-QA-021, LIB-QA-025, LIB-QA-034 |
 | Release contents | A CycloneDX SBOM of each crate and signed build provenance of each `.crate`, from 0.5.3; from 0.6.0, a signed attestation binding each SBOM to its `.crate`, and only what the workflow packaged is published, attested and released | LIB-QA-023, LIB-QA-033, LIB-QA-034 |
+| Release scan | Before anything is recorded or published, the release workflow scans each SBOM with osv-scanner, pinned by version and SHA-256, and stops on any known vulnerability. It may ignore only an advisory `deny.toml` ignores, with a reason | LIB-QA-036 |
 | Posture | OpenSSF Scorecard, weekly and on each push to `main` | LIB-QA-024 |
 
 ## Verifying a release

@@ -1047,9 +1047,18 @@ fn lib_tool_005_extension_syntax_does_not_hide_a_verdict_line() {
     );
 }
 
+/// This repository's root, for reading its own files: the parent of the
+/// `xtask` crate directory.
+fn repo_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the xtask manifest directory has the repository root as its parent")
+        .to_path_buf()
+}
+
 #[test]
 fn lib_tool_005_hidden_lines_are_decided_only_by_pulldown_cmark_with_no_extensions() {
-    let root = xtask::repo_root();
+    let root = repo_root();
     let read = |rel: &str| {
         std::fs::read_to_string(root.join(rel))
             .unwrap_or_else(|e| panic!("LIB-TOOL-005: read {rel}: {e}"))

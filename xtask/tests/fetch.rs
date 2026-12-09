@@ -728,9 +728,18 @@ fn lib_sec_006_the_suite_pin_is_the_w3c_20130923_archive() {
     );
 }
 
+/// This repository's root, for reading its own files: the parent of the
+/// `xtask` crate directory.
+fn repo_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the xtask manifest directory has the repository root as its parent")
+        .to_path_buf()
+}
+
 #[test]
 fn lib_sec_006_third_party_xmlconf_is_git_ignored() {
-    let path = xtask::repo_root().join(".gitignore");
+    let path = repo_root().join(".gitignore");
     let text = fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("LIB-SEC-006: read {}: {e}", path.display()));
     assert!(

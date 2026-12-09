@@ -93,6 +93,20 @@ jobs:
           cargo cyclonedx --format json --spec-version 1.5 --all-features --target all
           mv crates/sacm/sacm.cdx.json "target/release-files/sacm-$VERSION.cdx.json"
           mv crates/sacm-cli/sacm-cli.cdx.json "target/release-files/sacm-cli-$VERSION.cdx.json"
+      # osv-scanner exits 1 when it finds a vulnerability, 128 when an SBOM lists no
+      # package and 127 on an error: each fails the step. One run per SBOM, so that an
+      # empty SBOM fails on its own. An advisory is ignored only as deny.toml ignores it.
+      - name: Scan each SBOM for known vulnerabilities (LIB-QA-036)
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          scanner="$RUNNER_TEMP/osv-scanner"
+          curl --proto '=https' --tlsv1.2 -sSfL -o "$scanner" https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+          echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  $scanner" | sha256sum --check --strict
+          chmod +x "$scanner"
+          "$scanner" scan source --lockfile "target/release-files/sacm-$VERSION.cdx.json"
+          "$scanner" scan source --lockfile "target/release-files/sacm-cli-$VERSION.cdx.json"
       - id: files
         name: What this job made, by SHA-256 (LIB-QA-033)
         env:

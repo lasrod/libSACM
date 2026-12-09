@@ -106,7 +106,11 @@ fn check_hashes(row: &str, dir: &Path, files: &[&str]) -> Result<(), String> {
 /// captures `eprintln!` and hides it for a passing test, so a skip would look
 /// like a pass.
 pub(crate) fn spec_dir(row: &str, files: &[&str]) -> Option<PathBuf> {
-    let default = xtask::repo_root().join(DEFAULT_DEST);
+    // This repository's own copy: the parent of the xtask crate directory.
+    let default = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the xtask manifest directory has the repository root as its parent")
+        .join(DEFAULT_DEST);
     match locate(row, std::env::var_os(SPEC_DIR_VAR), default, files) {
         Ok(Located::Found(dir)) => {
             if let Err(message) = check_hashes(row, &dir, files) {

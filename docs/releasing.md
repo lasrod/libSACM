@@ -144,8 +144,9 @@ git push origin vX.Y.Z
 
 The tag starts `release.yml`. Its `release checks` job refuses a tag that is not
 `v<workspace version>`, not annotated and signed with a key GitHub verifies, or not on
-`main`; it runs the dry run and writes the SBOMs and the release notes. It also packages
-both crates and records the SHA-256 of each `.crate` (LIB-QA-033). Then
+`main`; it runs the dry run and writes the SBOMs and the release notes, and scans each SBOM
+for known vulnerabilities with osv-scanner (LIB-QA-036). It also packages both crates and
+records the SHA-256 of each `.crate` (LIB-QA-033). Then
 `publish to crates.io` waits: open the run, *Review deployments*, approve `release`.
 
 It publishes `sacm`, then `sacm-cli`, with a 30-minute token from crates.io's trusted
@@ -179,6 +180,13 @@ gh attestation verify sacm-X.Y.Z.crate --repo lasrod/libSACM --predicate-type ht
 - **`release checks` fails:** nothing was published. Fix the problem and start again from
   the failed step. To move a pushed tag, delete it with `git push --delete origin vX.Y.Z`
   and `git tag -d vX.Y.Z`.
+- **The SBOM scan fails (LIB-QA-036):** nothing was published. A dependency has a known
+  vulnerability, or an SBOM lists no package. Update the dependency (`cargo update -p <crate>`)
+  and release from a new tag. If the advisory does not affect libSACM, ignore it in both
+  places, with the same id: in `deny.toml` under `[advisories] ignore`, as
+  `{ id = "RUSTSEC-YYYY-NNNN", reason = "..." }`, and in the scan step of `release.yml`
+  (an `[[IgnoredVulns]]` entry with the id and reason, in a config file the step writes and
+  passes with `--config`). A test fails when the two lists differ.
 - **`publish to crates.io` fails half-way:** use *Re-run failed jobs*. A version already
   on crates.io with the bytes `release checks` recorded is skipped. If `sacm-cli`'s sources
   had to change, release the next patch version of both crates.

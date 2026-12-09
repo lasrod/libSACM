@@ -2,7 +2,8 @@
 //! (LIB-TOOL-001).
 //!
 //! Used by `matrix.rs` (the gate on a real tree) and `run.rs` (the command
-//! dispatcher on a real tree).
+//! dispatcher on a real tree), among others. Also [`repo_root`], for the tests
+//! that read this repository's own files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,22 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use xtask::matrix::{MATRIX_PATH, RENDERED_PATH, load, render};
+
+/// This repository's root: the parent of the `xtask` crate directory.
+///
+/// For tests that read this repository's own files. `xtask` itself finds the
+/// root from the directory it runs in (LIB-TOOL-026); a test may take it from
+/// the crate's manifest directory, which is fixed at compile time.
+#[allow(
+    dead_code,
+    reason = "not every test target that shares the temporary trees reads this repository"
+)]
+pub(crate) fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the xtask manifest directory has the repository root as its parent")
+        .to_path_buf()
+}
 
 /// A fresh directory tree under the system temporary directory, unique per
 /// test and removed on drop.

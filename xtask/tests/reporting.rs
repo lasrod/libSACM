@@ -8,9 +8,14 @@
 //!   line: `docs/matrix/functionality-matrix.toml:<line>:<column>: <message>`
 //!   or `read <path>: <error>`, with control characters escaped, and every
 //!   command that loads the matrix returns the same line.
+//! - LIB-TOOL-026: a root found from the current directory
+//!   ([`xtask::RootSource::CurrentDirectory`]) is named as one from
+//!   `XTASK_ROOT` is; a root the caller passes ([`xtask::RootSource::Given`])
+//!   is not.
 //!
 //! The library is driven through `xtask::run` and `xtask::run_from` on
-//! temporary trees, and the binary through `XTASK_ROOT`.
+//! temporary trees, and the binary through `XTASK_ROOT` or its current
+//! directory.
 //!
 //! The expected line and column of each parse error are counted by hand from
 //! the fixture text and cross-checked against the byte offset of a marker in
@@ -39,10 +44,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::{TempTree, consistent_tree};
+use common::{TempTree, consistent_tree, repo_root};
 use xtask::fetch::{ARTIFACTS, DEFAULT_DEST};
 use xtask::matrix::{MATRIX_PATH, Matrix, RENDERED_PATH, load};
-use xtask::{RootSource, repo_root, run, run_from};
+use xtask::{RootSource, run, run_from};
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -69,10 +74,11 @@ enum Entry {
     From(RootSource),
 }
 
-const ENTRIES: [Entry; 3] = [
+const ENTRIES: [Entry; 4] = [
     Entry::Run,
-    Entry::From(RootSource::Build),
+    Entry::From(RootSource::Given),
     Entry::From(RootSource::Environment),
+    Entry::From(RootSource::CurrentDirectory),
 ];
 
 /// Run `args` on `root` through `entry`: the result, and what was written to
@@ -643,7 +649,7 @@ fn lib_tool_014_an_unreadable_matrix_is_one_read_line() {
     let tree = unreadable_tree("report-unreadable");
     let expected = read_error(tree.root());
     for args in LOADING_COMMANDS {
-        for entry in [Entry::Run, Entry::From(RootSource::Build)] {
+        for entry in [Entry::Run, Entry::From(RootSource::Given)] {
             assert_eq!(
                 call("LIB-TOOL-014", entry, args, tree.root()),
                 (Err(expected.clone()), String::new()),
@@ -719,7 +725,7 @@ fn lib_tool_014_every_command_returns_the_same_load_error() {
     let tree = broken_tree("report-every-command");
     let expected = syntax_error_line();
     for args in LOADING_COMMANDS {
-        for entry in [Entry::Run, Entry::From(RootSource::Build)] {
+        for entry in [Entry::Run, Entry::From(RootSource::Given)] {
             assert_eq!(
                 call("LIB-TOOL-014", entry, args, tree.root()),
                 (Err(expected.clone()), String::new()),
@@ -822,7 +828,7 @@ fn lib_tool_014_binary_prints_an_error_without_a_span_on_one_stderr_line() {
 #[test]
 fn lib_tool_013_a_passing_check_from_the_build_root_writes_the_unnamed_ok_line() {
     let tree = consistent_tree("report-ok-build");
-    for entry in [Entry::Run, Entry::From(RootSource::Build)] {
+    for entry in [Entry::Run, Entry::From(RootSource::Given)] {
         assert_eq!(
             call("LIB-TOOL-013", entry, &["matrix", "check"], tree.root()),
             (Ok(()), "functionality matrix OK: 1 rows\n".to_owned()),
@@ -855,7 +861,7 @@ fn lib_tool_013_a_failing_check_from_xtask_root_names_the_root_on_the_first_line
         "LIB-TOOL-013: under `XTASK_ROOT`, the first line is \
          `functionality matrix: <n> problem(s) (root: <p>)` and the problem lines follow unchanged"
     );
-    for entry in [Entry::Run, Entry::From(RootSource::Build)] {
+    for entry in [Entry::Run, Entry::From(RootSource::Given)] {
         assert_eq!(
             call("LIB-TOOL-013", entry, &["matrix", "check"], tree.root()),
             (Err(failing_error("")), String::new()),
@@ -876,9 +882,9 @@ fn lib_tool_013_a_load_failure_from_xtask_root_ends_with_the_root() {
         "LIB-TOOL-013: under `XTASK_ROOT`, the one-line parse error ends with ` (root: <p>)`"
     );
     assert_eq!(
-        check_from("LIB-TOOL-013", broken.root(), RootSource::Build),
+        check_from("LIB-TOOL-013", broken.root(), RootSource::Given),
         (Err(syntax_error_line()), String::new()),
-        "LIB-TOOL-013: from the build root, the parse error is unnamed"
+        "LIB-TOOL-013: from a given root, the parse error is unnamed"
     );
 
     let unreadable = unreadable_tree("report-read-env");
@@ -895,9 +901,9 @@ fn lib_tool_013_a_load_failure_from_xtask_root_ends_with_the_root() {
         "LIB-TOOL-013: under `XTASK_ROOT`, the one-line read error ends with ` (root: <p>)`"
     );
     assert_eq!(
-        check_from("LIB-TOOL-013", unreadable.root(), RootSource::Build),
+        check_from("LIB-TOOL-013", unreadable.root(), RootSource::Given),
         (Err(read_error(unreadable.root())), String::new()),
-        "LIB-TOOL-013: from the build root, the read error is unnamed"
+        "LIB-TOOL-013: from a given root, the read error is unnamed"
     );
 }
 
@@ -945,11 +951,11 @@ fn lib_tool_013_xtask_root_equal_to_the_build_root_is_still_named() {
     // The real repository: whatever its state, the reports differ only by
     // the suffix on the first line.
     let root = repo_root();
-    let build = check_from("LIB-TOOL-013", &root, RootSource::Build);
+    let build = check_from("LIB-TOOL-013", &root, RootSource::Given);
     let named = check_from("LIB-TOOL-013", &root, RootSource::Environment);
     assert!(
         !first_line(&build).contains(" (root: "),
-        "LIB-TOOL-013: from the build root, the first line is unnamed, got {build:?}"
+        "LIB-TOOL-013: from a given root, the first line is unnamed, got {build:?}"
     );
     let tail = suffix(&root);
     let expected = match &build {
@@ -958,7 +964,7 @@ fn lib_tool_013_xtask_root_equal_to_the_build_root_is_still_named() {
     };
     assert_eq!(
         named, expected,
-        "LIB-TOOL-013: an `XTASK_ROOT` equal to the build root is still named: the decision \
+        "LIB-TOOL-013: an `XTASK_ROOT` equal to this repository's root is still named: the decision \
          depends on where the root came from, not on its value"
     );
 }
@@ -1080,18 +1086,198 @@ fn lib_tool_013_run_is_run_from_with_the_build_source() {
         assert_eq!(
             call(
                 "LIB-TOOL-013",
-                Entry::From(RootSource::Build),
+                Entry::From(RootSource::Given),
                 &["matrix", "check"],
                 tree.root()
             ),
             run,
-            "LIB-TOOL-013: `run` behaves exactly like `run_from` with `RootSource::Build`"
+            "LIB-TOOL-013: `run` behaves exactly like `run_from` with `RootSource::Given`"
         );
         assert!(
             !first_line(&run).contains("(root: "),
             "LIB-TOOL-013: `run` keeps its unnamed output, got {run:?}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-TOOL-026: a root found from the current directory is named
+// ---------------------------------------------------------------------------
+
+#[test]
+fn lib_tool_026_a_root_from_the_current_directory_is_named_as_xtask_root_is() {
+    let source = RootSource::CurrentDirectory;
+    let ok = consistent_tree("report-cwd-ok");
+    assert_eq!(
+        check_from("LIB-TOOL-026", ok.root(), source),
+        (
+            Ok(()),
+            format!("functionality matrix OK: 1 rows{}\n", suffix(ok.root()))
+        ),
+        "LIB-TOOL-026: a passing check of a root found from the current directory writes exactly \
+         `functionality matrix OK: <n> rows (root: <p>)` and a newline"
+    );
+    let failing = failing_tree("report-cwd-fail");
+    assert_eq!(
+        check_from("LIB-TOOL-026", failing.root(), source),
+        (Err(failing_error(&suffix(failing.root()))), String::new()),
+        "LIB-TOOL-026: from the current directory, the problem-count header names the root and \
+         the problem lines follow unchanged"
+    );
+    let broken = broken_tree("report-cwd-broken");
+    assert_eq!(
+        check_from("LIB-TOOL-026", broken.root(), source),
+        (
+            Err(format!("{}{}", syntax_error_line(), suffix(broken.root()))),
+            String::new()
+        ),
+        "LIB-TOOL-026: from the current directory, the one-line parse error ends with \
+         ` (root: <p>)`"
+    );
+    let unreadable = unreadable_tree("report-cwd-unreadable");
+    assert_eq!(
+        check_from("LIB-TOOL-026", unreadable.root(), source),
+        (
+            Err(format!(
+                "{}{}",
+                read_error(unreadable.root()),
+                suffix(unreadable.root())
+            )),
+            String::new()
+        ),
+        "LIB-TOOL-026: from the current directory, the one-line read error ends with \
+         ` (root: <p>)`"
+    );
+    for tree in [&ok, &failing, &broken, &unreadable] {
+        assert_eq!(
+            check_from("LIB-TOOL-026", tree.root(), source),
+            check_from("LIB-TOOL-026", tree.root(), RootSource::Environment),
+            "LIB-TOOL-026: a root from the current directory is reported exactly as one from \
+             `XTASK_ROOT`"
+        );
+    }
+}
+
+/// Run the `xtask` binary with `args` in the directory `cwd`, without
+/// `XTASK_ROOT`: whether it succeeded, its stdout and its stderr.
+fn binary_in(row: &str, args: &[&str], cwd: &Path) -> (bool, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(args)
+        .env_remove(ROOT_ENV)
+        .current_dir(cwd)
+        .output()
+        .unwrap_or_else(|e| panic!("{row}: the xtask binary can be started: {e}"));
+    let text = |bytes: Vec<u8>| {
+        String::from_utf8(bytes)
+            .unwrap_or_else(|e| panic!("{row}: `xtask {}` printed non-UTF-8: {e}", args.join(" ")))
+    };
+    (
+        output.status.success(),
+        text(output.stdout),
+        text(output.stderr),
+    )
+}
+
+/// The root that `line` names: the text between ` (root: ` and the final `)`.
+fn named_root(row: &str, line: &str) -> PathBuf {
+    let named = line
+        .rsplit_once(" (root: ")
+        .and_then(|(_, rest)| rest.strip_suffix(')'))
+        .unwrap_or_else(|| panic!("{row}: the line names a root, got {line:?}"));
+    PathBuf::from(named)
+}
+
+/// `path` with every symbolic link and `.`/`..` resolved, so that two
+/// spellings of one directory compare equal (on macOS, `/var` is
+/// `/private/var`).
+fn canonical(row: &str, path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|e| panic!("{row}: canonicalize {}: {e}", path.display()))
+}
+
+/// Assert that `named` is the directory `tree`, and not this repository.
+fn assert_names_tree(row: &str, named: &Path, tree: &TempTree) {
+    assert_eq!(
+        canonical(row, named),
+        canonical(row, tree.root()),
+        "{row}: the root named is the tree the binary ran in, got {}",
+        named.display()
+    );
+    assert_ne!(
+        canonical(row, named),
+        canonical(row, &repo_root()),
+        "{row}: the root named is not this repository"
+    );
+}
+
+#[test]
+fn lib_tool_026_binary_checks_the_tree_it_runs_in_and_names_it() {
+    let tree = consistent_tree("report-binary-cwd-ok");
+    let cwd = tree.root().join("crates").join("demo");
+    let (ok, stdout, stderr) = binary_in("LIB-TOOL-026", &["matrix", "check"], &cwd);
+    assert!(
+        ok && stderr.is_empty(),
+        "LIB-TOOL-026: without `XTASK_ROOT`, `matrix check` below a consistent tree passes and \
+         prints nothing on stderr, got ok={ok}, stdout={stdout:?}, stderr={stderr:?}"
+    );
+    let line = stdout
+        .strip_suffix('\n')
+        .unwrap_or_else(|| panic!("LIB-TOOL-026: the OK line is terminated, got {stdout:?}"));
+    let named = named_root("LIB-TOOL-026", line);
+    assert_eq!(
+        stdout,
+        format!(
+            "functionality matrix OK: 1 rows (root: {})\n",
+            named.display()
+        ),
+        "LIB-TOOL-026: stdout is exactly the named OK line of the tree's one row"
+    );
+    assert_names_tree("LIB-TOOL-026", &named, &tree);
+}
+
+#[test]
+fn lib_tool_026_binary_names_the_found_root_on_a_failing_check_and_a_load_error() {
+    let failing = failing_tree("report-binary-cwd-fail");
+    let (ok, stdout, stderr) = binary_in(
+        "LIB-TOOL-026",
+        &["matrix", "check"],
+        &failing.root().join("crates").join("demo").join("tests"),
+    );
+    let first = stderr.split('\n').next().unwrap_or_default();
+    let named = named_root("LIB-TOOL-026", first);
+    assert_eq!(
+        (ok, stdout, stderr.clone()),
+        (
+            false,
+            String::new(),
+            format!(
+                "xtask: {}\n",
+                failing_error(&format!(" (root: {})", named.display()))
+            )
+        ),
+        "LIB-TOOL-026: a failing check below the tree fails, and its problem-count header names \
+         the root it found"
+    );
+    assert_names_tree("LIB-TOOL-026", &named, &failing);
+
+    let broken = broken_tree("report-binary-cwd-broken");
+    let cwd = broken.root().join("docs");
+    let (ok, stdout, stderr) = binary_in("LIB-TOOL-026", &["matrix", "check"], &cwd);
+    let named = named_root("LIB-TOOL-026", stderr.strip_suffix('\n').unwrap_or(&stderr));
+    assert_eq!(
+        (ok, stdout, stderr.clone()),
+        (
+            false,
+            String::new(),
+            format!(
+                "xtask: {} (root: {})\n",
+                syntax_error_line(),
+                named.display()
+            )
+        ),
+        "LIB-TOOL-026: a matrix that does not parse is the one-line load error, ending with the \
+         root found"
+    );
+    assert_names_tree("LIB-TOOL-026", &named, &broken);
 }
 
 // ---------------------------------------------------------------------------
@@ -1143,7 +1329,7 @@ fn lib_tool_013_binary_names_xtask_root_equal_to_the_build_root() {
     assert_eq!(
         printed,
         as_printed(check_from("LIB-TOOL-013", &root, RootSource::Environment)),
-        "LIB-TOOL-013: an `XTASK_ROOT` equal to the build root reaches the library as \
+        "LIB-TOOL-013: an `XTASK_ROOT` equal to this repository's root reaches the library as \
          `RootSource::Environment`"
     );
     let (ok, stdout, stderr) = &printed;
@@ -1153,28 +1339,7 @@ fn lib_tool_013_binary_names_xtask_root_equal_to_the_build_root() {
             .split('\n')
             .next()
             .is_some_and(|l| l.ends_with(&suffix(&root))),
-        "LIB-TOOL-013: the first line names the build root given in `XTASK_ROOT`, got {printed:?}"
-    );
-}
-
-#[test]
-fn lib_tool_013_binary_without_xtask_root_does_not_name_the_root() {
-    let root = repo_root();
-    let printed = binary("LIB-TOOL-013", &["matrix", "check"], None);
-    assert_eq!(
-        printed,
-        as_printed(call(
-            "LIB-TOOL-013",
-            Entry::Run,
-            &["matrix", "check"],
-            &root
-        )),
-        "LIB-TOOL-013: without `XTASK_ROOT`, the binary prints exactly the unnamed report of \
-         `run` on the build root"
-    );
-    assert!(
-        !printed.1.contains("(root: ") && !printed.2.contains("(root: "),
-        "LIB-TOOL-013: without `XTASK_ROOT`, no root is named, got {printed:?}"
+        "LIB-TOOL-013: the first line names this repository's root given in `XTASK_ROOT`, got {printed:?}"
     );
 }
 

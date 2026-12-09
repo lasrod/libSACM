@@ -49,12 +49,12 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
+use common::repo_root;
 use common::{GATE_TOML, TempTree, consistent_tree};
 use xtask::matrix::{
     FsRepo, MATRIX_PATH, RENDERED_PATH, Repo, check, cmd_check, ignored_traced_tests, load, render,
     traced_tests,
 };
-use xtask::repo_root;
 
 // ---------------------------------------------------------------------------
 // Harness

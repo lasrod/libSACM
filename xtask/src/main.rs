@@ -3,9 +3,13 @@
 //! This binary decodes its arguments, hands them to [`xtask::run_from`] with
 //! the repository root, where that root came from and standard output, and
 //! maps the result to an exit status. The root is the `XTASK_ROOT`
-//! environment variable when it is set ([`xtask::RootSource::Environment`]),
-//! and [`xtask::repo_root`] otherwise ([`xtask::RootSource::Build`]). An
-//! `XTASK_ROOT` that is set but empty is an error: the binary prints
+//! environment variable when it is set ([`xtask::RootSource::Environment`]).
+//! Otherwise it is found from the current directory by
+//! [`xtask::find_repo_root`] ([`xtask::RootSource::CurrentDirectory`]), so
+//! the binary works on the tree it is run in, not the one it was built in.
+//! When no root is found, the binary prints `xtask: ` and the error of
+//! `find_repo_root` on stderr, runs no command and fails. An `XTASK_ROOT`
+//! that is set but empty is an error too: the binary prints
 //! `xtask: XTASK_ROOT is set but empty` on stderr, runs no command and fails.
 //! Every command, argument form and message lives in the `xtask` library; see
 //! its crate documentation.
@@ -35,7 +39,18 @@ fn main() -> ExitCode {
     }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let (root, source) = match std::env::var_os("XTASK_ROOT") {
-        None => (xtask::repo_root(), RootSource::Build),
+        None => {
+            let found = std::env::current_dir()
+                .map_err(|e| format!("cannot read the current directory: {e}"))
+                .and_then(|here| xtask::find_repo_root(&here));
+            match found {
+                Ok(root) => (root, RootSource::CurrentDirectory),
+                Err(message) => {
+                    eprintln!("xtask: {message}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
         Some(root) if root.is_empty() => {
             // An empty root would silently mean the current directory.
             eprintln!("xtask: XTASK_ROOT is set but empty");

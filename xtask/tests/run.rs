@@ -447,36 +447,6 @@ fn lib_tool_001_run_matrix_status_counts_each_milestones_rows_by_status() {
 }
 
 // ---------------------------------------------------------------------------
-// The repository root the binary passes to `run`
-// ---------------------------------------------------------------------------
-
-#[test]
-fn lib_tool_001_repo_root_is_the_workspace_root_above_the_xtask_crate() {
-    let root = xtask::repo_root();
-    assert!(
-        root.is_absolute(),
-        "LIB-TOOL-001: repo_root is absolute, independent of the working directory, got {}",
-        root.display()
-    );
-    assert_eq!(
-        Some(root.as_path()),
-        Path::new(env!("CARGO_MANIFEST_DIR")).parent(),
-        "LIB-TOOL-001: repo_root is the parent of the xtask crate directory"
-    );
-    assert!(
-        root.join("xtask/Cargo.toml").is_file(),
-        "LIB-TOOL-001: repo_root holds xtask/Cargo.toml, got {}",
-        root.display()
-    );
-    let manifest = fs::read_to_string(root.join("Cargo.toml"))
-        .unwrap_or_else(|e| panic!("LIB-TOOL-001: read the root Cargo.toml: {e}"));
-    assert!(
-        manifest.lines().any(|l| l.trim() == "[workspace]"),
-        "LIB-TOOL-001: the Cargo.toml at repo_root is the workspace manifest"
-    );
-}
-
-// ---------------------------------------------------------------------------
 // Item 5: `fetch-spec` (no network)
 // ---------------------------------------------------------------------------
 
@@ -1028,7 +998,7 @@ fn lib_compat_015_the_usage_lists_fetch_corpus_and_third_party_corpus_is_git_ign
         "LIB-COMPAT-015: the planted corpus file is untouched"
     );
 
-    let path = xtask::repo_root().join(".gitignore");
+    let path = common::repo_root().join(".gitignore");
     let text = fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("LIB-COMPAT-015: read {}: {e}", path.display()));
     assert!(
