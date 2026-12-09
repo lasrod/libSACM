@@ -70,3 +70,6 @@ named after that row. Quality and tooling items: acceptance by the lead, one ver
   `remove_elements` wildcard, which slice 0122 moved into `Document::remove_and_free`;
   re-pinned under its new name. Shard 25 hit its 180-minute limit after its last mutant;
   all 32 shards tested every mutant.
+- 2026-12-09 lead: two stale lines fixed, found by the OpenSSF silver assessment: the
+  README's Status (M9 is done, M10 is in progress) and `crates/sacm/README.md`'s "Planned
+  for 1.0" line (property tests, fuzzing and semver checks exist).

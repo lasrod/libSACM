@@ -40,8 +40,8 @@ what that covers and how it is checked.
 | | |
 |---|---|
 | Released | 0.7.0, on 2026-12-09: preserved content is counted against the read size limit (breaking), and an explicit edit discards an element's preserved content and reports what it removed, so a file typed with a foreign metamodel's classes, such as the GSN Metamodel's, can be saved as SACM 2.3. Each release's SBOMs are scanned for known vulnerabilities. The API is pre-1.0 and not stable yet. |
-| Done | Milestones M0 to M8: the foundation through the compliance claims, the 1.0 candidate's API, guide, primer, examples, property tests, fuzzing, coverage and semver checks, then large cases. |
-| Next | 1.0, once consumers have tried 0.5. In progress: M9, security hardening ([evidence](docs/security/)). |
+| Done | Milestones M0 to M9: the foundation through the compliance claims, the 1.0 candidate's API, guide, primer, examples, property tests, fuzzing, coverage and semver checks, large cases, then security hardening ([evidence](docs/security/)). |
+| Next | 1.0, once consumers have tried 0.5. In progress: M10, files typed with a foreign metamodel. |
 
 The [functionality matrix](docs/matrix/functionality-matrix.md) shows what is verified,
 requirement by requirement; nothing else is claimed.

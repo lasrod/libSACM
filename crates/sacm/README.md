@@ -37,7 +37,7 @@ the OMG standard for exchanging assurance cases between tools as XMI files.
 - **Run it.** Four [example programs](https://github.com/lasrod/libSACM/tree/main/crates/sacm/examples):
   `cargo run -p sacm --example read_and_validate`, from a checkout of the repository.
 
-Planned for 1.0: property-based tests, fuzzing and semver checks.
+Tested with property-based tests, fuzzing, mutation testing and semver checks.
 
 ## Usage
 
