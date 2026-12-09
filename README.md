@@ -39,7 +39,7 @@ what that covers and how it is checked.
 
 | | |
 |---|---|
-| Released | 0.6.0, on 2026-12-09: 0.5.3 hardened after a security review. Reads count their diagnostics against the size limit, validation output has a limit, and displayed text escapes control characters (breaking); ids can be checked as free or referenced, and each release's SBOM is attested. The API is pre-1.0 and not stable yet. |
+| Released | 0.7.0, on 2026-12-09: preserved content is counted against the read size limit (breaking), and an explicit edit discards an element's preserved content and reports what it removed, so a file typed with a foreign metamodel's classes, such as the GSN Metamodel's, can be saved as SACM 2.3. Each release's SBOMs are scanned for known vulnerabilities. The API is pre-1.0 and not stable yet. |
 | Done | Milestones M0 to M8: the foundation through the compliance claims, the 1.0 candidate's API, guide, primer, examples, property tests, fuzzing, coverage and semver checks, then large cases. |
 | Next | 1.0, once consumers have tried 0.5. In progress: M9, security hardening ([evidence](docs/security/)). |
 
@@ -50,7 +50,7 @@ requirement by requirement; nothing else is claimed.
 
 ```toml
 [dependencies]
-sacm = "0.6"
+sacm = "0.7"
 ```
 
 The [crate documentation](https://docs.rs/sacm) has the entry points, a complete example

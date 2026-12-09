@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-09
+
 ### Breaking
 
 - A read counts 240 bytes against its size limit for each element that preserved content
