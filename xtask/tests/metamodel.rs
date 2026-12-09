@@ -1324,9 +1324,18 @@ fn section_differences(model: &Metamodel, class: &Class, section: &Section) -> V
     wrong
 }
 
+/// This repository's root, for reading its own files: the parent of the
+/// `xtask` crate directory.
+fn repo_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the xtask manifest directory has the repository root as its parent")
+        .to_path_buf()
+}
+
 /// The inventory text.
 fn inventory_text() -> String {
-    let path = xtask::repo_root().join(INVENTORY);
+    let path = repo_root().join(INVENTORY);
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("{ROW}: read {}: {e}", path.display()))
 }
 

@@ -1,16 +1,16 @@
 # OWASP mapping
 
 What OWASP guidance asks of an XML parser library and its build chain, and what libSACM does
-about each item. On 2026-12-08: 114 items, 83 met, 25 not applicable, 6 gaps.
+about each item. On 2026-12-09: 114 items, 84 met, 25 not applicable, 5 gaps.
 
 | Reference | Items | Met | Not applicable | Gap |
 |---|---|---|---|---|
 | XML Security Cheat Sheet | 18 | 15 | 2 | 1 |
 | XML External Entity Prevention Cheat Sheet | 5 | 3 | 2 | 0 |
 | Top 10 CI/CD Security Risks | 10 | 7 | 0 | 3 |
-| SCVS 1.0, level 1 | 36 | 30 | 4 | 2 |
+| SCVS 1.0, level 1 | 36 | 31 | 4 | 1 |
 | ASVS 5.0 | 45 | 28 | 17 | 0 |
-| Total | 114 | 83 | 25 | 6 |
+| Total | 114 | 84 | 25 | 5 |
 
 ## How to read this page
 
@@ -86,7 +86,7 @@ attestation (controls 2.4 and 2.5, level 2) is made from 0.6.0 (LIB-QA-034).
 | 2.1 A structured, machine readable software bill of materials (SBOM) format is present | Met | CycloneDX 1.5 JSON | LIB-QA-023 |
 | 2.3 Each SBOM has a unique identifier | Met | A `serialNumber` that is a UUID | By review: `sacm-0.5.3.cdx.json`, read on 2026-12-08 |
 | 2.7 SBOM is timestamped | Met | `metadata.timestamp` | By review: `sacm-0.5.3.cdx.json`, read on 2026-12-08 |
-| 2.8 SBOM is analyzed for risk | Gap | cargo-deny analyses `Cargo.lock`, which the SBOM is made from, on each pull request and daily. Missing: an analysis of the SBOM itself | LIB-QA-003 |
+| 2.8 SBOM is analyzed for risk | Met | The release workflow scans each SBOM with osv-scanner, pinned by version and SHA-256, before anything is recorded or published, and stops on any known vulnerability. cargo-deny also analyses `Cargo.lock`, which the SBOM is made from, on each pull request and daily | LIB-QA-036, LIB-QA-003 |
 | 2.9 SBOM contains a complete and accurate inventory of all components the SBOM describes | Met | cargo-cyclonedx writes it from Cargo's own resolution, with all features and all targets, without dev-dependencies | LIB-QA-023 |
 | 2.12 Component identifiers are derived from their native ecosystems (if applicable) | Met | crates.io names and versions, as package URLs | By review: `sacm-0.5.3.cdx.json`, read on 2026-12-08 |
 | 2.14 Components defined in SBOM have accurate license information | Met | Each component has the licence expression of its manifest; cargo-deny checks the same licences against the allow-list | LIB-QA-003. By review: `sacm-0.5.3.cdx.json`, read on 2026-12-08 |
@@ -182,7 +182,6 @@ chapters apply. Levels 1 and 2 are mapped; a level 3 requirement is listed only 
 | CICD-SEC-1: Insufficient Flow Control Mechanisms | Medium | A second person to review a merge or approve a release | Accepted: one maintainer (2026-12-06); see the threat model, "OpenSSF Scorecard" |
 | CICD-SEC-8: Ungoverned Usage of 3rd Party Services | Low | A record of the GitHub Apps and OAuth apps with access | Later: add them to "Settings checked" in the next review record |
 | CICD-SEC-10: Insufficient Logging and Visibility | Low | A copy of logs, or alerting, outside GitHub | Accepted: one repository, and its logs are public |
-| 2.8 SBOM is analyzed for risk | Low | A vulnerability scan of the SBOM itself | Later: scan each SBOM in `release.yml` before it is attested |
 | 4.18 Package manager does not execute component code | Low | Nothing libSACM can add: Cargo builds this way | Accepted: few dependencies, a seven-day wait, and no token where code is built |
 
 ## Sources

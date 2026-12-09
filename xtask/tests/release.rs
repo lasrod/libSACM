@@ -15,9 +15,15 @@
 //! - docs.rs builds `sacm` with the `serde` feature only, not `test-support`
 //!   (slice 0060).
 //!
+//! LIB-QA-036 adds the scan of each SBOM in `release.yml`'s `check` job: its
+//! place, its pinned scanner, both file names, nothing that ignores its exit
+//! status, and the advisories it may ignore, which are exactly those
+//! `deny.toml` ignores with a reason (slice 0120).
+//!
 //! The checks read the real files and run the cargo the tests run under;
 //! nothing on disk is changed.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -691,6 +697,748 @@ fn lib_qa_037_the_docs_date_the_sbom_attestations_from_0_6_0() {
         problems.is_empty(),
         "LIB-QA-037: the docs must date the SBOM attestations from 0.6.0, not from \
          the release after 0.5.3; {} problem(s): {problems:#?}",
+        problems.len()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-036: each SBOM is scanned for advisories before it is recorded
+// ---------------------------------------------------------------------------
+
+/// The release workflow.
+const RELEASE_WORKFLOW: &str = ".github/workflows/release.yml";
+
+/// The row the scan step is named for.
+const SCAN_ROW: &str = "LIB-QA-036";
+
+/// The forms of the version an SBOM file name may use in the scan step.
+const VERSION_FORMS: [&str; 3] = ["$VERSION", "${VERSION}", "${{ steps.tag.outputs.version }}"];
+
+/// What in a step ignores the scanner's exit status.
+const IGNORES_EXIT: [&str; 6] = [
+    "continue-on-error",
+    "|| true",
+    "|| :",
+    "|| exit 0",
+    "set +e",
+    "$?",
+];
+
+/// The prefixes of the advisory ids a scan step may name.
+const ADVISORY_PREFIXES: [&str; 3] = ["RUSTSEC-", "GHSA-", "CVE-"];
+
+/// The problem of a scan step whose scanner is not pinned.
+const NOT_PINNED: &str = "the scan step does not install its scanner at a fixed version \
+                          verified by a SHA-256 in the workflow (`sha256sum --check`)";
+
+/// `rel` under the repository root, read for the row `row`.
+fn read_for(row: &str, rel: &str) -> String {
+    fs::read_to_string(repository_root().join(rel))
+        .unwrap_or_else(|e| panic!("{row}: read {rel}: {e}"))
+}
+
+/// How many spaces `line` starts with.
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// The lines of the job `name` of the workflow `text`: those after its
+/// `  <name>:` line under the top-level `jobs:`, up to the next job or
+/// top-level key. Comment lines are dropped.
+fn workflow_job<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
+    let header = format!("{name}:");
+    let mut in_jobs = false;
+    let mut in_job = false;
+    let mut body = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        if !trimmed.is_empty() && indent(line) == 0 {
+            in_jobs = trimmed == "jobs:";
+            in_job = false;
+            continue;
+        }
+        if in_jobs && !trimmed.is_empty() && indent(line) == 2 {
+            in_job = trimmed == header;
+            continue;
+        }
+        if in_job {
+            body.push(line);
+        }
+    }
+    body
+}
+
+/// The steps of a job: each `- ` item six spaces deep under its `steps:`,
+/// with its lines.
+fn job_steps<'a>(job: &[&'a str]) -> Vec<Vec<&'a str>> {
+    let mut steps: Vec<Vec<&str>> = Vec::new();
+    let mut in_steps = false;
+    for &line in job {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if indent(line) <= 4 {
+            in_steps = line.trim() == "steps:";
+            continue;
+        }
+        if !in_steps {
+            continue;
+        }
+        if indent(line) == 6 && line.trim_start().starts_with("- ") {
+            steps.push(vec![line]);
+        } else if let Some(step) = steps.last_mut() {
+            step.push(line);
+        }
+    }
+    steps
+}
+
+/// The inline value of the step's own key `key` (on its `- ` line or eight
+/// spaces deep), without a trailing comment.
+fn step_key(step: &[&str], key: &str) -> Option<String> {
+    let head = format!("{key}:");
+    step.iter().enumerate().find_map(|(i, line)| {
+        let text = if i == 0 {
+            line.trim().strip_prefix("- ")?
+        } else if indent(line) == 8 {
+            line.trim()
+        } else {
+            return None;
+        };
+        let value = text.strip_prefix(&head)?;
+        let value = value.split(" #").next().unwrap_or_default();
+        Some(value.trim().to_owned())
+    })
+}
+
+/// The lines of the step's `run:` script, trimmed; empty when it has none.
+fn step_script(step: &[&str]) -> Vec<String> {
+    let Some(at) = step
+        .iter()
+        .position(|line| indent(line) == 8 && line.trim().starts_with("run:"))
+    else {
+        return Vec::new();
+    };
+    let value = step[at].trim().trim_start_matches("run:").trim();
+    if !(value.starts_with('|') || value.starts_with('>')) {
+        return vec![value.to_owned()];
+    }
+    step[at + 1..]
+        .iter()
+        .take_while(|line| indent(line) > 8)
+        .map(|line| line.trim().to_owned())
+        .collect()
+}
+
+/// Whether the step is named for `row`.
+fn named_for(step: &[&str], row: &str) -> bool {
+    step_key(step, "name").is_some_and(|name| name.contains(row))
+}
+
+/// The whitespace- and punctuation-separated words of `text`.
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '.'))
+        .filter(|word| !word.is_empty())
+}
+
+/// Whether `text` holds a SHA-256 written out: 64 lowercase hex digits.
+fn has_sha256(text: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| word.len() == 64 && word.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')))
+}
+
+/// Whether `text` holds a version `x.y.z` of numbers.
+fn has_version(text: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .any(|word| {
+            let parts: Vec<&str> = word.split('.').collect();
+            parts.len() == 3
+                && parts
+                    .iter()
+                    .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
+        })
+}
+
+/// Whether an action reference `uses` is pinned to a full commit SHA.
+fn pinned_to_commit(uses: &str) -> bool {
+    uses.split_once('@').is_some_and(|(_, commit)| {
+        commit.len() == 40 && commit.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+    })
+}
+
+/// What is wrong with the LIB-QA-036 scan step of the `check` job `job`.
+fn scan_step_problems(job: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    if job
+        .iter()
+        .any(|line| indent(line) == 4 && line.trim().starts_with("continue-on-error:"))
+    {
+        problems.push("the check job has `continue-on-error`".to_owned());
+    }
+    let steps = job_steps(job);
+    let scans: Vec<usize> = (0..steps.len())
+        .filter(|&i| named_for(&steps[i], SCAN_ROW))
+        .collect();
+    let scan = match scans.as_slice() {
+        [] => {
+            problems.push(format!("the check job has no step named for {SCAN_ROW}"));
+            return problems;
+        }
+        [one] => *one,
+        more => {
+            problems.push(format!(
+                "the check job has {} steps named for {SCAN_ROW}, not one",
+                more.len()
+            ));
+            return problems;
+        }
+    };
+    let step = &steps[scan];
+    let text = step.join("\n");
+
+    match steps
+        .iter()
+        .position(|s| s.join("\n").contains("cargo cyclonedx"))
+    {
+        None => problems
+            .push("the check job has no step that writes the SBOMs (`cargo cyclonedx`)".to_owned()),
+        Some(sbom) if sbom >= scan => problems
+            .push("the scan step does not come after the step that writes the SBOMs".to_owned()),
+        Some(_) => {}
+    }
+    match steps
+        .iter()
+        .position(|s| s.join("\n").contains("> SHA256SUMS"))
+    {
+        None => problems.push("the check job has no step that records `SHA256SUMS`".to_owned()),
+        Some(sums) if sums <= scan => problems.push(
+            "the scan step does not come before the step that records `SHA256SUMS`".to_owned(),
+        ),
+        Some(_) => {}
+    }
+
+    if let Some(uses) = step_key(step, "uses") {
+        if !pinned_to_commit(&uses) {
+            problems.push(format!(
+                "the scan step's action is not pinned to a commit: {uses}"
+            ));
+        }
+    } else {
+        let checked = text.contains("sha256sum --check") || text.contains("sha256sum -c");
+        if !(has_sha256(&text) && checked && has_version(&text)) {
+            problems.push(NOT_PINNED.to_owned());
+        }
+        if step_script(step).iter().find(|line| !line.is_empty())
+            != Some(&"set -euo pipefail".to_owned())
+        {
+            problems
+                .push("the scan step's script does not start with `set -euo pipefail`".to_owned());
+        }
+    }
+
+    for prefix in ["sacm-", "sacm-cli-"] {
+        if !VERSION_FORMS
+            .iter()
+            .any(|version| text.contains(&format!("{prefix}{version}.cdx.json")))
+        {
+            problems.push(format!(
+                "the scan step does not scan {prefix}$VERSION.cdx.json"
+            ));
+        }
+    }
+    for pattern in IGNORES_EXIT {
+        if text.contains(pattern) {
+            problems.push(format!(
+                "the scan step ignores the scanner's exit status: `{pattern}`"
+            ));
+        }
+    }
+    if step_key(step, "if").is_some() {
+        problems.push("the scan step has an `if:` condition, so it may not run".to_owned());
+    }
+    problems
+}
+
+/// The advisory ids `text` names: words that start with `RUSTSEC-`, `GHSA-`
+/// or `CVE-` followed by a letter or digit.
+fn advisory_ids(text: &str) -> BTreeSet<String> {
+    words(text)
+        .map(|word| word.trim_end_matches(['-', '.']))
+        .filter(|word| {
+            ADVISORY_PREFIXES.iter().any(|prefix| {
+                word.strip_prefix(prefix)
+                    .and_then(|rest| rest.chars().next())
+                    .is_some_and(|c| c.is_ascii_alphanumeric())
+            })
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Where `deny.toml` and the scan step `scan` disagree on the advisories
+/// they ignore, and each ignore entry of `deny.toml` without an id or a
+/// reason.
+fn exception_problems(deny: &str, scan: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let table: toml::Table = match deny.parse() {
+        Ok(table) => table,
+        Err(e) => return vec![format!("deny.toml does not parse: {e}")],
+    };
+    let mut ignored = BTreeSet::new();
+    let entries = match lookup(&table, &["advisories", "ignore"]) {
+        None => Vec::new(),
+        Some(toml::Value::Array(entries)) => entries.clone(),
+        Some(other) => {
+            return vec![format!(
+                "deny.toml's `[advisories] ignore` is not an array: {other}"
+            )];
+        }
+    };
+    for entry in &entries {
+        match entry {
+            toml::Value::String(id) => {
+                problems.push(format!("deny.toml ignores {id} without a reason"));
+                ignored.insert(id.clone());
+            }
+            toml::Value::Table(fields) => {
+                let Some(id) = fields.get("id").and_then(toml::Value::as_str) else {
+                    problems.push(format!(
+                        "deny.toml has an `[advisories] ignore` entry without an `id`: {entry}"
+                    ));
+                    continue;
+                };
+                let reason = fields.get("reason").and_then(toml::Value::as_str);
+                if reason.is_none_or(|reason| reason.trim().is_empty()) {
+                    problems.push(format!("deny.toml ignores {id} without a reason"));
+                }
+                ignored.insert(id.to_owned());
+            }
+            other => problems.push(format!(
+                "deny.toml has an `[advisories] ignore` entry that is not an id or a table: {other}"
+            )),
+        }
+    }
+    let scanned = advisory_ids(scan);
+    for id in ignored.difference(&scanned) {
+        problems.push(format!("deny.toml ignores {id}; the scan step does not"));
+    }
+    for id in scanned.difference(&ignored) {
+        problems.push(format!("the scan step ignores {id}; deny.toml does not"));
+    }
+    problems
+}
+
+/// The text of the one step of the `check` job named for LIB-QA-036.
+fn real_scan_step(row: &str) -> String {
+    let workflow = read_for(row, RELEASE_WORKFLOW);
+    let job = workflow_job(&workflow, "check");
+    let steps = job_steps(&job);
+    let scans: Vec<&Vec<&str>> = steps
+        .iter()
+        .filter(|step| named_for(step, SCAN_ROW))
+        .collect();
+    assert_eq!(
+        scans.len(),
+        1,
+        "{row}: {RELEASE_WORKFLOW}'s `check` job has exactly one step named for {SCAN_ROW}"
+    );
+    scans[0].join("\n")
+}
+
+#[test]
+fn lib_qa_036_the_check_job_scans_each_sbom_before_recording_it() {
+    let workflow = read_for("LIB-QA-036", RELEASE_WORKFLOW);
+    let job = workflow_job(&workflow, "check");
+    assert!(
+        job_steps(&job).len() > 2,
+        "LIB-QA-036: precondition: {RELEASE_WORKFLOW} has a `check` job with its steps"
+    );
+    let problems = scan_step_problems(&job);
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-036: {RELEASE_WORKFLOW}'s `check` job must scan both SBOMs with a pinned scanner, \
+         after writing them and before recording SHA256SUMS, and fail on any finding; {} \
+         problem(s): {problems:#?}",
+        problems.len()
+    );
+}
+
+#[test]
+fn lib_qa_036_deny_toml_and_the_scan_step_ignore_the_same_advisories() {
+    let scan = real_scan_step("LIB-QA-036");
+    let problems = exception_problems(&read_for("LIB-QA-036", "deny.toml"), &scan);
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-036: the scan step ignores exactly the advisories `deny.toml` ignores, each with \
+         a reason; {} problem(s): {problems:#?}",
+        problems.len()
+    );
+}
+
+/// A synthetic `check` job of `steps`, in order.
+fn synthetic_job(steps: &[&str]) -> String {
+    format!(
+        "name: release\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n{}\n  publish:\n    \
+         steps:\n      - run: cargo publish\n",
+        steps.join("\n")
+    )
+}
+
+/// The step that writes the SBOMs.
+const SBOM_STEP: &str = "      - name: A CycloneDX SBOM of each crate (LIB-QA-023)\n        run: |\n          \
+                         set -euo pipefail\n          cargo cyclonedx --format json\n";
+
+/// The step that records `SHA256SUMS`.
+const SUMS_STEP: &str = "      - id: files\n        name: What this job made, by SHA-256 (LIB-QA-033)\n        \
+                         run: |\n          set -euo pipefail\n          sha256sum notes.md > SHA256SUMS\n";
+
+/// A scan step that downloads a scanner by version and checks its SHA-256.
+const RUN_SCAN: &str = "      - name: Scan each SBOM for known vulnerabilities (LIB-QA-036)\n        env:\n          \
+                        VERSION: ${{ steps.tag.outputs.version }}\n        run: |\n          set -euo pipefail\n          \
+                        curl -sSfL -o scanner https://example.invalid/scanner/v1.2.3/scanner_linux_amd64\n          \
+                        echo \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  scanner\" | sha256sum --check --strict\n          \
+                        chmod +x scanner\n          \
+                        ./scanner --sbom \"target/release-files/sacm-$VERSION.cdx.json\" --sbom \"target/release-files/sacm-cli-$VERSION.cdx.json\"\n";
+
+/// A scan step through an action pinned by commit.
+const ACTION_SCAN: &str = "      - name: Scan each SBOM for known vulnerabilities (LIB-QA-036)\n        \
+                           uses: example/sbom-scan-action@0123456789abcdef0123456789abcdef01234567 # v1.2.3\n        \
+                           with:\n          \
+                           sboms: target/release-files/sacm-${{ steps.tag.outputs.version }}.cdx.json target/release-files/sacm-cli-${{ steps.tag.outputs.version }}.cdx.json\n";
+
+/// The problems [`scan_step_problems`] finds in the job of `steps`.
+fn synthetic_problems(steps: &[&str]) -> Vec<String> {
+    let text = synthetic_job(steps);
+    scan_step_problems(&workflow_job(&text, "check"))
+}
+
+/// `RUN_SCAN` with `from` replaced by `to`; `from` must occur in it.
+fn run_scan_with(from: &str, to: &str) -> String {
+    assert!(
+        RUN_SCAN.contains(from),
+        "LIB-QA-036: precondition: the run scan step holds {from:?}"
+    );
+    RUN_SCAN.replacen(from, to, 1)
+}
+
+/// Assert that each scan step of `cases`, between the SBOM step and the
+/// `SHA256SUMS` step, has exactly its problems.
+fn assert_reported(cases: &[(String, Vec<String>, &str)]) {
+    for (scan, expected, what) in cases {
+        assert_eq!(
+            &synthetic_problems(&[SBOM_STEP, scan, SUMS_STEP]),
+            expected,
+            "LIB-QA-036: {what} is reported"
+        );
+    }
+}
+
+#[test]
+fn lib_qa_036_the_scan_step_check_reports_an_unpinned_scanner_or_a_missing_sbom() {
+    for (good, what) in [(RUN_SCAN, "a run step"), (ACTION_SCAN, "a pinned action")] {
+        assert_eq!(
+            synthetic_problems(&[SBOM_STEP, good, SUMS_STEP]),
+            Vec::<String>::new(),
+            "LIB-QA-036: a scan through {what}, in its place, has no problem"
+        );
+    }
+
+    let digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let cases: Vec<(String, Vec<String>, &str)> = vec![
+        (
+            run_scan_with(" | sha256sum --check --strict", ""),
+            vec![NOT_PINNED.to_owned()],
+            "the download is not checked",
+        ),
+        (
+            run_scan_with(digest, "$SCANNER_SHA256"),
+            vec![NOT_PINNED.to_owned()],
+            "no SHA-256 is written in the workflow",
+        ),
+        (
+            run_scan_with("/v1.2.3/", "/latest/"),
+            vec![NOT_PINNED.to_owned()],
+            "no fixed version",
+        ),
+        (
+            ACTION_SCAN.replacen("@0123456789abcdef0123456789abcdef01234567", "@v1", 1),
+            vec![
+                "the scan step's action is not pinned to a commit: example/sbom-scan-action@v1"
+                    .to_owned(),
+            ],
+            "an action pinned by tag",
+        ),
+        (
+            run_scan_with(
+                " --sbom \"target/release-files/sacm-cli-$VERSION.cdx.json\"",
+                "",
+            ),
+            vec!["the scan step does not scan sacm-cli-$VERSION.cdx.json".to_owned()],
+            "the sacm-cli SBOM is not scanned",
+        ),
+        (
+            run_scan_with(
+                " --sbom \"target/release-files/sacm-$VERSION.cdx.json\"",
+                "",
+            ),
+            vec!["the scan step does not scan sacm-$VERSION.cdx.json".to_owned()],
+            "the sacm SBOM is not scanned",
+        ),
+        (
+            run_scan_with("set -euo pipefail\n", "set -eu\n"),
+            vec!["the scan step's script does not start with `set -euo pipefail`".to_owned()],
+            "the script does not stop on a failure in a pipe",
+        ),
+    ];
+    assert_reported(&cases);
+}
+
+#[test]
+fn lib_qa_036_the_scan_step_check_reports_an_ignored_exit_status() {
+    let scan_line = "./scanner --sbom";
+    let cases: Vec<(String, Vec<String>, &str)> = vec![
+        (
+            run_scan_with(
+                "        run: |\n",
+                "        continue-on-error: true\n        run: |\n",
+            ),
+            vec!["the scan step ignores the scanner's exit status: `continue-on-error`".to_owned()],
+            "the step continues on error",
+        ),
+        (
+            run_scan_with(".cdx.json\"\n", ".cdx.json\" || true\n"),
+            vec!["the scan step ignores the scanner's exit status: `|| true`".to_owned()],
+            "`|| true`",
+        ),
+        (
+            run_scan_with(".cdx.json\"\n", ".cdx.json\" || :\n"),
+            vec!["the scan step ignores the scanner's exit status: `|| :`".to_owned()],
+            "`|| :`",
+        ),
+        (
+            run_scan_with(".cdx.json\"\n", ".cdx.json\" || exit 0\n"),
+            vec!["the scan step ignores the scanner's exit status: `|| exit 0`".to_owned()],
+            "`|| exit 0`",
+        ),
+        (
+            run_scan_with(scan_line, &format!("set +e\n          {scan_line}")),
+            vec!["the scan step ignores the scanner's exit status: `set +e`".to_owned()],
+            "`set +e`",
+        ),
+        (
+            run_scan_with(
+                ".cdx.json\"\n",
+                ".cdx.json\"; echo \"scanner exited with $?\"\n",
+            ),
+            vec!["the scan step ignores the scanner's exit status: `$?`".to_owned()],
+            "the exit code read and ignored",
+        ),
+        (
+            run_scan_with("        env:\n", "        if: false\n        env:\n"),
+            vec!["the scan step has an `if:` condition, so it may not run".to_owned()],
+            "a condition that skips the step",
+        ),
+    ];
+    assert_reported(&cases);
+
+    let job_level = synthetic_job(&[SBOM_STEP, RUN_SCAN, SUMS_STEP]).replacen(
+        "    runs-on: ubuntu-latest\n",
+        "    runs-on: ubuntu-latest\n    continue-on-error: true\n",
+        1,
+    );
+    assert_eq!(
+        scan_step_problems(&workflow_job(&job_level, "check")),
+        vec!["the check job has `continue-on-error`".to_owned()],
+        "LIB-QA-036: a job that continues on error is reported"
+    );
+}
+
+#[test]
+fn lib_qa_036_the_scan_step_check_reports_a_step_out_of_place() {
+    let orders: [(&[&str], Vec<String>, &str); 6] = [
+        (
+            &[SBOM_STEP, SUMS_STEP],
+            vec![format!("the check job has no step named for {SCAN_ROW}")],
+            "no scan step",
+        ),
+        (
+            &[SBOM_STEP, RUN_SCAN, ACTION_SCAN, SUMS_STEP],
+            vec![format!(
+                "the check job has 2 steps named for {SCAN_ROW}, not one"
+            )],
+            "two scan steps",
+        ),
+        (
+            &[RUN_SCAN, SBOM_STEP, SUMS_STEP],
+            vec!["the scan step does not come after the step that writes the SBOMs".to_owned()],
+            "a scan before the SBOMs are written",
+        ),
+        (
+            &[SBOM_STEP, SUMS_STEP, RUN_SCAN],
+            vec![
+                "the scan step does not come before the step that records `SHA256SUMS`".to_owned(),
+            ],
+            "a scan after SHA256SUMS is recorded",
+        ),
+        (
+            &[RUN_SCAN, SUMS_STEP],
+            vec!["the check job has no step that writes the SBOMs (`cargo cyclonedx`)".to_owned()],
+            "no SBOM step",
+        ),
+        (
+            &[SBOM_STEP, RUN_SCAN],
+            vec!["the check job has no step that records `SHA256SUMS`".to_owned()],
+            "no SHA256SUMS step",
+        ),
+    ];
+    for (steps, expected, what) in &orders {
+        assert_eq!(
+            &synthetic_problems(steps),
+            expected,
+            "LIB-QA-036: {what} is reported"
+        );
+    }
+}
+
+#[test]
+fn lib_qa_036_the_exception_check_reports_a_mismatch_either_way() {
+    let deny_with = |ignore: &str| format!("[advisories]\nversion = 2\nignore = [{ignore}]\n");
+    let scan_ignoring =
+        |ids: &str| RUN_SCAN.replacen("./scanner --sbom", &format!("./scanner {ids} --sbom"), 1);
+    let reasoned =
+        "{ id = \"RUSTSEC-2024-0001\", reason = \"not reachable: only the CLI's tests use it\" }";
+
+    let cases: Vec<(String, String, Vec<String>, &str)> = vec![
+        (
+            "[advisories]\nversion = 2\n".to_owned(),
+            RUN_SCAN.to_owned(),
+            vec![],
+            "neither ignores anything",
+        ),
+        (
+            deny_with(reasoned),
+            scan_ignoring("--ignore RUSTSEC-2024-0001"),
+            vec![],
+            "both ignore the same advisory, with a reason",
+        ),
+        (
+            deny_with(reasoned),
+            RUN_SCAN.to_owned(),
+            vec!["deny.toml ignores RUSTSEC-2024-0001; the scan step does not".to_owned()],
+            "deny.toml ignores an advisory the scan step does not",
+        ),
+        (
+            "[advisories]\nversion = 2\n".to_owned(),
+            scan_ignoring("--ignore GHSA-abcd-efgh-ijkl --ignore CVE-2024-12345"),
+            vec![
+                "the scan step ignores CVE-2024-12345; deny.toml does not".to_owned(),
+                "the scan step ignores GHSA-abcd-efgh-ijkl; deny.toml does not".to_owned(),
+            ],
+            "the scan step ignores advisories deny.toml does not",
+        ),
+        (
+            deny_with("\"RUSTSEC-2024-0001\""),
+            scan_ignoring("--ignore RUSTSEC-2024-0001"),
+            vec!["deny.toml ignores RUSTSEC-2024-0001 without a reason".to_owned()],
+            "an id ignored without a reason",
+        ),
+        (
+            deny_with("{ id = \"RUSTSEC-2024-0001\", reason = \" \" }"),
+            scan_ignoring("--ignore RUSTSEC-2024-0001"),
+            vec!["deny.toml ignores RUSTSEC-2024-0001 without a reason".to_owned()],
+            "an id ignored with a blank reason",
+        ),
+        (
+            deny_with("{ reason = \"why\" }"),
+            RUN_SCAN.to_owned(),
+            vec![
+                "deny.toml has an `[advisories] ignore` entry without an `id`: { reason = \"why\" }"
+                    .to_owned(),
+            ],
+            "an entry without an id",
+        ),
+    ];
+    for (deny, scan, expected, what) in &cases {
+        assert_eq!(
+            &exception_problems(deny, scan),
+            expected,
+            "LIB-QA-036: {what}: the exception check reports exactly this"
+        );
+    }
+}
+
+#[test]
+fn lib_qa_036_the_docs_say_the_sboms_are_scanned_before_publishing() {
+    const OWASP: &str = "docs/security/owasp.md";
+    const THREAT_MODEL: &str = "docs/threat-model.md";
+    const RELEASING: &str = "docs/releasing.md";
+    let mut problems = Vec::new();
+
+    let owasp = read_for("LIB-QA-036", OWASP);
+    let section = |heading: &str| -> Vec<&str> {
+        owasp
+            .lines()
+            .skip_while(|line| !line.starts_with(heading))
+            .skip(1)
+            .take_while(|line| !line.starts_with("## "))
+            .collect()
+    };
+    let scvs = section("## SCVS 1.0");
+    match scvs.iter().find(|line| line.starts_with("| 2.8 ")) {
+        None => problems.push(format!("{OWASP}'s SCVS table has no `| 2.8 ` row")),
+        Some(row) => {
+            let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+            if cells.get(2) != Some(&"Met") {
+                problems.push(format!("{OWASP}'s SCVS 2.8 row is not Met: {row:?}"));
+            }
+            if !row.contains(SCAN_ROW) {
+                problems.push(format!(
+                    "{OWASP}'s SCVS 2.8 row does not cite {SCAN_ROW}: {row:?}"
+                ));
+            }
+        }
+    }
+    if section("## Gaps")
+        .iter()
+        .any(|line| line.starts_with("| 2.8 "))
+    {
+        problems.push(format!("{OWASP}'s Gaps table still lists SCVS 2.8"));
+    }
+
+    let threat_model = read_for("LIB-QA-036", THREAT_MODEL);
+    if !threat_model
+        .lines()
+        .any(|line| line.starts_with('|') && line.contains(SCAN_ROW) && line.contains("scan"))
+    {
+        problems.push(format!(
+            "{THREAT_MODEL} has no table row that says the SBOMs are scanned and cites {SCAN_ROW}"
+        ));
+    }
+
+    let releasing = read_for("LIB-QA-036", RELEASING);
+    if !releasing.contains(SCAN_ROW) {
+        problems.push(format!("{RELEASING} does not name {SCAN_ROW}"));
+    }
+    let failing: String = releasing
+        .lines()
+        .skip_while(|line| !line.starts_with("## When something fails"))
+        .take_while(|line| !line.starts_with("## ") || line.starts_with("## When something fails"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !failing.contains("`deny.toml`") {
+        problems.push(format!(
+            "{RELEASING}'s \"When something fails\" does not say to ignore an advisory in \
+             `deny.toml` when the scan fails"
+        ));
+    }
+
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-036: the docs must say the SBOMs are scanned before publishing and what to do \
+         when the scan fails; {} problem(s): {problems:#?}",
         problems.len()
     );
 }

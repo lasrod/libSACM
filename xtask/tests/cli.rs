@@ -6,8 +6,10 @@
 //! gate does.
 //!
 //! Only commands whose outcome does not depend on the live repository are run
-//! here: the binary resolves the repository root at compile time, so running
-//! `matrix check` would test the matrix's current state, not the binary.
+//! here: the binary finds the repository from its current directory, which
+//! for these tests is this repository, so running `matrix check` would test
+//! the matrix's current state, not the binary. Where it finds the root is
+//! tested in `root.rs`.
 
 use std::ffi::OsStr;
 use std::process::{Command, Output};

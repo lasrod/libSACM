@@ -157,9 +157,18 @@ fn visit(
     }
 }
 
+/// This repository's root, for reading its own files: the parent of the
+/// `xtask` crate directory.
+fn repo_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the xtask manifest directory has the repository root as its parent")
+        .to_path_buf()
+}
+
 /// Walks the unit document `file` of `row` against `model`.
 fn walk(row: &str, model: &Metamodel, file: &str) -> Seen {
-    let path = xtask::repo_root().join(CP_DIR).join(file);
+    let path = repo_root().join(CP_DIR).join(file);
     let text = fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{row}: setup: read {}: {e}", path.display()));
     let document = roxmltree::Document::parse(&text)

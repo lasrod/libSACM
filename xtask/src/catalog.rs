@@ -90,7 +90,9 @@ struct ArgumentEntry {
 /// The text is `serde_json`'s pretty form and a line feed.
 ///
 /// ```
-/// let json = xtask::catalog::generate(&xtask::repo_root())?;
+/// // Doctests run in the xtask crate directory, inside the repository.
+/// let here = std::env::current_dir().map_err(|e| e.to_string())?;
+/// let json = xtask::catalog::generate(&xtask::find_repo_root(&here)?)?;
 /// assert!(json.starts_with("{\n  \"format\": 1,"));
 /// # Ok::<(), String>(())
 /// ```

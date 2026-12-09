@@ -130,7 +130,7 @@ fn check_hashes(dir: &Path, files: &[Artifact]) -> Result<(), String> {
 /// captures `eprintln!` and hides it for a passing test, so a skip would
 /// look like a pass.
 fn corpus(row: &str) -> Option<PathBuf> {
-    let default = xtask::repo_root().join(CORPUS_DEST);
+    let default = repo_root().join(CORPUS_DEST);
     match locate(row, std::env::var_os("SACM_CORPUS_DIR"), default, CORPUS) {
         Ok(Located::Found(dir)) => {
             if let Err(message) = check_hashes(&dir, CORPUS) {
@@ -278,10 +278,19 @@ fn report(dir: &Path) -> String {
     text
 }
 
+/// This repository's root, for reading its own files: the parent of the
+/// `xtask` crate directory.
+fn repo_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the xtask manifest directory has the repository root as its parent")
+        .to_path_buf()
+}
+
 // --- docs/compat/corpus.md -----------------------------------------------------
 
 fn corpus_doc() -> String {
-    let path = xtask::repo_root().join(CORPUS_DOC);
+    let path = repo_root().join(CORPUS_DOC);
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("{ROW}: read {}: {e}", path.display()))
 }
 

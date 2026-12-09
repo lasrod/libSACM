@@ -1717,19 +1717,19 @@ fn lib_tool_010_binary_prints_every_problem_on_stderr_and_fails() {
 
 /// The real matrix.
 fn real_matrix() -> Matrix {
-    let text = std::fs::read_to_string(xtask::repo_root().join(MATRIX_PATH))
+    let text = std::fs::read_to_string(common::repo_root().join(MATRIX_PATH))
         .expect("LIB-TOOL-005: the real matrix can be read");
     load(&text).expect("LIB-TOOL-005: the real matrix parses")
 }
 
 /// The problems the gate finds in the real repository.
 fn real_problems() -> Vec<String> {
-    check(&real_matrix(), &FsRepo::new(&xtask::repo_root()))
+    check(&real_matrix(), &FsRepo::new(&common::repo_root()))
 }
 
 #[test]
 fn lib_tool_005_real_matrix_passes_the_gate() {
-    let (result, out) = run_check(&xtask::repo_root());
+    let (result, out) = run_check(&common::repo_root());
     assert_eq!(
         result,
         Ok(()),
@@ -1845,7 +1845,7 @@ fn lib_tool_005_real_record_helper_counts_one_verdict_past_a_nested_fence() {
 
 #[test]
 fn lib_tool_005_every_verified_row_in_the_real_matrix_has_one_pass_verdict_line() {
-    let root = xtask::repo_root();
+    let root = common::repo_root();
     let mut failures = Vec::new();
     for row in real_matrix()
         .rows

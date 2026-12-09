@@ -219,7 +219,7 @@ fn lib_diag_006_xtask_catalog_writes_the_file() {
     // A stale file is replaced.
     tmp.write(OUTPUT, "{}\n");
     let mut out = Vec::new();
-    let result = run_from(&["catalog"], tmp.root(), RootSource::Build, &mut out);
+    let result = run_from(&["catalog"], tmp.root(), RootSource::Given, &mut out);
     assert_eq!(result, Ok(()), "{ROW}: `cargo xtask catalog` failed");
     let out = String::from_utf8(out).unwrap_or_else(|e| panic!("{ROW}: non-UTF-8 output: {e}"));
     assert_eq!(
@@ -238,7 +238,7 @@ fn lib_diag_006_xtask_catalog_writes_the_file() {
 
     let mut help = Vec::new();
     assert_eq!(
-        run_from(&["help"], tmp.root(), RootSource::Build, &mut help),
+        run_from(&["help"], tmp.root(), RootSource::Given, &mut help),
         Ok(()),
         "{ROW}: help"
     );

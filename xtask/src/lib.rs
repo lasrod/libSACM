@@ -49,19 +49,22 @@
 //!                                 (cargo-semver-checks, the serde feature only)
 //! ```
 //!
-//! The binary works on the repository it was built in. Set the `XTASK_ROOT`
-//! environment variable to run it on another tree, for example a temporary
-//! copy:
+//! The binary works on the repository it is run in: the nearest directory,
+//! from the current one up, that holds `docs/matrix/functionality-matrix.toml`
+//! ([`find_repo_root`]). It does not matter where xtask was built, so a
+//! worktree that shares its target directory with another checkout still
+//! checks itself. Outside a repository the binary prints one line and runs no
+//! command. Set the `XTASK_ROOT` environment variable to run it on another
+//! tree, for example a temporary copy:
 //!
 //! ```text
 //! XTASK_ROOT=/tmp/checkout cargo xtask matrix check
 //! ```
 //!
-//! Under `XTASK_ROOT`, `matrix check` names the root it checked: the first
-//! line of its report ends with ` (root: <root>)`, so a check of another tree
-//! cannot pass for a check of the repository. The other commands report as
-//! usual. An `XTASK_ROOT` that is set but empty is an error, and no command
-//! runs.
+//! `matrix check` names the root it checked: the first line of its report
+//! ends with ` (root: <root>)`, so a check of one tree cannot pass for a check
+//! of another. The other commands report as usual. An `XTASK_ROOT` that is
+//! set but empty is an error, and no command runs.
 //!
 //! This crate is repository tooling, not part of the published library: it is
 //! `publish = false` and its API serves the binary and its tests only.
@@ -103,7 +106,8 @@ commands:
   semver                  check sacm's public API against the last release (cargo-semver-checks)
 
 environment:
-  XTASK_ROOT              repository to work on (default: the one xtask was built in);
+  XTASK_ROOT              repository to work on (default: the nearest directory, from
+                          the current one up, that holds docs/matrix/functionality-matrix.toml);
                           `matrix check` names it, and an empty value is an error";
 
 /// How many rows `matrix next` lists when no count is given.
@@ -113,20 +117,24 @@ const DEFAULT_NEXT_LIMIT: usize = 10;
 ///
 /// [`run_from`] passes it on to the command. Only `matrix check` reports
 /// differently by source: it names a root that came from
-/// [`Environment`](RootSource::Environment). The decision depends on the
-/// source alone, never on the root's value.
+/// [`Environment`](RootSource::Environment) or
+/// [`CurrentDirectory`](RootSource::CurrentDirectory), and not one the caller
+/// passed. The decision depends on the source alone, never on the root's
+/// value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RootSource {
-    /// The repository xtask was built in ([`repo_root`]).
-    Build,
+    /// A root the caller passed: not named.
+    Given,
     /// The `XTASK_ROOT` environment variable.
     Environment,
+    /// Found from the current directory by [`find_repo_root`].
+    CurrentDirectory,
 }
 
 /// Run the `cargo xtask` command named by `args` on the repository at `root`,
 /// writing its output to `out`.
 ///
-/// This is [`run_from`] with [`RootSource::Build`], so no report names the
+/// This is [`run_from`] with [`RootSource::Given`], so no report names the
 /// root.
 ///
 /// ```
@@ -145,7 +153,7 @@ pub enum RootSource {
 ///
 /// As [`run_from`].
 pub fn run(args: &[&str], root: &Path, out: &mut dyn Write) -> Result<(), String> {
-    run_from(args, root, RootSource::Build, out)
+    run_from(args, root, RootSource::Given, out)
 }
 
 /// Run the `cargo xtask` command named by `args` on the repository at `root`,
@@ -164,13 +172,13 @@ pub fn run(args: &[&str], root: &Path, out: &mut dyn Write) -> Result<(), String
 /// `<root>/third_party/corpus` and takes no option. `schema` and
 /// `schema validate` write to `<root>/target/schema` without `--out`.
 ///
-/// With [`RootSource::Environment`], `matrix check` names the root: the first
-/// line of its report, which is the OK line, the problem-count header or the
-/// one-line load error, ends with ` (root: <root>)`. `<root>` is `root` as
-/// [`Path::display`] shows it, as given (not canonicalised), with control
-/// characters escaped as in the problem lines. Every other command, and
-/// `matrix check` with [`RootSource::Build`], reports exactly what [`run`]
-/// reports.
+/// With [`RootSource::Environment`] or [`RootSource::CurrentDirectory`],
+/// `matrix check` names the root: the first line of its report, which is the
+/// OK line, the problem-count header or the one-line load error, ends with
+/// ` (root: <root>)`. `<root>` is `root` as [`Path::display`] shows it, as
+/// given (not canonicalised), with control characters escaped as in the
+/// problem lines. Every other command, and `matrix check` with
+/// [`RootSource::Given`], reports exactly what [`run`] reports.
 ///
 /// `run_from` neither prefixes its messages with `xtask:` nor exits the
 /// process; that is the binary's job.
@@ -263,19 +271,45 @@ pub(crate) fn output_error(error: io::Error) -> String {
     format!("write output: {error}")
 }
 
-/// The repository root: the parent of the `xtask` crate directory.
+/// Find the repository that `start` is in: the nearest of `start` and its
+/// ancestors that holds [`matrix::MATRIX_PATH`].
 ///
-/// Resolved from the crate's manifest directory at compile time, so it does
-/// not depend on the current working directory.
+/// The binary calls it with the current directory when `XTASK_ROOT` is not
+/// set, so `cargo xtask` works on the tree it is run in, wherever it was
+/// built. The root is returned as an ancestor of `start` as given, not
+/// canonicalised. Anything at the matrix path counts, so a matrix that cannot
+/// be read is reported by the command rather than skipped for a tree further
+/// up.
 ///
-/// # Panics
+/// `start` should be absolute, as the current directory is: the search
+/// climbs only the components `start` has.
 ///
-/// Never in this repository: the `xtask` crate always lives one level below
-/// the repository root, so its manifest directory has a parent.
-#[must_use]
-pub fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("xtask lives one level below the repository root")
-        .to_path_buf()
+/// ```
+/// use xtask::matrix::MATRIX_PATH;
+///
+/// let here = std::env::current_dir().map_err(|e| e.to_string())?;
+/// let root = xtask::find_repo_root(&here)?;
+/// assert!(here.starts_with(&root));
+/// assert!(root.join(MATRIX_PATH).exists());
+/// # Ok::<(), String>(())
+/// ```
+///
+/// # Errors
+///
+/// When neither `start` nor any ancestor holds the matrix, returns the one
+/// line `no docs/matrix/functionality-matrix.toml in <start> or a directory
+/// above it`, `<start>` shown by [`Path::display`] with control characters
+/// escaped.
+pub fn find_repo_root(start: &Path) -> Result<PathBuf, String> {
+    start
+        .ancestors()
+        .find(|dir| dir.join(matrix::MATRIX_PATH).exists())
+        .map(Path::to_path_buf)
+        .ok_or_else(|| {
+            format!(
+                "no {} in {} or a directory above it",
+                matrix::MATRIX_PATH,
+                matrix::escape_controls(&start.display().to_string())
+            )
+        })
 }
