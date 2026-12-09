@@ -22,6 +22,33 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 - **Files the CLI is given.** `sacm` reads and writes only the paths on its command line,
   and a temporary file beside an output it replaces.
 
+## Trust boundaries
+
+Six places where something crosses into libSACM or into a release, and what holds each:
+
+- **Input bytes.** Untrusted: every byte a caller gives `xmi::read`. The DOCTYPE refusal, the
+  malformed-input checks and the read limits hold it (LIB-SEC-001, LIB-SEC-002, LIB-SEC-003,
+  LIB-SEC-007, LIB-SEC-011, LIB-SEC-022, LIB-SEC-023, LIB-SEC-027). Validating and editing
+  what was read stay bounded (LIB-SEC-012, LIB-SEC-028, LIB-SEC-029).
+- **References to other files.** Untrusted: an `href`, a `schemaLocation` or an XInclude
+  element in a document names another file. The name is kept as text and never fetched; the
+  library opens nothing (ADR 0040, LIB-SEC-021, LIB-QA-027).
+- **JSON records.** Untrusted: the operations and diagnostics an application deserializes
+  with the `serde` feature. Only a closed set of record types is read, a `Document` is not
+  one, and an operation's ids are checked when it is applied (LIB-API-006). `Display` of a
+  record escapes control and format characters (LIB-SEC-014).
+- **The CLI's files.** Untrusted: the files `sacm`'s arguments name, and the arguments
+  themselves. `sacm` stops reading at the size limit, replaces an output by a rename, without
+  setuid, setgid or the sticky bit, and escapes what it prints (LIB-CLI-007 to LIB-CLI-012).
+- **Code reaching main.** Untrusted until checked: a change reaches `main` only through a
+  pull request that passes 17 required checks, administrators included, among them CodeQL,
+  zizmor and the fuzz smoke run (LIB-QA-040). A docs-only push skips the code jobs only when
+  CI can tell it is one (LIB-QA-018). No approving review is required: one maintainer.
+- **The release chain.** Trusted: the maintainer, who signs the `v*` tag and approves the
+  `release` environment; a ruleset guards the tags. The workflow refuses a tag that is unsigned,
+  off `main` or without green checks, and scans and attests what it packaged (LIB-QA-022,
+  LIB-QA-033, LIB-QA-034, LIB-QA-036, LIB-QA-042). crates.io takes trusted publishing only.
+
 ## Defences against hostile input
 
 | Threat | Defence | Row |

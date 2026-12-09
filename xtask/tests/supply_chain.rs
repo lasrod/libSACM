@@ -2025,10 +2025,11 @@ fn analysis_job_problems(jobs: &[(String, Vec<&str>)]) -> Vec<String> {
 // ---------------------------------------------------------------------------
 
 /// The threat model's `#` and `##` headings, in order.
-const THREAT_MODEL_HEADINGS: [&str; 8] = [
+const THREAT_MODEL_HEADINGS: [&str; 9] = [
     "# Threat model",
     "## What libSACM trusts",
     "## What it does not trust",
+    "## Trust boundaries",
     "## Defences against hostile input",
     "## Supply chain",
     "## Verifying a release",

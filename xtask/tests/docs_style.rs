@@ -47,6 +47,11 @@
 //!   `test-support` is outside the security claim (LIB-DOC-020); the no-I/O
 //!   deny-list covers `sacm`'s own code (LIB-SEC-025); a replaced output
 //!   takes a new file's owner, group and access-control list (LIB-CLI-012).
+//! - **The security records (slice 0126).** The threat model names its trust
+//!   boundaries in a section of its own, and every evidence location of the
+//!   security case names a commit or a release tag (LIB-SEC-024); the record
+//!   of the 0.7.0 security review (LIB-DOC-024) and of the first Assurance
+//!   Forge review (LIB-DOC-021) are complete and cite only matrix rows.
 //!
 //! The paragraph classifier is a function over a document's lines; its rules
 //! are pinned by synthetic snippets. Nothing on disk is changed.
@@ -5281,5 +5286,628 @@ fn lib_cli_012_the_docs_say_a_replaced_output_takes_a_new_files_owner_group_and_
         "LIB-CLI-012: {REPLACED_OUTPUT_DOCS:?} must each say, in one paragraph, list item or \
          table row, that a replaced output takes the owner, group and access-control list a new \
          file gets in its directory. Found: {problems:#?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Slice 0126: the threat model's trust boundaries and the security case
+// (LIB-SEC-024), the record of the 0.7.0 security review (LIB-DOC-024) and
+// the record of the first Assurance Forge review (LIB-DOC-021)
+// ---------------------------------------------------------------------------
+
+/// The text of the section headed exactly `heading` (`## ...`) in `text`:
+/// its lines up to the next `#` or `##` heading outside code fences. `None`
+/// if no line of `text` is `heading`.
+fn section_text(text: &str, heading: &str) -> Option<String> {
+    let mut in_fence = false;
+    let mut inside = false;
+    let mut found = false;
+    let mut out = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let fence_line = trimmed.starts_with("```") || trimmed.starts_with("~~~");
+        if !in_fence && !fence_line && (line.starts_with("# ") || line.starts_with("## ")) {
+            if inside {
+                break;
+            }
+            if line.trim_end() == heading {
+                inside = true;
+                found = true;
+                continue;
+            }
+        }
+        if fence_line {
+            in_fence = !in_fence;
+        }
+        if inside {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    found.then_some(out)
+}
+
+/// The first cell of each table row of `text`, without backticks, asterisks
+/// and surrounding white space.
+fn first_cells(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with('|'))
+        .filter_map(|line| line.split('|').nth(1))
+        .map(|cell| {
+            cell.chars()
+                .filter(|c| *c != '`' && *c != '*')
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        })
+        .collect()
+}
+
+/// The words of `text` made of ASCII letters and digits only: `F41, F43`
+/// holds `F41` and `F43`, and `F410` is not `F41`.
+fn alphanumeric_words(text: &str) -> BTreeSet<&str> {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// Whether `token` has the shape of a matrix row id: `LIB-<AREA>-<n>` or
+/// `SACM23-<AREA>-<n>`, the area in capitals and `n` in digits.
+fn is_row_id_shape(token: &str) -> bool {
+    let parts: Vec<&str> = token.split('-').collect();
+    match parts.as_slice() {
+        [prefix, area, number] => {
+            matches!(*prefix, "LIB" | "SACM23")
+                && !area.is_empty()
+                && area.chars().all(|c| c.is_ascii_uppercase())
+                && !number.is_empty()
+                && number.chars().all(|c| c.is_ascii_digit())
+        }
+        _ => false,
+    }
+}
+
+/// The matrix row ids `text` cites, in order of first appearance.
+fn cited_row_ids(text: &str) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .map(|token| token.trim_matches('-'))
+        .filter(|token| is_row_id_shape(token))
+        .filter(|token| seen.insert(*token))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The ids of the rows of the functionality matrix.
+fn matrix_row_ids() -> BTreeSet<String> {
+    let table: toml::Table = read("docs/matrix/functionality-matrix.toml")
+        .parse()
+        .expect("the functionality matrix is TOML");
+    table
+        .get("row")
+        .and_then(toml::Value::as_array)
+        .expect("the functionality matrix has rows")
+        .iter()
+        .filter_map(|row| row.get("id").and_then(toml::Value::as_str))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The problems of the row ids `text`, the document `rel`, cites that
+/// `matrix` does not hold: one per id.
+fn unknown_row_problems(rel: &str, text: &str, matrix: &BTreeSet<String>) -> Vec<String> {
+    cited_row_ids(text)
+        .into_iter()
+        .filter(|id| !matrix.contains(id))
+        .map(|id| format!("{rel}: cites {id}, which the matrix does not hold"))
+        .collect()
+}
+
+/// LIB-SEC-024: the heading of the threat model's trust boundaries.
+const TRUST_BOUNDARIES_HEADING: &str = "## Trust boundaries";
+
+/// LIB-SEC-024: each trust boundary the case argues over, as the bold name
+/// its list item opens with, and the phrases (normalised) the item holds.
+const TRUST_BOUNDARIES: [(&str, &[&str]); 5] = [
+    ("Input bytes.", &["xmi::read"]),
+    ("JSON records.", &["deserializ", "operation", "diagnostic"]),
+    ("The CLI's files.", &["file", "argument"]),
+    ("Code reaching main.", &["pull request", "main"]),
+    ("The release chain.", &["tag", "crates.io"]),
+];
+
+/// LIB-SEC-024: the problems of the threat model's trust-boundaries section:
+/// one if it has none, else one per boundary with no list item that opens
+/// with its bold name, or whose item lacks a phrase.
+fn trust_boundary_problems(threat_model: &str) -> Vec<String> {
+    let Some(section) = section_text(threat_model, TRUST_BOUNDARIES_HEADING) else {
+        return vec![format!(
+            "{THREAT_MODEL}: no `{TRUST_BOUNDARIES_HEADING}` section"
+        )];
+    };
+    let blocks = text_blocks(&section);
+    let mut problems = Vec::new();
+    for (name, phrases) in TRUST_BOUNDARIES {
+        let opener = format!("**{name}**");
+        let items: Vec<&String> = blocks
+            .iter()
+            .filter(|block| {
+                block
+                    .strip_prefix("- ")
+                    .or_else(|| block.strip_prefix("* "))
+                    .is_some_and(|rest| rest.starts_with(&opener))
+            })
+            .collect();
+        match items.as_slice() {
+            [] => problems.push(format!(
+                "{THREAT_MODEL}: no list item of `{TRUST_BOUNDARIES_HEADING}` opens with {opener}"
+            )),
+            [item, ..] => {
+                let missing = missing_phrases(item, phrases);
+                if !missing.is_empty() {
+                    problems.push(format!(
+                        "{THREAT_MODEL}: the {opener} item lacks {missing:?}"
+                    ));
+                }
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn lib_sec_024_the_threat_model_names_its_trust_boundaries() {
+    let good = "# Threat model\n\n## What libSACM trusts\n\n- **Rust.**\n\n\
+                ## Trust boundaries\n\n\
+                - **Input bytes.** Every byte given to `xmi::read`.\n\
+                - **JSON records.** Operations and diagnostics deserialized from JSON.\n\
+                - **The CLI's files.** The files and arguments given to `sacm`.\n\
+                - **Code reaching main.** A pull request reaches `main` only through the \
+                required checks.\n\
+                - **The release chain.** From a `v*` tag to crates.io.\n\n\
+                ## Supply chain\n\n- **Dependencies.**\n";
+    assert_eq!(
+        trust_boundary_problems(good),
+        Vec::<String>::new(),
+        "LIB-SEC-024: a section naming the five boundaries has no problem"
+    );
+    for (what, text, count) in [
+        (
+            "no section",
+            good.replace("## Trust boundaries", "## Boundaries"),
+            1,
+        ),
+        (
+            "the section one level down",
+            good.replace("## Trust boundaries", "### Trust boundaries"),
+            1,
+        ),
+        (
+            "a boundary missing",
+            good.replace(
+                "- **The release chain.** From a `v*` tag to crates.io.\n",
+                "",
+            ),
+            1,
+        ),
+        (
+            "a name not in bold",
+            good.replace("**Input bytes.**", "Input bytes."),
+            1,
+        ),
+        (
+            "an item without its phrase",
+            good.replace("given to `xmi::read`", "given to the reader"),
+            1,
+        ),
+        (
+            "a boundary named only outside the section",
+            good.replace(
+                "- **Code reaching main.** A pull request reaches `main` only through the \
+                 required checks.\n",
+                "",
+            )
+            .replace(
+                "- **Dependencies.**",
+                "- **Code reaching main.** A pull request reaches `main`.",
+            ),
+            1,
+        ),
+    ] {
+        assert_eq!(
+            trust_boundary_problems(&text).len(),
+            count,
+            "LIB-SEC-024: {what} must be reported once: {:#?}",
+            trust_boundary_problems(&text)
+        );
+    }
+    let problems = trust_boundary_problems(&read(THREAT_MODEL));
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-024: {THREAT_MODEL} must have a `{TRUST_BOUNDARIES_HEADING}` section whose list \
+         items open with the bold names {:?}, each with its phrases. Found: {problems:#?}",
+        TRUST_BOUNDARIES.map(|(name, _)| name)
+    );
+}
+
+/// LIB-SEC-024: the security assurance case.
+const SECURITY_CASE: &str = "docs/security/assurance.sacm";
+
+/// LIB-SEC-024: the start of a URL into the repository, lower-cased.
+const REPOSITORY_URL: &str = "https://github.com/lasrod/libsacm/";
+
+/// Whether `reference` names a commit: 40 lower-case hexadecimal digits.
+fn is_commit(reference: &str) -> bool {
+    reference.len() == 40
+        && reference
+            .chars()
+            .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+}
+
+/// Whether `reference` names a release tag: `v` and a semantic version,
+/// `MAJOR.MINOR.PATCH` with an optional `-pre-release` or `+build`.
+fn is_release_tag(reference: &str) -> bool {
+    let Some(version) = reference.strip_prefix('v') else {
+        return false;
+    };
+    let core = version.split(['-', '+']).next().unwrap_or_default();
+    let numbers: Vec<&str> = core.split('.').collect();
+    let suffix = &version[core.len()..];
+    numbers.len() == 3
+        && numbers
+            .iter()
+            .all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        && (suffix.is_empty()
+            || (suffix.len() > 1
+                && suffix[1..]
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))))
+}
+
+/// LIB-SEC-024: the URLs into the repository in `text`, as written.
+fn repository_urls(text: &str) -> Vec<&str> {
+    let lower = text.to_ascii_lowercase();
+    lower
+        .match_indices(REPOSITORY_URL)
+        .map(|(start, _)| {
+            let rest = &text[start..];
+            let end = rest
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '&' | ')' | ']')
+                })
+                .unwrap_or(rest.len());
+            &rest[..end]
+        })
+        .collect()
+}
+
+/// LIB-SEC-024: whether the repository URL `url` names a commit or a release
+/// tag: `blob/<ref>/`, `tree/<ref>`, `commit/<sha>` or `releases/tag/<tag>`,
+/// where `<ref>` is a commit or a release tag.
+fn names_commit_or_tag(url: &str) -> bool {
+    let path = &url[REPOSITORY_URL.len()..];
+    let segments: Vec<&str> = path.split('/').collect();
+    match segments.as_slice() {
+        ["blob" | "tree", reference, ..] => is_commit(reference) || is_release_tag(reference),
+        ["commit", reference, ..] => is_commit(reference),
+        ["releases", "tag", reference, ..] => is_release_tag(reference),
+        _ => false,
+    }
+}
+
+/// LIB-SEC-024: the problems of the case `text`: one if it cites no URL into
+/// the repository, else one per URL that names no commit or release tag.
+fn uncommitted_evidence_problems(text: &str) -> Vec<String> {
+    let urls = repository_urls(text);
+    if urls.is_empty() {
+        return vec![format!(
+            "{SECURITY_CASE}: no evidence location into the repository"
+        )];
+    }
+    urls.into_iter()
+        .filter(|url| !names_commit_or_tag(url))
+        .map(|url| format!("{SECURITY_CASE}: {url} names no commit or release tag"))
+        .collect()
+}
+
+#[test]
+fn lib_sec_024_the_case_cites_evidence_at_a_commit() {
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let element = |url: &str| format!("<location content=\"{url}\"/>\n");
+    for url in [
+        format!("https://github.com/lasrod/libSACM/blob/{sha}/docs/threat-model.md"),
+        format!("https://github.com/lasrod/libSACM/tree/{sha}/crates/sacm/tests"),
+        "https://github.com/lasrod/libSACM/blob/v0.7.0/deny.toml".to_owned(),
+        "https://github.com/lasrod/libSACM/blob/v1.0.0-rc.1/GOVERNANCE.md".to_owned(),
+        format!("https://github.com/lasrod/libSACM/commit/{sha}"),
+        "https://github.com/lasrod/libSACM/releases/tag/v0.7.0".to_owned(),
+    ] {
+        assert_eq!(
+            uncommitted_evidence_problems(&element(&url)),
+            Vec::<String>::new(),
+            "LIB-SEC-024: {url} names a commit or a tag"
+        );
+    }
+    for url in [
+        "https://github.com/lasrod/libSACM/blob/main/docs/threat-model.md".to_owned(),
+        "https://github.com/lasrod/libSACM/tree/main/crates".to_owned(),
+        "https://github.com/lasrod/libsacm/blob/main/deny.toml".to_owned(),
+        "https://github.com/lasrod/libSACM/blob/slice/0126-security-records/x.md".to_owned(),
+        "https://github.com/lasrod/libSACM/blob/0123456/deny.toml".to_owned(),
+        format!(
+            "https://github.com/lasrod/libSACM/blob/{}/deny.toml",
+            sha.to_uppercase()
+        ),
+        "https://github.com/lasrod/libSACM/blob/v0.7/deny.toml".to_owned(),
+        "https://github.com/lasrod/libSACM/actions/runs/48133986624".to_owned(),
+        "https://github.com/lasrod/libSACM/".to_owned(),
+    ] {
+        let text = format!(
+            "{}{}",
+            element(&format!(
+                "https://github.com/lasrod/libSACM/blob/{sha}/README.md"
+            )),
+            element(&url)
+        );
+        assert_eq!(
+            uncommitted_evidence_problems(&text),
+            vec![format!(
+                "{SECURITY_CASE}: {url} names no commit or release tag"
+            )],
+            "LIB-SEC-024: {url} must be reported, and only it"
+        );
+    }
+    assert_eq!(
+        uncommitted_evidence_problems("<location content=\"docs/threat-model.md\"/>").len(),
+        1,
+        "LIB-SEC-024: a case with no URL into the repository must be reported"
+    );
+    let problems = uncommitted_evidence_problems(&read(SECURITY_CASE));
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-024: every evidence location of {SECURITY_CASE} into lasrod/libSACM must name \
+         a commit (40 hex digits) or a release tag (v<semver>), not a branch. Found: \
+         {problems:#?}"
+    );
+}
+
+/// LIB-DOC-024: the record of the security review of 0.7.0.
+const REVIEW_RECORD: &str = "docs/security/review-2026-12-10.md";
+
+/// LIB-DOC-024: the commits that bound the reviewed changes: 0.5.3 and main
+/// after 0.7.0.
+const REVIEW_RANGE: [&str; 2] = ["0ad6c32", "3125817"];
+
+/// LIB-DOC-024: the review's findings.
+const REVIEW_FINDINGS: [&str; 11] = [
+    "R1", "R2", "R3", "C1", "C2", "C3", "C4", "C5", "E1", "E2", "E3",
+];
+
+/// LIB-DOC-024: the sections of the record, in the order of
+/// `review-2026-12-07.md`.
+const REVIEW_SECTIONS: [&str; 4] = [
+    "## Method and limits",
+    "## Findings",
+    "## Checked and found sound",
+    "## Dispositions",
+];
+
+/// LIB-DOC-024: the problems of the review record `record` against the
+/// matrix rows `matrix`.
+fn review_record_problems(record: Option<&str>, matrix: &BTreeSet<String>) -> Vec<String> {
+    let Some(text) = record else {
+        return vec![format!("{REVIEW_RECORD}: missing")];
+    };
+    let mut problems = section_problems(REVIEW_RECORD, text, &REVIEW_SECTIONS);
+    for commit in REVIEW_RANGE {
+        if !text.contains(commit) {
+            problems.push(format!("{REVIEW_RECORD}: does not name commit {commit}"));
+        }
+    }
+    let findings = first_cells(&section_text(text, "## Findings").unwrap_or_default());
+    let dispositions: Vec<String> =
+        first_cells(&section_text(text, "## Dispositions").unwrap_or_default())
+            .iter()
+            .flat_map(|cell| cell.split(',').map(|id| id.trim().to_owned()))
+            .collect();
+    for id in REVIEW_FINDINGS {
+        if !findings.iter().any(|cell| cell == id) {
+            problems.push(format!(
+                "{REVIEW_RECORD}: no row of the findings table is finding {id}"
+            ));
+        }
+        if !dispositions.iter().any(|cell| cell == id) {
+            problems.push(format!(
+                "{REVIEW_RECORD}: no row of the dispositions table names finding {id}"
+            ));
+        }
+    }
+    problems.extend(unknown_row_problems(REVIEW_RECORD, text, matrix));
+    problems
+}
+
+#[test]
+fn lib_doc_024_the_security_review_record_is_complete() {
+    let matrix = matrix_row_ids();
+    let findings: String = REVIEW_FINDINGS
+        .iter()
+        .map(|id| format!("| {id} | Low | Library | A finding | By reading |\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let dispositions: String = REVIEW_FINDINGS
+        .iter()
+        .map(|id| format!("| {id} | Fix | LIB-SEC-027 | 0125 |\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let good = format!(
+        "# Security review, 2026-12-10\n\nThe changes from 0.5.3 (`0ad6c32`) to `3125817`.\n\n\
+         ## Method and limits\n\n- **Who.** An agent.\n\n## Findings\n\n\
+         | Id | Severity | Area | Finding | Confirmed |\n|---|---|---|---|---|\n{findings}\n\
+         ## Checked and found sound\n\n- **Recursion.** None.\n\n## Dispositions\n\n\
+         | Finding | Disposition | Row | Slice |\n|---|---|---|---|\n{dispositions}"
+    );
+    assert_eq!(
+        review_record_problems(Some(&good), &matrix),
+        Vec::<String>::new(),
+        "LIB-DOC-024: a complete record has no problem"
+    );
+    assert_eq!(
+        review_record_problems(None, &matrix),
+        vec![format!("{REVIEW_RECORD}: missing")],
+        "LIB-DOC-024: a missing record must be reported"
+    );
+    for (what, text, count) in [
+        (
+            "the start of the range missing",
+            good.replace("`0ad6c32`", "0.5.3"),
+            1,
+        ),
+        (
+            "the end of the range missing",
+            good.replace("`3125817`", "main"),
+            1,
+        ),
+        (
+            "a finding with no row",
+            good.replace("| C4 | Low | Library | A finding | By reading |\n", ""),
+            1,
+        ),
+        (
+            "two findings in one row",
+            good.replace(
+                "| E1 | Low | Library | A finding | By reading |\n\
+                 | E2 | Low | Library | A finding | By reading |\n",
+                "| E1, E2 | Low | Library | A finding | By reading |\n",
+            ),
+            2,
+        ),
+        (
+            "a finding with no disposition",
+            good.replace("| R3 | Fix | LIB-SEC-027 | 0125 |\n", ""),
+            1,
+        ),
+        (
+            "a row id the matrix does not hold",
+            good.replace("| C1 | Fix | LIB-SEC-027 |", "| C1 | Fix | LIB-SEC-999 |"),
+            1,
+        ),
+        (
+            "a section missing",
+            good.replace("## Checked and found sound", "## Sound"),
+            1,
+        ),
+    ] {
+        assert_eq!(
+            review_record_problems(Some(&text), &matrix).len(),
+            count,
+            "LIB-DOC-024: {what} must be reported {count} time(s): {:#?}",
+            review_record_problems(Some(&text), &matrix)
+        );
+    }
+    assert_eq!(
+        review_record_problems(
+            Some(&good.replace("| R1 | Fix |", "| R1, R2 | Fix |")),
+            &matrix
+        ),
+        Vec::<String>::new(),
+        "LIB-DOC-024: one disposition row may name several findings, as in review-2026-12-07.md"
+    );
+    let problems = review_record_problems(read_optional(REVIEW_RECORD).as_deref(), &matrix);
+    assert!(
+        problems.is_empty(),
+        "LIB-DOC-024: {REVIEW_RECORD} must exist with the sections {REVIEW_SECTIONS:?}, name \
+         commits {REVIEW_RANGE:?}, give each of {REVIEW_FINDINGS:?} its own row in the findings \
+         table and a row in the dispositions table, and cite only rows the matrix holds. Found: \
+         {problems:#?}"
+    );
+}
+
+/// LIB-DOC-021: the record of the first Assurance Forge review.
+const AF_RECORD: &str = "docs/security/assurance-forge-review-2026-12-10.md";
+
+/// LIB-DOC-021: the review request the record is of.
+const AF_REQUEST: &str = "R1";
+
+/// LIB-DOC-021: the count of the review's findings, normalised.
+const AF_FINDING_COUNT: &str = "82 findings";
+
+/// LIB-DOC-021: the findings of the review that named a gap outside the case.
+const AF_GAP_FINDINGS: [&str; 9] = [
+    "F41", "F43", "F48", "F51", "F64", "F75", "F76", "F77", "F80",
+];
+
+/// LIB-DOC-021: the problems of the Assurance Forge review record `record`
+/// against the matrix rows `matrix`.
+fn af_record_problems(record: Option<&str>, matrix: &BTreeSet<String>) -> Vec<String> {
+    let Some(text) = record else {
+        return vec![format!("{AF_RECORD}: missing")];
+    };
+    let mut problems = Vec::new();
+    let words = alphanumeric_words(text);
+    if !words.contains(AF_REQUEST) {
+        problems.push(format!("{AF_RECORD}: does not name request {AF_REQUEST}"));
+    }
+    if !normalised(text).contains(AF_FINDING_COUNT) {
+        problems.push(format!("{AF_RECORD}: does not say {AF_FINDING_COUNT:?}"));
+    }
+    for id in AF_GAP_FINDINGS {
+        if !words.contains(id) {
+            problems.push(format!("{AF_RECORD}: does not name finding {id}"));
+        }
+    }
+    problems.extend(unknown_row_problems(AF_RECORD, text, matrix));
+    problems
+}
+
+#[test]
+fn lib_doc_021_the_assurance_forge_record_is_complete() {
+    let matrix = matrix_row_ids();
+    let gaps: String = AF_GAP_FINDINGS
+        .iter()
+        .map(|id| format!("| {id} | A gap | LIB-SEC-025 |\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let good = format!(
+        "# The first Assurance Forge review, 2026-12-10\n\n\
+         Request R1 of the case gave **82 findings**.\n\n\
+         | Finding | Gap | Row |\n|---|---|---|\n{gaps}"
+    );
+    assert_eq!(
+        af_record_problems(Some(&good), &matrix),
+        Vec::<String>::new(),
+        "LIB-DOC-021: a complete record has no problem"
+    );
+    assert_eq!(
+        af_record_problems(None, &matrix),
+        vec![format!("{AF_RECORD}: missing")],
+        "LIB-DOC-021: a missing record must be reported"
+    );
+    for (what, text) in [
+        ("no request", good.replace("Request R1", "Request R12")),
+        ("no count", good.replace("82 findings", "many findings")),
+        ("another count", good.replace("82 findings", "81 findings")),
+        ("a gap finding missing", good.replace("| F77 |", "| F770 |")),
+        (
+            "a row id the matrix does not hold",
+            good.replace(
+                "| F43 | A gap | LIB-SEC-025 |",
+                "| F43 | A gap | LIB-SEC-999 |",
+            ),
+        ),
+    ] {
+        assert_eq!(
+            af_record_problems(Some(&text), &matrix).len(),
+            1,
+            "LIB-DOC-021: {what} must be reported once: {:#?}",
+            af_record_problems(Some(&text), &matrix)
+        );
+    }
+    let problems = af_record_problems(read_optional(AF_RECORD).as_deref(), &matrix);
+    assert!(
+        problems.is_empty(),
+        "LIB-DOC-021: {AF_RECORD} must exist, name request {AF_REQUEST} and say \
+         {AF_FINDING_COUNT:?}, name each of {AF_GAP_FINDINGS:?}, and cite only rows the matrix \
+         holds. Found: {problems:#?}"
     );
 }
