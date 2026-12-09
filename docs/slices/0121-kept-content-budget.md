@@ -1,8 +1,8 @@
 ---
 slice: 0121
 name: kept-content-budget
-state: in-progress
-step: verification
+state: done
+step: closed
 rows: [LIB-SEC-023]
 mode: pr
 ---
@@ -107,3 +107,5 @@ template `SEC_003_KEPT_CONTENT` before `SEC_003_KEPT_NAMESPACES`.
   before anything kept is counted. Both named mutants killed. Wording fixed with the verifier's
   text (threat model line 31, the `xmi::read` "# Limits" paragraph, acceptance 3); the LIB-SEC-023
   disposition added to `docs/security/review-2026-12-07.md`.
+- 2026-12-09 verify round 2 (28f67a4): PASS, no findings. LIB-SEC-023 verified; record
+  `docs/verification/0121-kept-content-budget.md`.
