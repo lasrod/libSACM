@@ -1,8 +1,8 @@
 ---
 slice: 0122
 name: discard-preserved-content
-state: in-progress
-step: verification
+state: done
+step: closed
 rows: [LIB-EDIT-016]
 mode: pr
 ---
@@ -262,3 +262,5 @@ Every existing mutation in `mutations.json`, `previews.json`, `batch-mutations.j
   `…a_binding_that_keeps_two_participants_stays…`, red on 3f6ff12. (2) No test had XMI metadata
   on the discarded element itself: `…xmi_metadata_of_the_element_itself…` added (it passes on
   3f6ff12; a test gap, not a defect). Five wording fixes with the verifier's text.
+- 2026-12-09 verify round 2 (258197f): PASS, no findings. LIB-EDIT-016 verified; record
+  `docs/verification/0122-discard-preserved-content.md`.
