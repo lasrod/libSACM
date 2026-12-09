@@ -36,6 +36,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use sacm::compare::semantic_compare;
 use sacm::diagnostic::Diagnostic;
+// The discard of slice 0122 (LIB-EDIT-016).
+use sacm::diagnostic::Severity;
+use sacm::edit::{self, DiscardPreservedContent, DiscardedChild};
+use sacm::model::ElementId;
 use sacm::model::ElementKind;
 use sacm::validation;
 use sacm::xmi::{self, Mode, ReadError, ReadOptions, ReadOutput, WriteError, WriteOptions};
@@ -45,6 +49,9 @@ const ROW: &str = "LIB-COMPAT-015";
 
 /// The row of the corpus claim (slice 0075b).
 const ROW_005: &str = "LIB-COMPAT-005";
+
+/// The row of the discard of preserved content (slice 0122).
+const ROW_016: &str = "LIB-EDIT-016";
 
 /// The GSN namespace that files 12 and 13 type SACM roles with.
 const GSN: &str = "http://acwg.org/3.0/gsn";
@@ -828,6 +835,253 @@ fn lib_compat_005_an_absent_corpus_skips_naming_this_row() {
             dir.display()
         ))),
         "{ROW_005}: an absent corpus that is not configured is skipped with a notice naming the \
+         row"
+    );
+}
+
+// --- LIB-EDIT-016: discarding the preserved content of files 12 and 13 ----------------
+
+/// What one discard per holder of preserved content of a GSN file removes
+/// and leaves (slice 0122).
+struct Discarded {
+    /// The corpus file, read with [`gsn_options`].
+    name: &'static str,
+    /// How many elements hold preserved content, and the first in pre-order.
+    holders: (usize, &'static str),
+    /// The subclasses the discards report, by name, all in [`GSN`].
+    subclasses: &'static [(&'static str, usize)],
+    /// The kept attributes the discards report, by local name.
+    attributes: &'static [(&'static str, usize)],
+    /// The kept children the discards report: `<holder>: <child>`.
+    children: &'static [&'static str],
+    /// The number of elements, before and after.
+    elements: usize,
+}
+
+/// Files 12 and 13 of the corpus.
+const DISCARDED: [Discarded; 2] = [
+    Discarded {
+        name: "sysmline-easy-example.assurancecase",
+        holders: (46, "argument_package_1"),
+        subclasses: &[
+            ("Assumption", 1),
+            ("Context", 6),
+            ("Goal", 8),
+            ("InContextOf", 9),
+            ("Justification", 1),
+            ("Module", 1),
+            ("Solution", 4),
+            ("Strategy", 2),
+            ("SupportedBy", 14),
+        ],
+        attributes: &[],
+        children: &[],
+        elements: 139,
+    },
+    Discarded {
+        name: "sysmini-quan.assurancecase",
+        holders: (25, "artifact_1"),
+        subclasses: &[
+            ("AwayGoal", 1),
+            ("Context", 2),
+            ("Goal", 7),
+            ("InContextOf", 2),
+            ("Module", 1),
+            ("Solution", 1),
+            ("Strategy", 1),
+            ("SupportedBy", 9),
+        ],
+        attributes: &[("undeveloped", 3), ("uninstantiated", 9)],
+        children: &["artifact_1: element None artifactProperty"],
+        elements: 75,
+    },
+];
+
+/// What the discards of `plan` report, which must be one entry per mutation,
+/// for the holder in `holders` at the same place: the subclasses by name, the
+/// attributes by local name, and the children as `<holder>: <child>`.
+fn discarded_report(
+    name: &str,
+    plan: &edit::BatchMutation,
+    holders: &[ElementId],
+) -> (
+    BTreeMap<String, usize>,
+    BTreeMap<String, usize>,
+    Vec<String>,
+) {
+    let (mut subclasses, mut attributes, mut children) =
+        (BTreeMap::new(), BTreeMap::new(), Vec::new());
+    assert_eq!(
+        plan.mutations().len(),
+        holders.len(),
+        "{ROW_016}: {name}: the preview has not one mutation per discard"
+    );
+    for (mutation, holder) in plan.mutations().iter().zip(holders) {
+        let holder = holder.as_str();
+        let [entry] = mutation.discarded() else {
+            panic!(
+                "{ROW_016}: {name}: the discard of {holder} reports {} entries, not one",
+                mutation.discarded().len()
+            );
+        };
+        assert_eq!(
+            entry.element().as_str(),
+            holder,
+            "{ROW_016}: {name}: the discard of {holder} reports another element"
+        );
+        if let Some(class) = entry.subclass() {
+            assert_eq!(
+                class.namespace(),
+                GSN,
+                "{ROW_016}: {name}: {holder}'s subclass is outside the GSN namespace"
+            );
+            *subclasses.entry(class.name().to_owned()).or_insert(0) += 1;
+        }
+        for attribute in entry.attributes() {
+            *attributes.entry(attribute.name().to_owned()).or_insert(0) += 1;
+        }
+        for child in entry.children() {
+            children.push(match child {
+                DiscardedChild::Element {
+                    namespace, name, ..
+                } => format!("{holder}: element {namespace:?} {name}"),
+                other => format!("{holder}: {other:?}"),
+            });
+        }
+    }
+    (subclasses, attributes, children)
+}
+
+/// `pairs` as a map.
+fn counted(pairs: &[(&str, usize)]) -> BTreeMap<String, usize> {
+    pairs
+        .iter()
+        .map(|(name, count)| ((*name).to_owned(), *count))
+        .collect()
+}
+
+#[test]
+fn lib_edit_016_the_gsn_files_save_strictly_once_their_preserved_content_is_discarded() {
+    let Some(dir) = corpus(ROW_016) else {
+        return;
+    };
+    let options = gsn_options();
+    for file in &DISCARDED {
+        let name = file.name;
+        let path = dir.join(name);
+        let bytes =
+            fs::read(&path).unwrap_or_else(|e| panic!("{ROW_016}: read {}: {e}", path.display()));
+        let mut document = xmi::read(&bytes, &options)
+            .unwrap_or_else(|e| panic!("{ROW_016}: {name}: the tolerant read refuses it: {e}"))
+            .into_document();
+
+        // The holders, in pre-order.
+        let holders: Vec<ElementId> = document
+            .elements()
+            .filter(|element| element.has_preserved_content())
+            .map(|element| element.id().clone())
+            .collect();
+        assert_eq!(
+            (holders.len(), holders.first().map(ElementId::as_str)),
+            (file.holders.0, Some(file.holders.1)),
+            "{ROW_016}: {name}: the holders of preserved content (how many, the first)"
+        );
+        let discards: Vec<DiscardPreservedContent> = holders
+            .iter()
+            .map(|id| DiscardPreservedContent::new(id.clone()))
+            .collect();
+
+        // The preview: what goes, and no reference left dangling.
+        let plan = edit::preview_all(&document, discards.clone())
+            .unwrap_or_else(|e| panic!("{ROW_016}: {name}: the preview refuses it: {e}"));
+        let (subclasses, attributes, children) = discarded_report(name, &plan, &holders);
+        assert_eq!(
+            (subclasses, attributes, children),
+            (
+                counted(file.subclasses),
+                counted(file.attributes),
+                file.children
+                    .iter()
+                    .map(|child| (*child).to_owned())
+                    .collect::<Vec<_>>()
+            ),
+            "{ROW_016}: {name}: the subclasses, attributes and children the discards report"
+        );
+        for discard in &discards {
+            let operation = edit::Operation::from(discard.clone());
+            let preview = edit::preview(&document, &operation)
+                .unwrap_or_else(|e| panic!("{ROW_016}: {name}: {operation:?} is refused: {e}"));
+            assert!(
+                preview.dangling_references().is_empty(),
+                "{ROW_016}: {name}: {operation:?} leaves references dangling: {:?}",
+                preview.dangling_references()
+            );
+        }
+
+        // The apply: the holders change, nothing is created or deleted.
+        let batch = edit::apply_all(&mut document, discards)
+            .unwrap_or_else(|e| panic!("{ROW_016}: {name}: the discards are refused: {e}"));
+        assert_eq!(
+            (
+                batch.created_ids(),
+                batch.changed_ids(),
+                batch.deleted_ids()
+            ),
+            (&[][..], &holders[..], &[][..]),
+            "{ROW_016}: {name}: the created, changed and deleted ids"
+        );
+        assert_eq!(
+            document.element_count(),
+            file.elements,
+            "{ROW_016}: {name}: the number of elements after"
+        );
+        assert!(
+            !document.has_preserved_content(),
+            "{ROW_016}: {name}: the document still holds preserved content"
+        );
+
+        // The strict save, and its strict read.
+        let text = xmi::write(&document, &WriteOptions::default())
+            .unwrap_or_else(|e| panic!("{ROW_016}: {name}: the strict write refuses it: {e}"));
+        let back = xmi::read(text.as_bytes(), &ReadOptions::default())
+            .unwrap_or_else(|e| panic!("{ROW_016}: {name}: the strict read refuses it: {e}"));
+        let findings: Vec<String> = back
+            .diagnostics()
+            .iter()
+            .filter(|found| matches!(found.severity(), Severity::Warning | Severity::Error))
+            .map(ToString::to_string)
+            .collect();
+        assert!(
+            findings.is_empty(),
+            "{ROW_016}: {name}: the strict read of the strict write reports {findings:?}"
+        );
+        let differences = semantic_compare(&document, back.document());
+        assert!(
+            differences.is_empty(),
+            "{ROW_016}: {name}: the strict write reads back with differences: {differences:?}"
+        );
+        let dangling = validation::validate(&document)
+            .iter()
+            .filter(|found| found.code().as_str() == "SACM-REF-001")
+            .count();
+        assert_eq!(
+            dangling, 0,
+            "{ROW_016}: {name}: validate reports SACM-REF-001 after the discards"
+        );
+    }
+}
+
+#[test]
+fn lib_edit_016_an_absent_corpus_skips_naming_this_row() {
+    let empty = TempDir::new("lib-edit-016-absent");
+    let dir = empty.0.clone();
+    assert_eq!(
+        locate(ROW_016, None, dir.clone(), CORPUS),
+        Ok(Located::Skip(format!(
+            "SKIPPED LIB-EDIT-016: the corpus is not at {}; run `cargo xtask fetch-corpus`",
+            dir.display()
+        ))),
+        "{ROW_016}: an absent corpus that is not configured is skipped with a notice naming the \
          row"
     );
 }

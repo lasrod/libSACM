@@ -2,7 +2,7 @@
 slice: 0122
 name: discard-preserved-content
 state: in-progress
-step: tests
+step: verification
 rows: [LIB-EDIT-016]
 mode: pr
 ---
@@ -237,3 +237,21 @@ Every existing mutation in `mutations.json`, `previews.json`, `batch-mutations.j
 - 2026-12-09 lead: ADR 0044 amendment 2 accepted (the maintainer, 2026-12-09, with `convert`
   left without a discard flag); M10 added; LIB-EDIT-016 moved from M6 and analyzed from the
   designer's brief.
+- 2026-12-09 tests: red confirmed by the lead: `discard_preserved.rs` and `xtask/tests/corpus.rs`
+  fail to compile only on the missing API; 16 `serde.rs` tests, `api_review`'s operation JSON
+  and `record.rs`'s sample test fail on the new sample and the `"discarded"` key. Criterion 1's
+  test and the corpus skip test pass once compiled (a baseline, not new behaviour). All keys
+  of a discarded entry are required (ADR 0030 R3; the lead). GUIDE.md has no "Reading and
+  writing": the bullet goes under "Strict and tolerant modes" (acceptance reworded). The
+  `NotEmpty` and `PartReference` checks get tests at the start of step 2. Snapshot `red-0122.tar`.
+- 2026-12-09 implementation: as designed. Tests added in step 2, before the code and red by
+  compile: the `NotEmpty` and `PartReference` checks; after the code, promoted from unit tests
+  because hand mutants survived without them: a policy that deletes the discarded element
+  (the mutant panicked inside the library) and the release of the ids the content names.
+  Existing tests changed, approved by the lead: `lib_edit_017_move_element…` expects
+  `"discarded":[]` (the design's key); property 6 runs 80 cases, not 64, on the same seed (the
+  60th operation shifted its draws, and its coverage check saw no `ReorderElements`);
+  `messages-0.1.0.txt` gains the new fixture's lines; the serde samples are built with
+  constructors and reordered so LIB-EDIT-017's placement checks hold. Doc summaries split
+  for LIB-DOC-014, words kept. Of 20 hand mutations one survives as equivalent (checks 2 and 3
+  swapped: under `RejectIfReferenced` nothing cascades).

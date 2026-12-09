@@ -9,13 +9,14 @@
 //!   document's, then each remaining element's in pre-order, with the tokens
 //!   a strict write checks (SACM23-XMI-019), through the same walk.
 //! - **Only when an id is freed.** A delete always frees some; a text set
-//!   only when it drops a value or the text.
+//!   only when it drops a value or the text; a discard of preserved content
+//!   when the content holds an `xmi:id` or its policy deletes an element.
 
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
 use super::EditError;
-use super::plan::{Copied, Plan, Removal, Value};
+use super::plan::{Copied, Discard, Plan, Removal, Value};
 use crate::model::{
     CapturedElement, Document, ElementId, LangString, Preserved, ReferenceEnd, SacmElement, Text,
     TextRole,
@@ -27,7 +28,10 @@ use crate::validation::{Found, tokens, walk_fragments, walk_held};
 /// the target.
 pub(super) fn check(document: &Document, plan: &Plan<'_>) -> Result<(), EditError> {
     match plan {
-        Plan::Delete(removal) => check_delete(document, removal),
+        Plan::Delete(removal) => check_delete(document, removal, None),
+        Plan::Discard(Discard {
+            element, removal, ..
+        }) => check_delete(document, removal, document.get(element)),
         Plan::Set {
             element,
             value: Value::Text(role, text),
@@ -41,7 +45,15 @@ pub(super) fn check(document: &Document, plan: &Plan<'_>) -> Result<(), EditErro
 /// deleted name or text, and no XMI metadata outside the deleted elements
 /// names an id they held. A reference to a deleted element, or to the id of
 /// its preserved content or metadata, is the delete policies' (check 3).
-fn check_delete(document: &Document, removal: &Removal) -> Result<(), EditError> {
+///
+/// For a discard (checks 4 and 5), `discarding` is the element whose
+/// preserved content goes: the ids of that content are freed too, and the
+/// element's own XMI metadata is looked at unless its policy deletes it.
+fn check_delete(
+    document: &Document,
+    removal: &Removal,
+    discarding: Option<SacmElement<'_>>,
+) -> Result<(), EditError> {
     let deleted: BTreeSet<&ElementId> = removal.deleted.iter().collect();
     let elements: Vec<SacmElement<'_>> = removal
         .deleted
@@ -62,8 +74,19 @@ fn check_delete(document: &Document, removal: &Removal) -> Result<(), EditError>
                 .chain(element.preserved().into_iter().flat_map(|held| &held.ids))
                 .chain(element.metadata_parts().flat_map(|held| &held.ids))
         })
+        .chain(
+            discarding
+                .and_then(SacmElement::preserved)
+                .into_iter()
+                .flat_map(|held| &held.ids),
+        )
         .map(ElementId::as_str)
         .collect();
+    // A discard whose content holds no `xmi:id` and whose policy deletes
+    // nothing frees no id.
+    if freed.is_empty() {
+        return Ok(());
+    }
     first_metadata(document, &freed, |element| {
         (!deleted.contains(element.id())).then(|| element.metadata_parts().collect())
     })

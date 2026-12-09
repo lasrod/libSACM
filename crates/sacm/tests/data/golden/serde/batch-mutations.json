@@ -15,7 +15,8 @@
           "p"
         ],
         "changed_ids": [],
-        "deleted_ids": []
+        "deleted_ids": [],
+        "discarded": []
       },
       {
         "operation": {
@@ -31,7 +32,8 @@
           "claim_1"
         ],
         "changed_ids": [],
-        "deleted_ids": []
+        "deleted_ids": [],
+        "discarded": []
       },
       {
         "operation": {
@@ -44,7 +46,8 @@
         "changed_ids": [
           "claim_1"
         ],
-        "deleted_ids": []
+        "deleted_ids": [],
+        "discarded": []
       }
     ],
     "created_ids": [
@@ -70,7 +73,8 @@
           "tmp"
         ],
         "changed_ids": [],
-        "deleted_ids": []
+        "deleted_ids": [],
+        "discarded": []
       },
       {
         "operation": {
@@ -84,7 +88,8 @@
         "changed_ids": [],
         "deleted_ids": [
           "tmp"
-        ]
+        ],
+        "discarded": []
       },
       {
         "operation": {
@@ -99,7 +104,8 @@
         "changed_ids": [
           "c3"
         ],
-        "deleted_ids": []
+        "deleted_ids": [],
+        "discarded": []
       },
       {
         "operation": {
@@ -113,7 +119,8 @@
         "changed_ids": [],
         "deleted_ids": [
           "c5"
-        ]
+        ],
+        "discarded": []
       }
     ],
     "created_ids": [],

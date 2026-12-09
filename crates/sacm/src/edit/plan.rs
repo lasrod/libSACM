@@ -12,8 +12,8 @@
 //! - **Borrows.** A `Plan` borrows the operation, never the document, so `commit` can
 //!   take the document mutably.
 
-use super::DanglingReference;
 use super::set::ASSERTION_DECLARATION;
+use super::{DanglingReference, DiscardedContent};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
@@ -32,6 +32,8 @@ pub(super) struct Outcome {
     pub(super) changed: Vec<ElementId>,
     /// The ids deleted, in pre-order before the change.
     pub(super) deleted: Vec<ElementId>,
+    /// The preserved content discarded: one entry for a discard that removes some.
+    pub(super) discarded: Vec<DiscardedContent>,
 }
 
 /// What every check of one operation computed: what [`commit`](Self::commit)
@@ -64,6 +66,8 @@ pub(super) enum Plan<'o> {
     },
     /// A delete (ADR 0031).
     Delete(Removal),
+    /// A discard of an element's preserved content that holds some (LIB-EDIT-016).
+    Discard(Discard<'o>),
     /// A move to another place (ADR 0036 D1).
     Move {
         /// The element to move.
@@ -121,6 +125,12 @@ impl Plan<'_> {
                 deleted: removal.deleted.clone(),
                 ..Outcome::default()
             },
+            Self::Discard(discard) => Outcome {
+                changed: discard.removal.changed.clone(),
+                deleted: discard.removal.deleted.clone(),
+                discarded: vec![discard.content.clone()],
+                ..Outcome::default()
+            },
             Self::Move { changed, .. } => Outcome {
                 changed: changed.clone(),
                 ..Outcome::default()
@@ -133,10 +143,10 @@ impl Plan<'_> {
     }
 
     /// The references the change leaves dangling, which it removes: only a
-    /// delete has any.
+    /// delete and a discard have any.
     pub(super) fn dangling_references(&self) -> &[DanglingReference] {
         match self {
-            Self::Delete(removal) => &removal.dangling,
+            Self::Delete(removal) | Self::Discard(Discard { removal, .. }) => &removal.dangling,
             _ => &[],
         }
     }
@@ -163,6 +173,11 @@ impl Plan<'_> {
                 );
             }
             Self::Delete(removal) => document.remove_elements(&removal.deleted, &removal.changed),
+            Self::Discard(discard) => document.discard_preserved(
+                discard.element,
+                &discard.removal.deleted,
+                &discard.removal.changed,
+            ),
             Self::Move {
                 element,
                 parent,
@@ -211,6 +226,19 @@ pub(super) struct Removal {
     /// The references held outside the deleted element's subtree that name
     /// a deleted element, in the order of ADR 0031.
     pub(super) dangling: Vec<DanglingReference>,
+}
+
+/// What a discard of preserved content removes, once its checks have passed
+/// (LIB-EDIT-016, ADR 0044 amendment 2).
+#[derive(Debug)]
+pub(super) struct Discard<'o> {
+    /// The element whose preserved content goes.
+    pub(super) element: &'o ElementId,
+    /// What the reference policy removes for the freed ids: `changed` lists the element
+    /// unless the policy deletes it.
+    pub(super) removal: Removal,
+    /// What goes, as [`Mutation::discarded`](super::Mutation::discarded) reports it.
+    pub(super) content: DiscardedContent,
 }
 
 /// A new element, once the create's checks have passed: its kind, place,

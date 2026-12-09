@@ -1291,5 +1291,10 @@
         "href": "terms.sacm.xmi#blade"
       }
     }
+  },
+  {
+    "type": "DiscardPreservedContent",
+    "element": "c1",
+    "reference_policy": "RejectIfReferenced"
   }
 ]

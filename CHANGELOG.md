@@ -26,6 +26,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `edit::DiscardPreservedContent` removes all of one element's preserved content (its
+  subclass, and the attributes and children a read kept) and keeps the element, so a file
+  a tolerant read kept content in can be saved strictly. It can be previewed and batched,
+  and `Mutation::discarded` reports what went, as `DiscardedContent` entries. Freed ids
+  leave the id space; a typed reference to one goes to the `ReferenceDeletePolicy`, which
+  refuses by default. Every `Mutation` is written with a `"discarded"` key after
+  `"deleted_ids"` (`[]` for every other operation; a missing key reads as `[]`), and
+  `EditError::Referenced` displays `…, and the edit would leave it dangling` instead of
+  `…, and the delete …` [LIB-EDIT-016].
 - Each release's SBOMs are scanned for known vulnerabilities with osv-scanner before anything is published; a finding stops the release [LIB-QA-036].
 
 ## [0.6.0] - 2026-12-09

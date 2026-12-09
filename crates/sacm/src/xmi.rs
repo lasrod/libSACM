@@ -3245,7 +3245,9 @@ pub enum WriteError {
     /// - **Why refused.** The writer cannot show that content it did not read is
     ///   schema-valid. It is refused before the schema check.
     /// - **Fix:** write the document in tolerant mode, which writes the content
-    ///   back, or delete the elements that hold it.
+    ///   back, or discard the content, element by element, with
+    ///   [`edit::DiscardPreservedContent`](crate::edit::DiscardPreservedContent); preview it
+    ///   first to see what goes.
     /// - **Outside its elements.** Content the document itself holds can be
     ///   written only in tolerant mode in this release.
     ///

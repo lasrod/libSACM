@@ -16,7 +16,8 @@
       ],
       "deleted_ids": [
         "c6"
-      ]
+      ],
+      "discarded": []
     },
     "dangling_references": [
       {
@@ -49,8 +50,65 @@
         "c7"
       ],
       "changed_ids": [],
-      "deleted_ids": []
+      "deleted_ids": [],
+      "discarded": []
     },
     "dangling_references": []
+  },
+  {
+    "revision": 0,
+    "mutation": {
+      "operation": {
+        "type": "DiscardPreservedContent",
+        "element": "c1",
+        "reference_policy": "ScrubReferences"
+      },
+      "created_ids": [],
+      "changed_ids": [
+        "c1",
+        "c2"
+      ],
+      "deleted_ids": [],
+      "discarded": [
+        {
+          "element": "c1",
+          "subclass": {
+            "namespace": "urn:example:profile",
+            "name": "Proposition"
+          },
+          "attributes": [
+            {
+              "namespace": null,
+              "name": "status",
+              "value": "open"
+            },
+            {
+              "namespace": "urn:vendor",
+              "name": "colour",
+              "value": "red"
+            }
+          ],
+          "children": [
+            {
+              "type": "Element",
+              "namespace": "urn:vendor",
+              "name": "note"
+            },
+            {
+              "type": "Text",
+              "text": "stray"
+            }
+          ]
+        }
+      ]
+    },
+    "dangling_references": [
+      {
+        "holder": "c2",
+        "end": "metaClaim",
+        "id": "n1",
+        "crosses_package": false
+      }
+    ]
   }
 ]

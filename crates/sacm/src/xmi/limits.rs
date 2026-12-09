@@ -68,8 +68,8 @@ use crate::model::{Document, ElementId};
 /// - **Time.** The attribute limit bounds it: the parser checks each attribute of
 ///   an element against the earlier ones, so at the default it makes at most 255
 ///   comparisons per attribute (LIB-SEC-007).
-/// - **One budget** holds everything else the read keeps besides the parsed
-///   tree. It counts against the size limit, apart from the input's own size
+/// - **One budget** holds what the read keeps besides the parsed tree, as listed
+///   below. It counts against the size limit, apart from the input's own size
 ///   (ADR 0041 D2, amendment 1).
 /// - **Kept content** (`SACM-SEC-003/kept-content`): 240 bytes for each element preserved
 ///   content keeps and 96 for each attribute, about the size of what holds each, and the

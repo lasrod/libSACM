@@ -6019,9 +6019,42 @@ title = "Discard preserved content"
 requirement = "`edit::DiscardPreservedContent::new(id)` removes all of one element's preserved content (LIB-COMPAT-003, LIB-COMPAT-017), its subclass and the attributes and children a read kept, and nothing else: the element keeps its kind, id, features, references, children (with their own preserved content) and XMI metadata. It is an `Operation` (check, preview, apply_preview, batch, apply_all, serde). Its `Mutation` lists the element as changed and, in `discarded()`, what was removed. It frees the content's `xmi:id`s, handling typed references to them by its `ReferenceDeletePolicy` (default `RejectIfReferenced`) as a delete does, without the cross-package policy; XMI metadata naming a freed id refuses it (LIB-EDIT-026). On an element holding none it changes nothing."
 source = "D-PRESERVE (content is dropped only by explicit request); ADR 0033; ADR 0044 amendment 2; formal/23-05-08 §2.4 (p. 4): \"Software that conforms to the specification at the Assurance Case Model compliance point shall be able to import and export XMI documents that conform with the SACM XML Schema\"; XMI 2.5.1 §7.3.3 (p. 7); lasrod/libSACM#162; the maintainer, 2026-11-15 and 2026-12-09; C++ has no such operation"
 kind = "editing"
-status = "analyzed"
+status = "implemented"
 notes = "Deferred by the maintainer, 2026-11-16, until a real file needs it; taken up as M10 on 2026-12-09 for Assurance Forge's import of GSN Metamodel files (corpus files 12 and 13). Per element only; `sacm convert` gets no discard flag (ADR 0044 amendment 2)."
 depends_on = ["LIB-COMPAT-003", "LIB-COMPAT-005", "LIB-COMPAT-017", "LIB-EDIT-004", "LIB-EDIT-005", "LIB-EDIT-014", "LIB-EDIT-026", "LIB-API-006"]
+code = ["crates/sacm/src/edit/discard.rs", "crates/sacm/src/edit.rs", "crates/sacm/src/edit/delete.rs", "crates/sacm/src/edit/named.rs", "crates/sacm/src/edit/plan.rs", "crates/sacm/src/edit/record.rs", "crates/sacm/src/model/document.rs", "crates/sacm/src/diagnostic.rs", "crates/sacm/src/xmi.rs", "docs/sacm/diagnostics.md", "crates/sacm/GUIDE.md", "docs/adr/0044-the-emf-dialect-and-foreign-subclasses.md"]
+tests = [
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_the_discard_refuses_references_by_default_and_names_itself",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_fixture_a_reads_with_five_warnings_on_c1_and_one_preserved_target_on_c2",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_the_default_policy_refuses_a_discard_whose_freed_id_is_referenced",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_delete_s_referenced_refusal_says_the_edit_would_leave_it_dangling",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_the_preview_reports_what_goes_and_apply_preview_gives_its_mutation",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_after_the_discard_the_element_stays_and_the_document_saves_strictly",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_the_freed_id_can_be_created_again",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_an_element_without_preserved_content_gives_an_empty_mutation",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_an_unknown_element_is_element_not_found",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_only_the_element_s_own_content_goes",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_xmi_metadata_naming_a_freed_id_is_a_metadata_reference",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_scrub_and_delete_referencing_relationships_on_fixture_b",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_discard_in_a_batch_is_one_step_and_a_snapshot_restores_it",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_refused_discard_in_a_batch_leaves_the_document_unchanged",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_kept_literal_is_reported_as_read_and_the_declaration_stays_asserted",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_attributes_are_reported_in_input_order_and_children_in_held_order",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_subclass_only_discard_differs_only_in_preserved_content",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_the_discard_round_trips_as_json_and_defaults_its_policy",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_every_mutation_writes_discarded_after_deleted_ids",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_discarded_entry_with_an_unknown_or_a_missing_key_is_refused",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_the_preview_writes_the_golden_json",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_the_strict_save_refusal_s_fix_names_the_discard",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_the_referenced_row_covers_the_discard",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_the_guide_and_the_module_docs_show_the_discard",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_an_interface_the_policy_deletes_for_its_bound_that_holds_a_claim_is_not_empty",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_name_of_a_relationship_the_policy_deletes_that_a_remaining_end_names_is_a_part_reference",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_policy_that_deletes_the_element_takes_its_content_with_it",
+  "crates/sacm/tests/discard_preserved.rs::lib_edit_016_a_discard_releases_the_ids_its_content_names",
+  "xtask/tests/corpus.rs::lib_edit_016_the_gsn_files_save_strictly_once_their_preserved_content_is_discarded",
+  "xtask/tests/corpus.rs::lib_edit_016_an_absent_corpus_skips_naming_this_row",
+]
 acceptance = [
   "Read and refuse: fixture A of the slice brief, read tolerantly with its subclass declaration, gives exactly its 5 SACM-XMI-003 Warnings on c1; under the default policy `check`, `preview` and `apply` of the discard of c1 each give `Referenced { holder: \"c2\", end: \"metaClaim\", id: \"n1\" }` (SACM-CMD-002, Display `the metaClaim of \"c2\" names \"n1\", and the edit would leave it dangling`) and leave the document `==` to before, with the same revision and next generated id.",
   "Report: under `ScrubReferences` the preview equals the brief's golden JSON (`discarded` lists the subclass, attributes in input order with namespace, name and value, children in held order as element namespace and name or trimmed text; `changed_ids` `[c1, c2]`; the dangling reference); `apply_preview` returns a mutation `==` to it. A subclass-only discard makes `semantic_compare` exactly `[PreservedContent { id }]`.",
@@ -6030,7 +6063,7 @@ acceptance = [
   "Batch and undo: with `SetAssertionDeclaration` in one `edit::batch` it is one `BatchMutation`; a snapshot restored is `==` to before (ids, next generated id, tolerant bytes); a refusal at index 1 leaves the document unchanged.",
   "Serde: the operation reads back equal, a missing `reference_policy` reads as `RejectIfReferenced`, an unknown key is refused; every `Mutation` writes `\"discarded\"` after `\"deleted_ids\"` (`[]` for other operations) and a missing key reads as `[]`; the JSON samples gain the new operation and key.",
   "Corpus: files 12 and 13 read with `gsn_options()`, one discard per holder (46 and 25), preview the brief's counts with no dangling reference, apply with nothing created or deleted, and save strictly; the output reads back strictly with no Warning or Error and no difference, and `validate` gives no SACM-REF-001. Skips without the corpus.",
-  "Docs: the fix advice of SACM-XMI-006 (`docs/sacm/diagnostics.md`), `Code::XMI_STRICT_SAVE_REFUSED` and `WriteError::PreservedContent` name `edit::DiscardPreservedContent` instead of deleting the holders; the SACM-CMD-002 row covers the discard; `edit`'s module docs gain \"Discarding preserved content\"; GUIDE.md \"Reading and writing\" gains the bullet the brief gives; CHANGELOG `### Added`.",
+  "Docs: the fix advice of SACM-XMI-006 (`docs/sacm/diagnostics.md`), `Code::XMI_STRICT_SAVE_REFUSED` and `WriteError::PreservedContent` name `edit::DiscardPreservedContent` instead of deleting the holders; the SACM-CMD-002 row covers the discard; `edit`'s module docs gain \"Discarding preserved content\"; GUIDE.md \"Strict and tolerant modes\" gains the bullet the brief gives; CHANGELOG `### Added`.",
 ]
 
 [[row]]

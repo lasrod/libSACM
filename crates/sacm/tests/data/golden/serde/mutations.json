@@ -13,7 +13,8 @@
       "argument_package_1"
     ],
     "changed_ids": [],
-    "deleted_ids": []
+    "deleted_ids": [],
+    "discarded": []
   },
   {
     "operation": {
@@ -26,7 +27,8 @@
     "changed_ids": [
       "argument_package_1"
     ],
-    "deleted_ids": []
+    "deleted_ids": [],
+    "discarded": []
   },
   {
     "operation": {
@@ -42,7 +44,8 @@
       "c1"
     ],
     "changed_ids": [],
-    "deleted_ids": []
+    "deleted_ids": [],
+    "discarded": []
   },
   {
     "operation": {
@@ -56,6 +59,52 @@
     "changed_ids": [],
     "deleted_ids": [
       "c1"
+    ],
+    "discarded": []
+  },
+  {
+    "operation": {
+      "type": "DiscardPreservedContent",
+      "element": "c1",
+      "reference_policy": "ScrubReferences"
+    },
+    "created_ids": [],
+    "changed_ids": [
+      "c1",
+      "c2"
+    ],
+    "deleted_ids": [],
+    "discarded": [
+      {
+        "element": "c1",
+        "subclass": {
+          "namespace": "urn:example:profile",
+          "name": "Proposition"
+        },
+        "attributes": [
+          {
+            "namespace": null,
+            "name": "status",
+            "value": "open"
+          },
+          {
+            "namespace": "urn:vendor",
+            "name": "colour",
+            "value": "red"
+          }
+        ],
+        "children": [
+          {
+            "type": "Element",
+            "namespace": "urn:vendor",
+            "name": "note"
+          },
+          {
+            "type": "Text",
+            "text": "stray"
+          }
+        ]
+      }
     ]
   },
   {
@@ -69,6 +118,7 @@
     "changed_ids": [
       "c2"
     ],
-    "deleted_ids": []
+    "deleted_ids": [],
+    "discarded": []
   }
 ]

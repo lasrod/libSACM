@@ -362,7 +362,8 @@ catalog! {
     ///   [`WriteError::PreservedContent`](crate::xmi::WriteError::PreservedContent)
     ///   (SACM23-XMI-008, ADR 0033, ADR 0035).
     /// - **Fix.** Write it in tolerant mode, which writes the content back,
-    ///   or delete the elements that hold it.
+    ///   or discard the content, element by element, with
+    ///   [`edit::DiscardPreservedContent`](crate::edit::DiscardPreservedContent).
     /// - **Outside the elements.** Content the document holds outside its
     ///   elements can be written only in tolerant mode in this release.
     pub const XMI_STRICT_SAVE_REFUSED: Code = Code::from_static("SACM-XMI-006");
