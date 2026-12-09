@@ -43,7 +43,7 @@ Planned for 1.0: property-based tests, fuzzing and semver checks.
 
 ```toml
 [dependencies]
-sacm = "0.6"
+sacm = "0.7"
 ```
 
 Read a document, inspect it, edit it, validate it and write it:
