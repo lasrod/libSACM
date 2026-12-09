@@ -60,7 +60,7 @@ The `sacm-cli` package installs the command-line tool, the `sacm` binary; its co
 are in the [`sacm-cli` README](crates/sacm-cli/README.md):
 
 ```console
-$ cargo install sacm-cli
+$ cargo install sacm-cli --locked
 ```
 
 ## Workspace

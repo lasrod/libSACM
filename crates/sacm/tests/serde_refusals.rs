@@ -279,8 +279,19 @@ fn write_samples() -> Vec<WriteError> {
         Ok(text) => panic!("{ROW}: setup: a tolerant write writes {text}"),
         Err(error) => samples.insert(2, error),
     }
+    // Slice 0125 (LIB-SEC-030): `DuplicateAttribute`, last. No read, edit or
+    // public seam gives an element such a pair, so no real refusal produces
+    // it: the sample is built from its JSON record.
+    match serde_json::from_str::<WriteError>(DUPLICATE_ATTRIBUTE) {
+        Ok(error) => samples.push(error),
+        Err(error) => panic!("{ROW}: setup: the DuplicateAttribute record does not read: {error}"),
+    }
     samples
 }
+
+/// The `DuplicateAttribute` record of `write-errors.json` (slice 0125,
+/// LIB-SEC-030), the source of its sample.
+const DUPLICATE_ATTRIBUTE: &str = r#"{"type":"DuplicateAttribute","code":"SACM-XML-004","template":"SACM-XML-004/duplicate-attribute","arguments":{"element":"c","attribute":"gid"},"element":"c","attribute":"gid"}"#;
 
 fn write_variant(error: &WriteError) -> &'static str {
     match error {
@@ -288,6 +299,7 @@ fn write_variant(error: &WriteError) -> &'static str {
         WriteError::UnrepresentableCharacter { .. } => "UnrepresentableCharacter",
         WriteError::Invalid { .. } => "Invalid",
         WriteError::PreservedContent { .. } => "PreservedContent",
+        WriteError::DuplicateAttribute { .. } => "DuplicateAttribute",
         _ => "<a variant this test does not know>",
     }
 }
@@ -340,6 +352,7 @@ fn lib_api_017_write_errors_json_holds_one_value_per_variant_and_reads_back() {
             ("UnrepresentableCharacter", "SACM-XML-003"),
             ("Invalid", "SACM-XMI-016"),
             ("PreservedContent", "SACM-XMI-006"),
+            ("DuplicateAttribute", "SACM-XML-004"),
         ],
         "{ROW}: setup: the samples are not one per variant, and the value refusal"
     );

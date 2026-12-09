@@ -12,6 +12,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `validation::validate_with` keeps findings only while they count at most the output
+  limit: the first that would pass it is left out with every one after it, and SACM-SEC-004
+  follows. Before, the first finding was kept whatever its size, so one finding quoting a
+  15-million-character id gave 105 MB of output at a 4,096-byte limit. Results under the
+  limit are unchanged [LIB-SEC-028].
+- `sacm` escapes operating-system error text as it escapes file names [LIB-CLI-011]. When it
+  replaces an output, the file no longer keeps setuid, setgid or the sticky bit [LIB-CLI-012].
+
+### Added
+
+- `WriteError::DuplicateAttribute` and the code SACM-XML-004: a write refuses an element
+  that holds an attribute both as a typed value and in its preserved content, instead of
+  writing it twice. No read or edit makes such an element [LIB-SEC-030].
+
+### Fixed
+
+- Deleting an element, or discarding preserved content, that frees many ids one holder
+  names took time quadratic in the ids: 50,000 took 6 to 15 s. Each holder's ends are now
+  read once [LIB-SEC-029].
+- Reading preserved content under many namespace bindings took time quadratic in the
+  bindings: 252 bindings and 130,000 preserved elements took 9 s. The parent's bindings are
+  now mapped once [LIB-SEC-027].
+- `Document::set_assertion_declaration`, behind `test-support`, left a preserved
+  `assertionDeclaration` in place, so a tolerant write repeated the attribute [LIB-SEC-030].
+
 ## [0.7.0] - 2026-12-09
 
 ### Breaking

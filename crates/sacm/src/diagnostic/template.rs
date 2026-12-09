@@ -169,6 +169,9 @@ templates! {
     XML_003_UNREPRESENTABLE_CHARACTER_IN_VALUE = XML_UNREPRESENTABLE_CHARACTER, Write("UnrepresentableCharacter"), "SACM-XML-003/unrepresentable-character-in-value",
         [Text("element"), Prose("attribute"), Count("position"), Count("code_point")],
         "the element {element:?} cannot be written: its {attribute} at index {position} holds U+{code_point:04X}, which XML 1.0 cannot represent";
+    XML_004_DUPLICATE_ATTRIBUTE = XML_DUPLICATE_ATTRIBUTE, Write("DuplicateAttribute"), "SACM-XML-004/duplicate-attribute",
+        [Text("element"), Text("attribute")],
+        "the element {element:?} cannot be written: it holds the attribute {attribute:?} both as a typed value and as preserved content";
     XMI_001_NOT_A_PACKAGE = XMI_INVALID_ROOT, Read("InvalidRoot"), "SACM-XMI-001/not-a-package",
         [Text("element")],
         "the root element {element:?} is not a SACM package";
@@ -920,8 +923,9 @@ mod tests {
         // (LIB-API-013); slice 0108 added one refusal template
         // (SACM23-XMI-033); slice 0110 added one diagnostic template
         // (LIB-SEC-012); slice 0121 added one refusal template (LIB-SEC-023;
-        // ADR 0041 amendment 5).
-        assert_eq!(count, 220, "LIB-API-017: the number of templates");
+        // ADR 0041 amendment 5); slice 0125 added one refusal template
+        // (LIB-SEC-030).
+        assert_eq!(count, 221, "LIB-API-017: the number of templates");
         let diagnostics = TEMPLATES
             .iter()
             .filter(|template| template.carrier == Carrier::Diagnostic)

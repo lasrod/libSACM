@@ -7,7 +7,7 @@ Command-line tool for OMG SACM 2.3 assurance cases, built on the
 > [functionality matrix](https://github.com/lasrod/libSACM/blob/main/docs/matrix/functionality-matrix.md).
 
 ```console
-$ cargo install sacm-cli
+$ cargo install sacm-cli --locked
 $ sacm version
 sacm 0.7.0 (SACM 2.3)
 ```
@@ -141,7 +141,9 @@ It prints `<file>: round trip ok`, or each problem and then
 - **`-o <out>` replaces `<out>` whole:** it is written to a new file beside `<out>` and
   renamed over it, so a failure leaves the old file. `<out>` may be the input.
   - The directory of `<out>` must allow creating a file.
-  - `<out>` keeps its permission bits, not its owner; a read-only `<out>` is refused.
+  - `<out>` keeps its permission bits, without setuid, setgid and the sticky bit. Its
+    owner, group and access-control list become those a new file gets in its directory.
+  - A read-only `<out>` is refused.
   - A device, or a link to a file that does not exist, is written in place.
   - A killed `sacm` can leave a `.sacm-<process id>-<n>.tmp` file.
   - On Windows, an alternate data stream (`-o file:stream`) is refused (exit 2).

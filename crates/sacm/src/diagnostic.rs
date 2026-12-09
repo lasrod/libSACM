@@ -196,6 +196,22 @@ catalog! {
     /// - **Fix.** Remove the character from the text.
     pub const XML_UNREPRESENTABLE_CHARACTER: Code = Code::from_static("SACM-XML-003");
 
+    /// SACM-XML-004: an element holds an attribute both typed and as preserved
+    /// content, so its start tag would repeat it.
+    ///
+    /// - **The rule.** XML 1.0 §3.1, WFC: Unique Att Spec; the attribute
+    ///   preserved is unqualified.
+    /// - **Writes.** The code of
+    ///   [`WriteError::DuplicateAttribute`](crate::xmi::WriteError::DuplicateAttribute),
+    ///   in both modes; a strict write refuses the preserved content first
+    ///   (SACM-XMI-006) (LIB-SEC-030).
+    /// - **Not reached by edits or reads.** No read or edit gives an element such
+    ///   a pair; only a document built with the `test-support` seams can hold one.
+    /// - **Fix.** Discard the preserved content
+    ///   ([`DiscardPreservedContent`](crate::edit::DiscardPreservedContent)), or set
+    ///   the value with its edit.
+    pub const XML_DUPLICATE_ATTRIBUTE: Code = Code::from_static("SACM-XML-004");
+
     /// SACM-SEC-002: the input passes a fixed limit of this version's parser.
     ///
     /// - **The limits.** More than 65,535 distinct namespace bindings, 2³²
@@ -238,8 +254,8 @@ catalog! {
     ///   [`ValidateOptions::with_max_output_bytes`](crate::validation::ValidateOptions::with_max_output_bytes),
     ///   64 MiB by default.
     /// - **An Error,** with no clause, affected id or location. The findings
-    ///   made before it are listed, in the order validation walks the
-    ///   document.
+    ///   kept before it are listed, in the order validation walks the
+    ///   document; they count at most the limit (LIB-SEC-028).
     /// - **A strict write** lists its schema errors under the default limit,
     ///   so [`WriteError::Invalid`](crate::xmi::WriteError::Invalid) can end
     ///   with it (LIB-SEC-012).
@@ -1039,6 +1055,9 @@ impl ArgumentValue {
 
 impl fmt::Display for ArgumentValue {
     /// Writes Text and Prose unchanged and a Count in decimal.
+    ///
+    /// Control and format characters are written as they are, so escape a value
+    /// before showing it, or show the `Diagnostic`, whose `Display` escapes.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Text(text) | Self::Prose(text) => f.write_str(text),

@@ -2,9 +2,10 @@ name: fuzz
 
 # LIB-SEC-004 and LIB-RT-004 (ADR 0046 D1, D2): weekly, and on demand, each cargo-fuzz
 # target for 20 minutes, and the property tests and fuzz regressions with 4096 cases from
-# a new seed each run. Advisory: no required check reads it. The pull request smoke run
-# is the `fuzz-smoke` job of ci.yml. A crash, timeout or out-of-memory input is uploaded;
-# see fuzz/README.md for turning it into a regression input.
+# a new seed each run. This weekly run is advisory: no required check reads it. The pull
+# request smoke run, the `fuzz-smoke` job of ci.yml, is a required check (LIB-QA-040). A
+# crash, timeout or out-of-memory input is uploaded; see fuzz/README.md for turning it
+# into a regression input.
 on:
   schedule:
     - cron: "0 4 * * 0"

@@ -758,6 +758,13 @@ mod record {
             arguments: ArgumentsRecord,
             elements: Vec<ElementId>,
         },
+        DuplicateAttribute {
+            code: Code,
+            template: String,
+            arguments: ArgumentsRecord,
+            element: ElementId,
+            attribute: String,
+        },
     }
 
     impl From<&WriteError> for WriteErrorRecord {
@@ -795,6 +802,15 @@ mod record {
                     template,
                     arguments,
                     elements,
+                },
+                WriteError::DuplicateAttribute {
+                    element, attribute, ..
+                } => Self::DuplicateAttribute {
+                    code,
+                    template,
+                    arguments,
+                    element,
+                    attribute,
                 },
             }
         }
@@ -848,6 +864,17 @@ mod record {
                 } => Self::PreservedContent {
                     elements,
                     details: write("PreservedContent", code, &template, arguments)?,
+                },
+                WriteErrorRecord::DuplicateAttribute {
+                    code,
+                    template,
+                    arguments,
+                    element,
+                    attribute,
+                } => Self::DuplicateAttribute {
+                    element,
+                    attribute,
+                    details: write("DuplicateAttribute", code, &template, arguments)?,
                 },
             })
         }

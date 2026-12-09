@@ -38,3 +38,15 @@ and the public API must not break without being declared.
 CI gains three jobs: `coverage` and `fuzz (smoke)` advise, and `semver checks` is required.
 A weekly workflow fuzzes each target for 20 minutes and runs the properties with 4096 cases.
 Mutation runs use 16 cases per property, so they stay fast.
+
+## Amendment 1 (2026-12-10): the fuzz smoke run is a required check (LIB-QA-040)
+
+- `fuzz (smoke)` joins main's required checks (the maintainer, 2026-12-10: "Make the
+  fuzzing a required check"). A pull request that changes code cannot merge while the short
+  run finds a crash, a timeout or an out-of-memory input. This replaces "`fuzz (smoke)`
+  advise" in Consequences.
+- A push that changes only `docs/` skips it, as it skips the other code-only checks
+  (LIB-QA-018); a skipped required check passes.
+- The weekly run and `coverage` stay reports.
+- Found by the first Assurance Forge review of the security assurance case (R1, F64): the
+  case's no-panic claim leaned on a run that could not block a merge.

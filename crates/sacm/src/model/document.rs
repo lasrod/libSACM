@@ -809,6 +809,9 @@ impl Document {
     /// use [`SetAssertionDeclaration`](crate::edit::SetAssertionDeclaration)
     /// instead. It may change or disappear in any release.
     ///
+    /// - A preserved `assertionDeclaration` is removed, as `SetAssertionDeclaration`
+    ///   removes it.
+    ///
     /// # Errors
     ///
     /// Refuses, and leaves the document unchanged, when, checked in this order:
@@ -850,6 +853,8 @@ impl Document {
         declaration: AssertionDeclaration,
     ) -> Result<(), SetAssertionDeclarationError> {
         self.set_declaration(id, declaration)?;
+        // So the element never holds the attribute twice (LIB-SEC-030).
+        self.replace_preserved_attribute(id, "assertionDeclaration");
         self.renew_revision();
         Ok(())
     }
@@ -2294,20 +2299,14 @@ impl Document {
     #[must_use]
     pub fn referrers<Q: AsRef<str> + ?Sized>(&self, id: &Q) -> Vec<Referrer<'_>> {
         let id = id.as_ref();
-        let Some(used) = self.other_ids.get(id) else {
-            return Vec::new();
-        };
-        let mut holders = used.holders.clone();
-        holders.sort_unstable();
-        holders.dedup();
-        let mut ordered: Vec<(Vec<usize>, usize)> = holders
+        let mut ordered: Vec<(Vec<usize>, SacmElement<'_>)> = self
+            .holders_of(id)
             .into_iter()
-            .map(|holder| (self.slot_path(holder), holder))
+            .map(|holder| (holder.pre_order_key(), holder))
             .collect();
-        ordered.sort_unstable();
+        ordered.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
         let mut found = Vec::new();
-        for (_, holder) in ordered {
-            let view = self.view(holder);
+        for (_, view) in ordered {
             for &end in ReferenceEnd::ALL {
                 for (position, held) in view.references(end).iter().enumerate() {
                     if held.as_str() == id {
@@ -2321,6 +2320,24 @@ impl Document {
             }
         }
         found
+    }
+
+    /// Each element that holds `id` in a typed end, once, in no particular order: the
+    /// index behind [`referrers`](Self::referrers), without reading the holders' ends.
+    ///
+    /// A caller that looks at many ids reads each holder's ends once, not once per id it
+    /// names (LIB-SEC-029).
+    pub(crate) fn holders_of(&self, id: &str) -> Vec<SacmElement<'_>> {
+        let Some(used) = self.other_ids.get(id) else {
+            return Vec::new();
+        };
+        let mut holders = used.holders.clone();
+        holders.sort_unstable();
+        holders.dedup();
+        holders
+            .into_iter()
+            .map(|holder| self.view(holder))
+            .collect()
     }
 
     /// The slots of `node` and its ancestors, from its root down: ordered as

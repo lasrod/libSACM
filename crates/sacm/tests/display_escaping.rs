@@ -77,6 +77,11 @@ fn escaped(text: &str) -> String {
 /// `shown`, a `Display`, holds no character the rule escapes and no line
 /// break.
 fn assert_safe_line(what: &str, shown: &str) {
+    assert_safe_line_of(ROW, what, shown);
+}
+
+/// [`assert_safe_line`], its messages starting with `row`.
+fn assert_safe_line_of(row: &str, what: &str, shown: &str) {
     let raw: Vec<String> = shown
         .chars()
         .filter(|character| is_escaped(*character))
@@ -84,11 +89,11 @@ fn assert_safe_line(what: &str, shown: &str) {
         .collect();
     assert!(
         raw.is_empty(),
-        "{ROW}: {what}: Display writes {raw:?} raw: {shown:?}"
+        "{row}: {what}: Display writes {raw:?} raw: {shown:?}"
     );
     assert!(
         !shown.contains(LINE_BREAKS),
-        "{ROW}: {what}: Display holds a line break: {shown:?}"
+        "{row}: {what}: Display holds a line break: {shown:?}"
     );
 }
 
@@ -448,5 +453,715 @@ fn lib_sec_014_display_never_writes_a_character_debug_would_escape() {
     });
     if let Err(error) = outcome {
         panic!("{ROW}: {error}");
+    }
+}
+
+// --- LIB-SEC-026: a difference displays document text escaped -----------------------------
+
+const ROW_026: &str = "LIB-SEC-026";
+
+/// An id, string, lang or content from an untrusted file: RIGHT-TO-LEFT
+/// OVERRIDE, BEL and CSI between letters.
+const BAD: &str = "a\u{202e}b\u{7}c\u{9b}d";
+
+/// An href from an untrusted file: `Href::new` refuses U+0007, which XML 1.0
+/// cannot represent, so it holds the other two.
+const BAD_HREF: &str = "o.xmi#a\u{202e}b\u{9b}c";
+
+/// The 53 variants of `compare::Difference`, in declaration order.
+const DIFFERENCE_VARIANTS: [&str; 53] = [
+    "RootOrder",
+    "LeftOnly",
+    "RightOnly",
+    "Kind",
+    "Parent",
+    "Gid",
+    "IsCitation",
+    "IsAbstract",
+    "IsCounter",
+    "CitedElement",
+    "AbstractForm",
+    "MetaClaims",
+    "Reasoning",
+    "Sources",
+    "Target",
+    "Structure",
+    "ReferencedArtifactElements",
+    "GroupMembers",
+    "ArtifactGroupMembers",
+    "ArtifactSources",
+    "ArtifactTargets",
+    "Categories",
+    "ExpressionElements",
+    "Origin",
+    "TerminologyGroupMembers",
+    "Interfaces",
+    "Implements",
+    "ParticipantPackages",
+    "Hrefs",
+    "Proxies",
+    "Name",
+    "NameId",
+    "Content",
+    "ContentId",
+    "ContentValueIds",
+    "Key",
+    "KeyId",
+    "KeyValueIds",
+    "Version",
+    "Date",
+    "Location",
+    "LocationId",
+    "LocationValueIds",
+    "StartTime",
+    "EndTime",
+    "Value",
+    "ExternalReference",
+    "AssertionDeclaration",
+    "ChildOrder",
+    "Metadata",
+    "PreservedContent",
+    "DocumentMetadata",
+    "DocumentPreservedContent",
+];
+
+/// The variant names `pub enum Difference` declares in `src/compare.rs`, in
+/// order: each line of its body indented four spaces that starts with a
+/// capital letter.
+fn declared_difference_variants() -> Vec<String> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/compare.rs");
+    let source = std::fs::read_to_string(path)
+        .unwrap_or_else(|error| panic!("{ROW_026}: setup: cannot read {path}: {error}"));
+    let mut lines = source.lines();
+    assert!(
+        lines.any(|line| line == "pub enum Difference {"),
+        "{ROW_026}: setup: {path} declares no `pub enum Difference {{`"
+    );
+    lines
+        .take_while(|line| *line != "}")
+        .filter_map(|line| line.strip_prefix("    "))
+        .filter(|line| line.starts_with(|first: char| first.is_ascii_uppercase()))
+        .map(|line| {
+            line.chars()
+                .take_while(char::is_ascii_alphanumeric)
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// The variant name of `difference`, from its `Debug`.
+fn variant_name(difference: &sacm::compare::Difference) -> String {
+    format!("{difference:?}")
+        .chars()
+        .take_while(char::is_ascii_alphanumeric)
+        .collect()
+}
+
+/// Every `Difference` variant, each carrying [`BAD`] in every id, string,
+/// lang and content it holds and [`BAD_HREF`] in every href, with whether
+/// it carries `BAD` and whether it carries `BAD_HREF`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one value per variant reads best as one list"
+)]
+fn every_difference() -> Vec<(sacm::compare::Difference, bool, bool)> {
+    use sacm::compare::Difference as D;
+    use sacm::model::{
+        AssertionDeclaration, ElementId, ElementKind, Href, LangString, MultiLangString,
+        ReferenceEnd,
+    };
+    use sacm::xmi::{self, ReadOptions};
+
+    let id = || ElementId::from(BAD);
+    let ids = || vec![ElementId::from(BAD), ElementId::from("plain")];
+    let some = || Some(ElementId::from(BAD));
+    let string = || Some(BAD.to_owned());
+    let value_ids = || vec![None, Some(ElementId::from(BAD))];
+    let text = || Some(MultiLangString::from(LangString::new(BAD).with_lang(BAD)));
+    let href = Href::new(BAD_HREF)
+        .unwrap_or_else(|error| panic!("{ROW_026}: setup: Href::new({BAD_HREF:?}): {error}"));
+    let case = "<sacm:AssuranceCasePackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
+                xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" xmi:id=\"a\">\
+                <name content=\"a\"/><argumentPackage href=\"o.xmi#a&#x202E;b&#x9B;c\"/>\
+                </sacm:AssuranceCasePackage>";
+    let proxies = match xmi::read(case.as_bytes(), &ReadOptions::default()) {
+        Ok(output) => output
+            .document()
+            .get("a")
+            .map(|case| case.proxies().to_vec())
+            .unwrap_or_default(),
+        Err(error) => panic!("{ROW_026}: setup: the proxy does not read: {error}"),
+    };
+    assert_eq!(
+        proxies
+            .iter()
+            .map(|proxy| proxy.href().as_str())
+            .collect::<Vec<_>>(),
+        [BAD_HREF],
+        "{ROW_026}: setup: the case holds one proxy of the hostile href"
+    );
+
+    vec![
+        (
+            D::RootOrder {
+                left: ids(),
+                right: ids(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::LeftOnly {
+                id: id(),
+                kind: ElementKind::Claim,
+            },
+            true,
+            false,
+        ),
+        (
+            D::RightOnly {
+                id: id(),
+                kind: ElementKind::Claim,
+            },
+            true,
+            false,
+        ),
+        (
+            D::Kind {
+                id: id(),
+                left: ElementKind::Claim,
+                right: ElementKind::ArgumentReasoning,
+            },
+            true,
+            false,
+        ),
+        (
+            D::Parent {
+                id: id(),
+                left: some(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::Gid {
+                id: id(),
+                left: string(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::IsCitation {
+                id: id(),
+                left: true,
+                right: false,
+            },
+            true,
+            false,
+        ),
+        (
+            D::IsAbstract {
+                id: id(),
+                left: true,
+                right: false,
+            },
+            true,
+            false,
+        ),
+        (
+            D::IsCounter {
+                id: id(),
+                left: true,
+                right: false,
+            },
+            true,
+            false,
+        ),
+        (
+            D::CitedElement {
+                id: id(),
+                left: some(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::AbstractForm {
+                id: id(),
+                left: some(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::MetaClaims {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::Reasoning {
+                id: id(),
+                left: some(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::Sources {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::Target {
+                id: id(),
+                left: some(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::Structure {
+                id: id(),
+                left: some(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::ReferencedArtifactElements {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::GroupMembers {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::ArtifactGroupMembers {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::ArtifactSources {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::ArtifactTargets {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::Categories {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::ExpressionElements {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::Origin {
+                id: id(),
+                left: some(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::TerminologyGroupMembers {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::Interfaces {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::Implements {
+                id: id(),
+                left: some(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::ParticipantPackages {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::Hrefs {
+                id: id(),
+                end: ReferenceEnd::MetaClaim,
+                left: vec![href.clone()],
+                right: Vec::new(),
+            },
+            true,
+            true,
+        ),
+        (
+            D::Proxies {
+                id: id(),
+                left: proxies,
+                right: Vec::new(),
+            },
+            true,
+            true,
+        ),
+        (
+            D::Name {
+                id: id(),
+                left: Some(LangString::new(BAD).with_lang(BAD).with_expression(BAD)),
+                right: Some(LangString::new(BAD).with_expression_href(href)),
+            },
+            true,
+            true,
+        ),
+        (
+            D::NameId {
+                id: id(),
+                left: some(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::Content {
+                id: id(),
+                left: text(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::ContentId {
+                id: id(),
+                left: some(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::ContentValueIds {
+                id: id(),
+                left: value_ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::Key {
+                id: id(),
+                left: text(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::KeyId {
+                id: id(),
+                left: some(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::KeyValueIds {
+                id: id(),
+                left: value_ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::Version {
+                id: id(),
+                left: string(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::Date {
+                id: id(),
+                left: string(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::Location {
+                id: id(),
+                left: text(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::LocationId {
+                id: id(),
+                left: some(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::LocationValueIds {
+                id: id(),
+                left: value_ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (
+            D::StartTime {
+                id: id(),
+                left: string(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::EndTime {
+                id: id(),
+                left: string(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::Value {
+                id: id(),
+                left: string(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::ExternalReference {
+                id: id(),
+                left: string(),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::AssertionDeclaration {
+                id: id(),
+                left: Some(AssertionDeclaration::Assumed),
+                right: None,
+            },
+            true,
+            false,
+        ),
+        (
+            D::ChildOrder {
+                id: id(),
+                left: ids(),
+                right: Vec::new(),
+            },
+            true,
+            false,
+        ),
+        (D::Metadata { id: id() }, true, false),
+        (D::PreservedContent { id: id() }, true, false),
+        (D::DocumentMetadata, false, false),
+        (D::DocumentPreservedContent, false, false),
+    ]
+}
+
+#[test]
+fn lib_sec_026_every_difference_displays_its_values_escaped() {
+    let declared = declared_difference_variants();
+    assert_eq!(
+        declared, DIFFERENCE_VARIANTS,
+        "{ROW_026}: `pub enum Difference` declares other variants than the 53 this test \
+         builds: add the new one to the list and to every_difference"
+    );
+    let differences = every_difference();
+    let built: Vec<String> = differences
+        .iter()
+        .map(|(difference, _, _)| variant_name(difference))
+        .collect();
+    assert_eq!(
+        built, DIFFERENCE_VARIANTS,
+        "{ROW_026}: setup: the differences built are not one per variant, in order"
+    );
+
+    for (difference, carries_bad, carries_href) in &differences {
+        let what = format!("Difference::{}", variant_name(difference));
+        let shown = difference.to_string();
+        assert_safe_line_of(ROW_026, &what, &shown);
+        let mut written: Vec<(&str, String)> = Vec::new();
+        if *carries_bad {
+            written.push(("the hostile value", escaped(BAD)));
+        }
+        if *carries_href {
+            written.push(("the hostile href", escaped(BAD_HREF)));
+        }
+        for (value, form) in &written {
+            assert!(
+                shown.contains(form.as_str()),
+                "{ROW_026}: {what}: Display does not write {value} as {form}: {shown:?}"
+            );
+        }
+        if *carries_bad || *carries_href {
+            for escape in [r"\u{202e}", r"\u{9b}"] {
+                assert!(
+                    shown.contains(escape),
+                    "{ROW_026}: {what}: Display does not write {escape}: {shown:?}"
+                );
+            }
+        }
+        if *carries_bad {
+            assert!(
+                shown.contains(r"\u{7}"),
+                "{ROW_026}: {what}: Display does not write \\u{{7}}: {shown:?}"
+            );
+        }
+    }
+}
+
+/// The `///` doc of the `fmt` of `impl fmt::Display for <type_name> {` in
+/// `file`, relative to the crate: its lines joined by spaces, white space
+/// collapsed.
+fn display_doc(file: &str, type_name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!("{ROW_026}: setup: cannot read {}: {error}", path.display())
+    });
+    let header = format!("impl fmt::Display for {type_name} {{");
+    let mut lines = source.lines();
+    assert!(
+        lines.any(|line| line == header),
+        "{ROW_026}: setup: {file} has no line {header:?}"
+    );
+    let doc: Vec<&str> = lines
+        .map(str::trim_start)
+        .take_while(|line| line.starts_with("///"))
+        .map(|line| line.trim_start_matches('/').trim())
+        .collect();
+    doc.join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn lib_sec_026_the_raw_displays_say_the_caller_escapes() {
+    let cases = [
+        (
+            "src/model/id.rs",
+            "ElementId",
+            "Writes the id's value, unquoted and unchanged.",
+            "Control and format characters are written as they are, so escape the id before \
+             showing one from an untrusted file.",
+        ),
+        (
+            "src/model/href.rs",
+            "Href",
+            "The whole value, as [`as_str`](Self::as_str); width and alignment apply as to a \
+             [`str`].",
+            "Control and format characters are written as they are, so escape the href before \
+             showing one from an untrusted file.",
+        ),
+        (
+            "src/diagnostic.rs",
+            "ArgumentValue",
+            "Writes Text and Prose unchanged and a Count in decimal.",
+            "Control and format characters are written as they are, so escape a value before \
+             showing it, or show the `Diagnostic`, whose `Display` escapes.",
+        ),
+    ];
+    for (file, type_name, first, sentence) in cases {
+        let doc = display_doc(file, type_name);
+        assert!(
+            doc.starts_with(first),
+            "{ROW_026}: the Display of {type_name} in {file} no longer starts with its first \
+             line {first:?}: {doc:?}"
+        );
+        assert!(
+            doc.contains(&format!("{first} {sentence}")),
+            "{ROW_026}: the Display of {type_name} in {file} does not say, after its first \
+             line, {sentence:?}: {doc:?}"
+        );
     }
 }

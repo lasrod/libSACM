@@ -276,7 +276,7 @@ mod with_serde {
     fn lib_diag_006_every_listed_code_and_specification_is_the_crate_s() {
         let catalog = catalog();
         let codes = list(&catalog, "codes");
-        assert_eq!(codes.len(), 47, "{ROW}: the number of codes");
+        assert_eq!(codes.len(), 48, "{ROW}: the number of codes");
         for entry in codes {
             let text = string(entry, "code");
             let code: Code = from_value(text, Value::String(text.to_owned()));
@@ -473,7 +473,7 @@ mod with_serde {
         let catalog = catalog();
         let severities = severities(&catalog);
         let templates = list(&catalog, "templates");
-        assert_eq!(templates.len(), 220, "{ROW}: the number of templates");
+        assert_eq!(templates.len(), 221, "{ROW}: the number of templates");
         let mut switched_count = 0;
         for entry in templates {
             let id = string(entry, "id");

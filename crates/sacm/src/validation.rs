@@ -151,10 +151,10 @@ impl Default for ValidateOptions {
 }
 
 impl ValidateOptions {
-    /// These options, stopping once the findings count `bytes` bytes or more.
+    /// These options, keeping findings only while they count at most `bytes` bytes.
     ///
-    /// [`validate_with`] says what a finding counts. With 0, a document with
-    /// findings gives SACM-SEC-004 alone.
+    /// [`validate_with`] says what a finding counts. With 0, or a limit below what
+    /// the first finding counts, a document with findings gives SACM-SEC-004 alone.
     #[must_use]
     pub fn with_max_output_bytes(mut self, bytes: u64) -> Self {
         self.max_output_bytes = bytes;
@@ -173,12 +173,15 @@ impl ValidateOptions {
 pub(crate) struct Findings {
     /// The findings made, in the order of the walk.
     found: Vec<Diagnostic>,
-    /// What `found` counts: per finding, [`FINDING_BYTES`] and the bytes of
-    /// its message, of its Text and Prose arguments and of its affected ids.
+    /// What `found` counts, never more than `max`.
+    ///
+    /// Per finding, [`FINDING_BYTES`] and the bytes of its message, of its
+    /// Text and Prose arguments and of its affected ids.
     counted: u64,
-    /// The limit: no finding is made once `counted` is this or more.
+    /// The limit: a finding is kept only while `counted` stays within it.
     max: u64,
-    /// Whether a finding was left out.
+    /// Whether a finding was left out; no finding is kept after one is
+    /// (LIB-SEC-028).
     cut: bool,
 }
 
@@ -193,16 +196,23 @@ impl Findings {
         }
     }
 
-    /// Makes and adds a finding if the limit has room; otherwise records that
-    /// one was left out. `make` is not called then, so neither the finding
-    /// nor its arguments are built.
+    /// Makes and keeps a finding if the count stays within the limit with it;
+    /// otherwise records that one was left out, and keeps none after it
+    /// (LIB-SEC-028). Once one is left out, or the count is at the limit,
+    /// `make` is not called, so neither the finding nor its arguments are
+    /// built; a finding that passes the limit is built once and dropped.
     pub(crate) fn add(&mut self, make: impl FnOnce() -> Diagnostic) {
-        if self.counted >= self.max {
+        if self.cut || self.counted >= self.max {
             self.cut = true;
             return;
         }
         let finding = make();
-        self.counted = self.counted.saturating_add(counted_bytes(&finding));
+        let counted = self.counted.saturating_add(counted_bytes(&finding));
+        if counted > self.max {
+            self.cut = true;
+            return;
+        }
+        self.counted = counted;
         self.found.push(finding);
     }
 
@@ -297,8 +307,8 @@ const RULES: &[Rule] = &[
 /// - **An empty result** means no rule found anything, not that the document
 ///   conforms in full.
 /// - **Bounded.** It is [`validate_with`] under the default
-///   [`ValidateOptions`]: the findings stop once they count 64 MiB, and the
-///   result then holds one SACM-SEC-004 Error (LIB-SEC-012).
+///   [`ValidateOptions`]: the findings kept count at most 64 MiB, and a
+///   result with findings left out holds one SACM-SEC-004 Error (LIB-SEC-012).
 /// - **Rules are added.** A later minor release may add a rule. That is not a
 ///   breaking change, and it never changes what a strict
 ///   [`xmi::write`](crate::xmi::write) writes, which checks schema validity
@@ -460,11 +470,12 @@ pub fn validate(document: &Document) -> Vec<Diagnostic> {
 /// - **What a finding counts.** 512, plus the bytes of its message, of its
 ///   text and prose arguments and of its affected ids.
 /// - **Walk order.** Findings are made element by element in
-///   [`Document::elements`] order, duplicate `gid`s last. One that would be
-///   made with the count at or over the limit is left out, and never built.
-/// - **A cut result** holds the findings made before, sorted, and one
-///   SACM-SEC-004 Error ([`Code::VALIDATION_OUTPUT_LIMIT`]), so it can pass
-///   the limit by one finding and never reads as "no errors".
+///   [`Document::elements`] order, duplicate `gid`s last, and kept while their
+///   count stays within the limit. The first that would pass it is left out
+///   with every one after it, and those are never built.
+/// - **A cut result** holds the findings kept, sorted, which count at most the
+///   limit, and one SACM-SEC-004 Error ([`Code::VALIDATION_OUTPUT_LIMIT`]),
+///   which is not counted, so it never reads as "no errors".
 /// - **Under the limit** the result is exactly [`validate`]'s.
 ///
 /// # Examples
@@ -493,8 +504,8 @@ pub fn validate(document: &Document) -> Vec<Diagnostic> {
 ///     println!("{finding}"); // one line, safe to print
 /// }
 ///
-/// // A limit the first finding reaches: it is listed, the second is left out.
-/// let cut = validation::validate_with(&document, &options.with_max_output_bytes(1));
+/// // A limit the first finding fits in and the second does not.
+/// let cut = validation::validate_with(&document, &options.with_max_output_bytes(600));
 /// assert_eq!(cut.len(), 2);
 /// assert_eq!(cut[0].affected()[0].as_str(), "c1");
 /// assert_eq!(cut[1].code(), Code::VALIDATION_OUTPUT_LIMIT);
@@ -531,8 +542,8 @@ pub(crate) fn schema_errors(document: &Document) -> Vec<Diagnostic> {
     run(document, SCHEMA_RULES, DEFAULT_MAX_OUTPUT_BYTES)
 }
 
-/// The findings of `rules` about `document`, sorted, made while the bytes
-/// they count are below `max`.
+/// The findings of `rules` about `document`, sorted, kept while the bytes
+/// they count stay within `max` (LIB-SEC-028).
 ///
 /// - **One walk.** All the rules run in one walk of the elements, so the
 ///   elements are walked once, not once per rule (LIB-PERF-003).

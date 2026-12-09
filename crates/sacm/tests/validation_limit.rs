@@ -1,8 +1,11 @@
 //! Validation output is bounded (LIB-SEC-012; ADR 0018 amendment 2).
 //!
 //! `validation::validate_with(document, &ValidateOptions)` makes findings in
-//! walk order while the bytes counted are below `max_output_bytes`, and then
-//! adds one SACM-SEC-004 Error, "the marker" below.
+//! walk order and keeps them while the bytes they count stay within
+//! `max_output_bytes`. The first that would pass the limit is left out with
+//! every one after it, and one SACM-SEC-004 Error, "the marker" below, is
+//! added (LIB-SEC-028; before it, the finding that reached the limit was
+//! kept).
 //!
 //! - **What a finding counts.** 512, plus the bytes of its message, of its
 //!   Text and Prose arguments and of its affected ids: [`cost`].
@@ -116,40 +119,45 @@ fn expected_outline<'a>(claims: &[&'a str], marker: bool) -> Vec<(&'static str, 
 /// `marker` is the SACM-SEC-004 diagnostic of the limit `max`, field by
 /// field.
 fn assert_marker(what: &str, marker: &Diagnostic, max: u64) {
+    assert_marker_of(ROW, what, marker, max);
+}
+
+/// [`assert_marker`], its messages starting with `row`.
+fn assert_marker_of(row: &str, what: &str, marker: &Diagnostic, max: u64) {
     assert_eq!(
         marker.code(),
         Code::VALIDATION_OUTPUT_LIMIT,
-        "{ROW}: {what}: the marker's code"
+        "{row}: {what}: the marker's code"
     );
     assert_eq!(
         marker.code().as_str(),
         "SACM-SEC-004",
-        "{ROW}: {what}: the text of Code::VALIDATION_OUTPUT_LIMIT"
+        "{row}: {what}: the text of Code::VALIDATION_OUTPUT_LIMIT"
     );
     assert_eq!(
         marker.severity(),
         Severity::Error,
-        "{ROW}: {what}: the marker's severity"
+        "{row}: {what}: the marker's severity"
     );
     assert_eq!(
         marker.requirement_id(),
         "LIB-SEC-012",
-        "{ROW}: {what}: the marker's requirement"
+        "{row}: {what}: the marker's requirement"
     );
     assert_eq!(
         (marker.clause(), marker.specification(), marker.location()),
         (None, None, None),
-        "{ROW}: {what}: the marker has no clause, specification or location"
+        "{row}: {what}: the marker has no clause, specification or location"
     );
     assert!(
         marker.affected().is_empty(),
-        "{ROW}: {what}: the marker affects {:?}, not nothing",
+        "{row}: {what}: the marker affects {:?}, not nothing",
         marker.affected()
     );
     assert_eq!(
         marker.template(),
         "SACM-SEC-004/findings-left-out",
-        "{ROW}: {what}: the marker's template"
+        "{row}: {what}: the marker's template"
     );
     let arguments: Vec<(&str, ArgumentValue)> = marker
         .arguments()
@@ -159,7 +167,7 @@ fn assert_marker(what: &str, marker: &Diagnostic, max: u64) {
     assert_eq!(
         arguments,
         [("max", ArgumentValue::Count(max))],
-        "{ROW}: {what}: the marker's arguments"
+        "{row}: {what}: the marker's arguments"
     );
     assert_eq!(
         marker.message(),
@@ -167,7 +175,7 @@ fn assert_marker(what: &str, marker: &Diagnostic, max: u64) {
             "validation stopped at its output limit of {max} bytes, so the document has \
              findings that are not listed"
         ),
-        "{ROW}: {what}: the marker's message"
+        "{row}: {what}: the marker's message"
     );
     assert_eq!(
         marker.to_string(),
@@ -175,7 +183,7 @@ fn assert_marker(what: &str, marker: &Diagnostic, max: u64) {
             "error SACM-SEC-004 [LIB-SEC-012]: validation stopped at its output limit of {max} \
              bytes, so the document has findings that are not listed"
         ),
-        "{ROW}: {what}: the marker's Display"
+        "{row}: {what}: the marker's Display"
     );
 }
 
@@ -264,14 +272,18 @@ fn lib_sec_012_findings_past_the_limit_are_left_out_and_reported() {
         );
     }
 
-    // (limit, the Claims whose finding is kept, whether the marker follows)
-    let table: [(u64, &[&str], bool); 6] = [
+    // (limit, the Claims whose finding is kept, whether the marker follows).
+    // A finding is kept only while the count stays within the limit
+    // (LIB-SEC-028): 579, 1158 and 1737 are the counts after one, two and
+    // three findings.
+    let table: [(u64, &[&str], bool); 7] = [
         (0, &[], true),
-        (1, &["c1"], true),
+        (1, &[], true),
         (579, &["c1"], true),
-        (580, &["c1", "c2"], true),
+        (580, &["c1"], true),
         (1158, &["c1", "c2"], true),
-        (1159, &["c1", "c2", "c3"], false),
+        (1736, &["c1", "c2"], true),
+        (1737, &["c1", "c2", "c3"], false),
     ];
     for (max, kept, marker) in table {
         let what = format!("a limit of {max}");
@@ -363,9 +375,10 @@ fn lib_sec_012_the_kept_findings_are_the_first_of_the_walk() {
             "{ROW}: setup: {finding} counts 512 + 43 + 22 + 2 = 579"
         );
     }
-    // The first finding made is that of `zz`. It counts 579, so any limit up
-    // to 579 is reached by it, and the finding of `aa` is left out.
-    for max in [1, NAMELESS_COST] {
+    // The first finding made is that of `zz`. It counts 579, so a limit of
+    // 579 keeps it, and any limit below 1158 leaves the finding of `aa` out
+    // (LIB-SEC-028).
+    for max in [NAMELESS_COST, 2 * NAMELESS_COST - 1] {
         let found = validation::validate_with(&document, &limited(max));
         assert_eq!(
             outline(&found),
@@ -378,17 +391,17 @@ fn lib_sec_012_the_kept_findings_are_the_first_of_the_walk() {
         };
         assert_marker(&format!("a limit of {max}"), last, max);
     }
-    // One byte more: after `zz` the count is 579, below 580, so the finding
-    // of `aa` is made too, nothing is left out, and the result is sorted.
-    let found = validation::validate_with(&document, &limited(NAMELESS_COST + 1));
+    // One byte more: the two findings count 1158, within it, so nothing is
+    // left out, and the result is sorted.
+    let found = validation::validate_with(&document, &limited(2 * NAMELESS_COST));
     assert_eq!(
         outline(&found),
         expected_outline(&["aa", "zz"], false),
-        "{ROW}: a limit of 580: both findings and no marker: {found:?}"
+        "{ROW}: a limit of 1158: both findings and no marker: {found:?}"
     );
     assert_eq!(
         found, all,
-        "{ROW}: a limit of 580: the result equals validate's"
+        "{ROW}: a limit of 1158: the result equals validate's"
     );
 }
 
@@ -450,9 +463,10 @@ fn lib_sec_012_a_count_argument_counts_nothing() {
         );
     }
 
-    // The finding of `c1` counts 632, so a limit of 632 is reached by it and
-    // the finding of `c2` is left out. Were the Count argument counted at
-    // all, a limit of 633 would be reached too.
+    // The finding of `c1` counts 632, so a limit of 632 keeps it and leaves
+    // the finding of `c2` out. Were the Count argument counted at all, the
+    // finding of `c1` would pass a limit of 632 and be left out too, and two
+    // findings would pass a limit of 1264.
     let found = validation::validate_with(&document, &limited(REPEAT_COST));
     assert_eq!(
         outline(&found),
@@ -472,19 +486,19 @@ fn lib_sec_012_a_count_argument_counts_nothing() {
     };
     assert_marker("a limit of 632", marker, REPEAT_COST);
 
-    let found = validation::validate_with(&document, &limited(REPEAT_COST + 1));
+    let found = validation::validate_with(&document, &limited(2 * REPEAT_COST));
     assert_eq!(
         outline(&found),
         [
             ("SACM-MULT-001", vec!["c1", "x"]),
             ("SACM-MULT-001", vec!["c2", "x"])
         ],
-        "{ROW}: a limit of 633: after c1 the count is 632, below 633, so both findings and no \
+        "{ROW}: a limit of 1264: the two findings count 1264, within it, so both and no \
          marker: a Count argument counts nothing: {found:?}"
     );
     assert_eq!(
         found, all,
-        "{ROW}: a limit of 633: the result equals validate's"
+        "{ROW}: a limit of 1264: the result equals validate's"
     );
 }
 
@@ -513,8 +527,9 @@ fn lib_sec_012_within_an_element_the_rules_run_in_table_order() {
          nothing else: {all:?}"
     );
 
-    // A limit of 1 is reached by the first finding made, whatever it counts.
-    let found = validation::validate_with(&document, &limited(1));
+    // A limit of 579 keeps the first finding made, the missing name, which
+    // counts 579, and leaves out every finding after it (LIB-SEC-028).
+    let found = validation::validate_with(&document, &limited(NAMELESS_COST));
     let templates: Vec<&str> = found.iter().map(Diagnostic::template).collect();
     assert_eq!(
         (outline(&found), templates),
@@ -522,18 +537,18 @@ fn lib_sec_012_within_an_element_the_rules_run_in_table_order() {
             vec![("SACM-MULT-001", vec!["c1"]), ("SACM-SEC-004", Vec::new())],
             vec!["SACM-MULT-001/missing", "SACM-SEC-004/findings-left-out"]
         ),
-        "{ROW}: a limit of 1: the finding kept is the missing name, that of the first rule to \
-         check the element, not the dangling metaClaim of a later rule: {found:?}"
+        "{ROW}: a limit of 579: the finding kept is the missing name, that of the first rule \
+         to check the element, not the dangling metaClaim of a later rule: {found:?}"
     );
     assert_eq!(
         found.first(),
         all.first(),
-        "{ROW}: a limit of 1: the finding kept is exactly the one validate makes"
+        "{ROW}: a limit of 579: the finding kept is exactly the one validate makes"
     );
     let Some(marker) = found.last() else {
-        panic!("{ROW}: a limit of 1: the result is empty");
+        panic!("{ROW}: a limit of 579: the result is empty");
     };
-    assert_marker("a limit of 1", marker, 1);
+    assert_marker("a limit of 579", marker, NAMELESS_COST);
 }
 
 #[test]
@@ -651,19 +666,19 @@ fn lib_sec_012_a_strict_write_lists_schema_errors_up_to_the_limit() {
         each > 3 * 65_536,
         "{ROW}: setup: a schema error counts {each}, not over three times its holder's id"
     );
-    // The least count of schema errors that reaches the limit.
-    let n = DEFAULT_MAX.div_ceil(each);
+    // The most schema errors that count within the limit (LIB-SEC-028).
+    let n = DEFAULT_MAX / each;
     assert!(
         (1..400).contains(&n),
-        "{ROW}: setup: {n} schema errors of {each} bytes reach the limit, not fewer than the \
-         400 the document has"
+        "{ROW}: setup: {n} schema errors of {each} bytes count within the limit, not fewer \
+         than the 400 the document has"
     );
     let n = usize::try_from(n).unwrap_or(usize::MAX);
     assert_eq!(
         listed.len(),
         n + 1,
-        "{ROW}: the refusal lists {n} schema errors of {each} bytes each, the least count that \
-         reaches {DEFAULT_MAX}, and the marker"
+        "{ROW}: the refusal lists {n} schema errors of {each} bytes each, the most that count \
+         within {DEFAULT_MAX}, and the marker"
     );
     let (errors, marker) = listed.split_at(n);
     for (index, listed) in errors.iter().enumerate() {
@@ -709,5 +724,192 @@ fn lib_sec_012_a_strict_write_lists_schema_errors_up_to_the_limit() {
         ],
         "{ROW}: the refusal's count is {n} schema errors and the marker; its first code is \
          SACM-REF-001 on the inference"
+    );
+}
+
+// --- LIB-SEC-028: one finding cannot pass the limit --------------------------------------
+
+const ROW_028: &str = "LIB-SEC-028";
+
+/// A nameless Claim id of 10,000 characters: its missing-name finding holds
+/// the id three times (message, argument, affected id), so it alone counts
+/// over 30,000, far past a limit of 4,096.
+fn long_id() -> String {
+    "b".repeat(10_000)
+}
+
+/// The findings of `found` but SACM-SEC-004, and what they count.
+fn counted_without_marker(found: &[Diagnostic]) -> u64 {
+    found
+        .iter()
+        .filter(|finding| finding.code() != Code::VALIDATION_OUTPUT_LIMIT)
+        .map(cost)
+        .sum()
+}
+
+#[test]
+fn lib_sec_028_a_first_finding_over_the_limit_gives_the_marker_alone() {
+    let long = long_id();
+    let document = strict(
+        "a nameless Claim with a 10,000-character id, then c2",
+        &nameless_claims(&[long.as_str(), "c2"]),
+    );
+    let all = validation::validate(&document);
+    assert_eq!(
+        outline(&all),
+        expected_outline(&[long.as_str(), "c2"], false),
+        "{ROW_028}: setup: validate finds one missing name per Claim and nothing else"
+    );
+    let Some(first) = all.iter().find(|finding| {
+        finding
+            .affected()
+            .first()
+            .map(sacm::model::ElementId::as_str)
+            == Some(&long)
+    }) else {
+        panic!("{ROW_028}: setup: no finding of the long id");
+    };
+    let first_cost = cost(first);
+    assert!(
+        first_cost > 3 * 10_000,
+        "{ROW_028}: setup: the first finding counts {first_cost}, not over three times its id"
+    );
+
+    let max = 4_096;
+    let found = validation::validate_with(&document, &limited(max));
+    assert_eq!(
+        outline(&found),
+        [("SACM-SEC-004", Vec::<&str>::new())],
+        "{ROW_028}: a limit of {max}: the first finding made counts {first_cost}, past the \
+         limit, so it is left out with every finding after it, and the marker stands alone: \
+         {:?}",
+        outline(&found)
+    );
+    let [marker] = found.as_slice() else {
+        panic!(
+            "{ROW_028}: a limit of {max}: {} diagnostics, not the marker alone",
+            found.len()
+        );
+    };
+    assert_marker_of(ROW_028, &format!("a limit of {max}"), marker, max);
+    assert_eq!(
+        counted_without_marker(&found),
+        0,
+        "{ROW_028}: a limit of {max}: the findings kept count nothing"
+    );
+    assert!(
+        diagnostic::has_errors(&found),
+        "{ROW_028}: a limit of {max}: the marker alone is an Error, so the result never reads \
+         as \"no errors\""
+    );
+
+    // The same at a limit one byte below the first finding's count, and the
+    // first finding alone kept at its count exactly.
+    let below = validation::validate_with(&document, &limited(first_cost - 1));
+    assert_eq!(
+        outline(&below),
+        [("SACM-SEC-004", Vec::<&str>::new())],
+        "{ROW_028}: a limit of {}: the first finding passes it by one byte: {:?}",
+        first_cost - 1,
+        outline(&below)
+    );
+    let at = validation::validate_with(&document, &limited(first_cost));
+    assert_eq!(
+        outline(&at),
+        [
+            ("SACM-MULT-001", vec![long.as_str()]),
+            ("SACM-SEC-004", Vec::new())
+        ],
+        "{ROW_028}: a limit of {first_cost}: the first finding counts exactly the limit, so it \
+         is kept, and the finding of c2 is left out: {:?}",
+        outline(&at)
+    );
+    assert_eq!(
+        at.first(),
+        Some(first),
+        "{ROW_028}: a limit of {first_cost}: the finding kept is exactly the one validate makes"
+    );
+}
+
+#[test]
+fn lib_sec_028_findings_stop_at_the_first_that_passes_the_limit() {
+    // c1 counts 579 and fits a limit of 4,096; the long Claim's finding
+    // passes it; c3's would fit after c1's, but nothing is kept after the
+    // first finding left out: the result is a prefix of the walk.
+    let long = long_id();
+    let claims = ["c1", long.as_str(), "c3"];
+    let document = strict(
+        "c1, a nameless Claim with a 10,000-character id, then c3",
+        &nameless_claims(&claims),
+    );
+    let all = validation::validate(&document);
+    assert_eq!(
+        all.len(),
+        3,
+        "{ROW_028}: setup: validate finds one missing name per Claim: {:?}",
+        outline(&all)
+    );
+    let long_cost: u64 = all
+        .iter()
+        .filter(|finding| {
+            finding
+                .affected()
+                .first()
+                .map(sacm::model::ElementId::as_str)
+                == Some(&long)
+        })
+        .map(cost)
+        .sum();
+    assert!(
+        long_cost > 4_096,
+        "{ROW_028}: setup: the long Claim's finding counts {long_cost}, not over 4,096"
+    );
+
+    for max in [4_096, NAMELESS_COST, NAMELESS_COST + long_cost - 1] {
+        let what = format!("a limit of {max}");
+        let found = validation::validate_with(&document, &limited(max));
+        assert_eq!(
+            outline(&found),
+            [("SACM-MULT-001", vec!["c1"]), ("SACM-SEC-004", Vec::new())],
+            "{ROW_028}: {what}: the finding of c1, then the marker; the long Claim's finding \
+             passes the limit, so it and c3's after it are left out: {:?}",
+            outline(&found)
+        );
+        let counted = counted_without_marker(&found);
+        assert!(
+            counted <= max,
+            "{ROW_028}: {what}: the findings kept count {counted}, past the limit"
+        );
+        let Some(marker) = found.last() else {
+            panic!("{ROW_028}: {what}: the result is empty");
+        };
+        assert_marker_of(ROW_028, &what, marker, max);
+    }
+
+    // At c1's and the long finding's count together, both are kept and c3's
+    // is left out; at all three's count, nothing is.
+    let both = NAMELESS_COST + long_cost;
+    let found = validation::validate_with(&document, &limited(both));
+    assert_eq!(
+        outline(&found),
+        [
+            ("SACM-MULT-001", vec![long.as_str()]),
+            ("SACM-MULT-001", vec!["c1"]),
+            ("SACM-SEC-004", Vec::new())
+        ],
+        "{ROW_028}: a limit of {both}: c1's and the long Claim's findings, sorted, then the \
+         marker: {:?}",
+        outline(&found)
+    );
+    assert_eq!(
+        counted_without_marker(&found),
+        both,
+        "{ROW_028}: a limit of {both}: the findings kept count the limit exactly"
+    );
+    let every = both + NAMELESS_COST;
+    assert_eq!(
+        validation::validate_with(&document, &limited(every)),
+        all,
+        "{ROW_028}: a limit of {every}, what all three count: the result equals validate's"
     );
 }

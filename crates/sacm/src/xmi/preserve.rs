@@ -20,7 +20,9 @@
 //! - **Who counts.** A fragment counts it into the read's budget element by element, as
 //!   it is built; an attribute gives it to the caller.
 
-use roxmltree::{Attribute, Node};
+use std::collections::HashMap;
+
+use roxmltree::{Attribute, Children, Node};
 
 use super::ReadError;
 use super::limits::Budget;
@@ -55,16 +57,17 @@ pub(super) fn fragment(
     let mut events = Vec::new();
     events.push(start(text, node, in_scope(node), budget)?);
     // The children still to visit of each open element, innermost last.
-    let mut open = vec![node.children()];
-    while let Some(children) = open.last_mut() {
-        let Some(child) = children.next() else {
+    let mut open = vec![Frame::of(node)];
+    while let Some(frame) = open.last_mut() {
+        let Some(child) = frame.children.next() else {
             open.pop();
             events.push(Event::End);
             continue;
         };
         if child.is_element() {
-            events.push(start(text, child, declared(child), budget)?);
-            open.push(child.children());
+            let declares = declared(child, frame.scope());
+            events.push(start(text, child, declares, budget)?);
+            open.push(Frame::of(child));
         } else if child.is_text() {
             let piece = child.text().unwrap_or_default();
             match events.last_mut() {
@@ -74,6 +77,43 @@ pub(super) fn fragment(
         }
     }
     Ok(Fragment { events })
+}
+
+/// An open element of [`fragment`]'s walk: its children still to visit, and the
+/// bindings in scope at it, mapped once, when its first child element is met
+/// (LIB-SEC-027).
+struct Frame<'a, 'input> {
+    /// The open element.
+    parent: Node<'a, 'input>,
+    /// Its children still to visit.
+    children: Children<'a, 'input>,
+    /// The URI of each prefix in scope at `parent`, the default as `None`; built on first
+    /// use. Only looked up.
+    scope: Option<HashMap<Option<&'a str>, &'a str>>,
+}
+
+impl<'a, 'input> Frame<'a, 'input> {
+    /// The frame of `parent`, its scope not built yet.
+    fn of(parent: Node<'a, 'input>) -> Self {
+        Self {
+            parent,
+            children: parent.children(),
+            scope: None,
+        }
+    }
+
+    /// The bindings in scope at the open element, built once: the first binding of
+    /// each prefix wins, as `lookup_namespace_uri` takes it.
+    fn scope(&mut self) -> &HashMap<Option<&'a str>, &'a str> {
+        let parent = self.parent;
+        self.scope.get_or_insert_with(|| {
+            let mut scope = HashMap::new();
+            for namespace in parent.namespaces() {
+                scope.entry(namespace.name()).or_insert(namespace.uri());
+            }
+            scope
+        })
+    }
 }
 
 /// The bytes a binding of `prefix` to `uri` keeps: `prefix + URI + 10`.
@@ -147,17 +187,15 @@ fn in_scope(node: Node<'_, '_>) -> Vec<(Option<String>, String)> {
 }
 
 /// The bindings `node` declares itself: those in scope at it that are not
-/// in scope at its parent with the same URI. The default first, then by
-/// prefix.
-fn declared(node: Node<'_, '_>) -> Vec<(Option<String>, String)> {
-    let parent = node.parent_element();
+/// in `scope`, the bindings in scope at its parent, with the same URI. The
+/// default first, then by prefix.
+fn declared(
+    node: Node<'_, '_>,
+    scope: &HashMap<Option<&str>, &str>,
+) -> Vec<(Option<String>, String)> {
     let mut bindings: Vec<(Option<String>, String)> = node
         .namespaces()
-        .filter(|namespace| {
-            parent.is_none_or(|parent| {
-                parent.lookup_namespace_uri(namespace.name()) != Some(namespace.uri())
-            })
-        })
+        .filter(|namespace| scope.get(&namespace.name()) != Some(&namespace.uri()))
         .map(|namespace| {
             (
                 namespace.name().map(str::to_owned),

@@ -12,7 +12,7 @@
 //!   only when it drops a value or the text; a discard of preserved content
 //!   when the content holds an `xmi:id` or its policy deletes an element.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ops::ControlFlow;
 
 use super::EditError;
@@ -217,38 +217,39 @@ fn text_ids(text: &Text) -> impl Iterator<Item = &str> {
 /// id of `freed` and that `keeps` (given its holder, end and id) counts: by
 /// holder in pre-order, then by end in [`ReferenceEnd::ALL`] order, then by
 /// position. The holders are ordered by their slot paths, not by a walk of
-/// the document (LIB-PERF-005).
+/// the document (LIB-PERF-005), and each holder's ends are read once, however
+/// many of the ids it names (LIB-SEC-029).
 fn first_referrer(
     document: &Document,
     freed: &BTreeSet<&str>,
     keeps: impl Fn(&ElementId, ReferenceEnd, &str) -> bool,
 ) -> Result<(), EditError> {
-    let referrers: Vec<_> = freed
-        .iter()
-        .flat_map(|id| {
-            document
-                .referrers(id)
-                .into_iter()
-                .map(move |referrer| (referrer, *id))
-        })
-        .filter(|(referrer, id)| keeps(referrer.holder().id(), referrer.end(), id))
-        .collect();
-    let rank = |end: ReferenceEnd| ReferenceEnd::ALL.iter().position(|other| *other == end);
-    let first = referrers.into_iter().min_by_key(|(referrer, _)| {
-        (
-            referrer.holder().pre_order_key(),
-            rank(referrer.end()),
-            referrer.position(),
-        )
-    });
-    match first {
-        Some((referrer, id)) => Err(EditError::PartReference {
-            holder: referrer.holder().id().clone(),
-            end: referrer.end().name(),
-            id: ElementId::new(id),
-        }),
-        None => Ok(()),
+    // Each holder once; only looked up.
+    let mut seen: HashSet<&ElementId> = HashSet::new();
+    let mut holders: Vec<(Vec<usize>, SacmElement<'_>)> = Vec::new();
+    for id in freed {
+        for holder in document.holders_of(id) {
+            if seen.insert(holder.id()) {
+                holders.push((holder.pre_order_key(), holder));
+            }
+        }
     }
+    holders.sort_by(|(a, _), (b, _)| a.cmp(b));
+    for (_, holder) in holders {
+        for &end in ReferenceEnd::ALL {
+            let first = holder.references(end).iter().find(|held| {
+                freed.contains(held.as_str()) && keeps(holder.id(), end, held.as_str())
+            });
+            if let Some(held) = first {
+                return Err(EditError::PartReference {
+                    holder: holder.id().clone(),
+                    end: end.name(),
+                    id: held.clone(),
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Refuses as [`EditError::MetadataReference`] the first token of XMI

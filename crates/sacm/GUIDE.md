@@ -187,8 +187,8 @@ What a diagnostic holds:
 
 - **To check that a file conforms,** read it in strict mode, run `validate`, and test
   both results: `ReadOutput::has_errors` and `diagnostic::has_errors`.
-- **Bounded.** `validate` stops once its findings count 64 MiB, and the result then holds
-  one SACM-SEC-004 Error; find it by its code. `validation::validate_with` sets another limit.
+- **Bounded.** `validate` keeps findings while they count at most 64 MiB; when one is left
+  out, the result holds one SACM-SEC-004 Error; find it by its code. `validation::validate_with` sets another limit.
 - **To show a finding,** print it with `{}`: `Display` escapes control and format
   characters. `message()` and the ids are the text as given; escape them yourself.
 - **Every code** is in the
@@ -243,6 +243,10 @@ assert_eq!(document.element_count(), 3);
   one change: all of them, or none.
 - **Content rules are not refused.** An edit accepts an AssertedEvidence whose source is a
   Claim, say; `validate` reports it (SACM-REF-002, clause 11.15).
+- **Preserved references are not checked** by `DeleteElement` and `DiscardPreservedContent`.
+  Only typed references and XMI metadata are checked when an id is freed: a reference inside
+  another element's preserved content, such as `href="#n1"`, is kept, and resolves to
+  whatever later takes the id.
 
 ### Edit one language's value
 

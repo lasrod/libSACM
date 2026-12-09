@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 
 use sacm::diagnostic::{Diagnostic, SourceLocation};
 
-use crate::is_escaped;
+use crate::escape::is_escaped;
 
 /// Why a file could not be checked: a refusal by `xmi::read`, or an I/O
 /// error, which has no code and no location.

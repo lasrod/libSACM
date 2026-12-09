@@ -83,6 +83,8 @@ const CONSTANTS: &[(&str, Code)] = &[
     ("XMI_FRAGMENT_PATH", Code::XMI_FRAGMENT_PATH),
     // The code of slice 0110 (LIB-SEC-012).
     ("VALIDATION_OUTPUT_LIMIT", Code::VALIDATION_OUTPUT_LIMIT),
+    // The code of slice 0125 (LIB-SEC-030).
+    ("XML_DUPLICATE_ATTRIBUTE", Code::XML_DUPLICATE_ATTRIBUTE),
 ];
 
 /// The constants slice 0072 adds, by name, with their texts: SACM-SEC-003
@@ -114,7 +116,7 @@ fn all_live() -> Vec<String> {
 /// (LIB-API-017); and SACM-PKG-002 (SACM23-VAL-023) of slice 0068; and
 /// SACM-SEC-003 (LIB-SEC-003) and SACM-XMI-008 (LIB-COMPAT-004) of slice
 /// 0072; and SACM-XMI-017 (LIB-COMPAT-002) of slice 0075a; and SACM-SEC-004
-/// (LIB-SEC-012) of slice 0110.
+/// (LIB-SEC-012) of slice 0110; and SACM-XML-004 (LIB-SEC-030) of slice 0125.
 const LIVE: &[&str] = &[
     "SACM-ABS-001",
     "SACM-CITE-001",
@@ -163,6 +165,7 @@ const LIVE: &[&str] = &[
     "SACM-XML-001",
     "SACM-XML-002",
     "SACM-XML-003",
+    "SACM-XML-004",
 ];
 
 /// The file that holds the constants, relative to `src`.

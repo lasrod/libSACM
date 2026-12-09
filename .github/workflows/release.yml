@@ -72,6 +72,52 @@ jobs:
           case "$status" in identical | behind) ;; *) fail "$TAG is not on main (compare status: $status)" ;; esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      # The token cannot read branch protection, so the list is kept here; it is main's
+      # required checks, as GOVERNANCE.md names them. Every run of a check on the commit
+      # counts, so a failed run of a second workflow on it also stops the release.
+      - name: Each required check passed on the tagged commit (LIB-QA-042)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ steps.tag.outputs.commit }}
+          REQUIRED_CHECKS: |
+            rustfmt
+            clippy
+            test (ubuntu-latest)
+            test (windows-latest)
+            test (macos-latest)
+            MSRV
+            rustdoc
+            functionality matrix
+            cargo-deny
+            agent hook tests
+            SACM XML Schema
+            semver checks
+            Analyze (actions)
+            Analyze (python)
+            Analyze (rust)
+            zizmor
+            fuzz (smoke)
+        run: |
+          set -euo pipefail
+          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | [.name, .status, .conclusion // "none"] | @tsv')
+          failed=0
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            found=$(awk -F '\t' -v n="$name" '$1 == n { print $2 "/" $3 }' <<< "$runs" | sort -u)
+            if [ -z "$found" ]; then
+              echo "::error::the required check \"$name\" has no check run on $COMMIT"
+              failed=1
+              continue
+            fi
+            while IFS= read -r state; do
+              case "$state" in
+                completed/success | completed/skipped) ;;
+                *) echo "::error::the required check \"$name\" is $state on $COMMIT, not completed/success or completed/skipped"; failed=1 ;;
+              esac
+            done <<< "$found"
+          done <<< "$REQUIRED_CHECKS"
+          [ "$failed" = 0 ]
       - name: Package and build each crate from its packaged sources (LIB-QA-005)
         run: cargo publish --dry-run --workspace --locked
       - name: The release notes, the CHANGELOG's section of this version (LIB-QA-023)

@@ -672,6 +672,15 @@ pub(super) fn plan(document: &Document, mode: Mode) -> Result<Vec<Planned<'_>>, 
         let declaration = element
             .assertion_declaration()
             .filter(|&declaration| declaration != AssertionDeclaration::default());
+        // No start tag carries one attribute twice (XML 1.0 §3.1, WFC: Unique
+        // Att Spec; LIB-SEC-030). A strict write never gets here with
+        // preserved content.
+        if let Some(attribute) = duplicate_attribute(element, declaration) {
+            return Err(WriteError::duplicate_attribute(
+                element.id().clone(),
+                attribute,
+            ));
+        }
         plan.push(Planned {
             element,
             tag,
@@ -680,6 +689,37 @@ pub(super) fn plan(document: &Document, mode: Mode) -> Result<Vec<Planned<'_>>, 
         });
     }
     Ok(plan)
+}
+
+/// The first attribute the start tag of `element` would carry both typed and,
+/// unqualified, as preserved content, checked in this order: its `gid`, each
+/// flag that is true and written, in [`Flag::ALL`] order, its
+/// `assertionDeclaration` if `declaration` is given (one other than
+/// `asserted`), then its string-valued attributes in [`StringAttribute::ALL`]
+/// order (LIB-SEC-030). A reference end never clashes: [`ends_as_elements`]
+/// writes it as elements.
+fn duplicate_attribute(
+    element: SacmElement<'_>,
+    declaration: Option<AssertionDeclaration>,
+) -> Option<&'static str> {
+    let preserved = element.preserved()?;
+    let kind = element.kind();
+    let gid = element.gid().map(|_| "gid");
+    let flags = Flag::ALL
+        .iter()
+        .copied()
+        .filter(move |&flag| element.flag(flag) && flag.owner().admits(kind))
+        .map(Flag::name);
+    let declared = declaration.map(|_| "assertionDeclaration");
+    let strings = StringAttribute::ALL
+        .into_iter()
+        .filter(move |&attribute| element.string(attribute).is_some())
+        .map(StringAttribute::name);
+    gid.into_iter()
+        .chain(flags)
+        .chain(declared)
+        .chain(strings)
+        .find(|name| preserved.has_unqualified(name))
 }
 
 /// The first value `element` holds that XML 1.0 cannot represent, as the
@@ -1256,6 +1296,328 @@ mod tests {
             ],
             "LIB-COMPAT-024: the pieces and their owners"
         );
+    }
+
+    /// A preserved attribute `local` in no namespace, of `value`.
+    fn unqualified(local: &str, value: &str) -> crate::model::Attr {
+        crate::model::Attr {
+            name: crate::model::QName {
+                namespace: None,
+                prefix: None,
+                local: local.to_owned(),
+            },
+            value: value.to_owned(),
+        }
+    }
+
+    /// One element `id` of `kind` under a root of `root` `p`, both named;
+    /// `typed` then sets its typed values with the crate setters, and it
+    /// keeps `attributes` as preserved content (ADR 0033), with `namespaces`.
+    fn holder(
+        root: ElementKind,
+        kind: ElementKind,
+        id: &str,
+        typed: impl FnOnce(&mut Document, &ElementId),
+        namespaces: Vec<(String, String)>,
+        attributes: Vec<crate::model::Attr>,
+    ) -> Document {
+        let mut document = Document::new();
+        let p = ElementId::new("p");
+        let id = ElementId::new(id);
+        let inserted = document.insert_node(None, root, p.clone(), Some(LangString::new("P")));
+        assert_eq!(inserted, Ok(()), "LIB-SEC-030: setup: the root");
+        let inserted = document.insert_node(Some(&p), kind, id.clone(), Some(LangString::new("E")));
+        assert_eq!(inserted, Ok(()), "LIB-SEC-030: setup: the holder");
+        typed(&mut document, &id);
+        let preserved = crate::model::Preserved {
+            namespaces,
+            attributes,
+            ..crate::model::Preserved::default()
+        };
+        assert_eq!(
+            document.set_preserved(&id, preserved),
+            Ok(()),
+            "LIB-SEC-030: setup: the preserved content"
+        );
+        document
+    }
+
+    /// A Claim `c` under an ArgumentPackage, set by `typed`, keeping the
+    /// unqualified `attributes`.
+    fn claim(
+        typed: impl FnOnce(&mut Document, &ElementId),
+        attributes: &[(&str, &str)],
+    ) -> Document {
+        holder(
+            ElementKind::ArgumentPackage,
+            ElementKind::Claim,
+            "c",
+            typed,
+            Vec::new(),
+            attributes
+                .iter()
+                .map(|(local, value)| unqualified(local, value))
+                .collect(),
+        )
+    }
+
+    /// An Artifact `a` under an ArtifactPackage, set by `typed`, keeping the
+    /// unqualified `attributes`.
+    fn artifact(
+        typed: impl FnOnce(&mut Document, &ElementId),
+        attributes: &[(&str, &str)],
+    ) -> Document {
+        holder(
+            ElementKind::ArtifactPackage,
+            ElementKind::Artifact,
+            "a",
+            typed,
+            Vec::new(),
+            attributes
+                .iter()
+                .map(|(local, value)| unqualified(local, value))
+                .collect(),
+        )
+    }
+
+    fn gid(document: &mut Document, id: &ElementId) {
+        assert_eq!(document.set_gid(id, Some("g".to_owned())), Ok(()));
+    }
+
+    fn flag(document: &mut Document, id: &ElementId, flag: crate::model::Flag) {
+        assert_eq!(document.set_flag(id, flag, true), Ok(()));
+    }
+
+    fn assumed(document: &mut Document, id: &ElementId) {
+        let declared = document.set_declaration(id, crate::model::AssertionDeclaration::Assumed);
+        assert_eq!(declared, Ok(()));
+    }
+
+    fn string(document: &mut Document, id: &ElementId, attribute: crate::model::StringAttribute) {
+        assert_eq!(
+            document.set_string(id, attribute, Some("1".to_owned())),
+            Ok(())
+        );
+    }
+
+    /// No element writes one attribute twice (XML 1.0 §3.1, WFC: Unique Att
+    /// Spec): a typed value beside a preserved, unqualified attribute of its
+    /// name is SACM-XML-004 in a tolerant write, which a strict write never
+    /// reaches (SACM-XMI-006 first). No read or edit gives an element such a
+    /// pair, so the crate setters and `set_preserved` build it.
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each case of the refusal, then each pair that is no clash"
+    )]
+    fn a_typed_attribute_beside_a_preserved_one_of_its_name_is_refused() {
+        use crate::diagnostic::{ArgumentValue, Code};
+        use crate::model::{Flag, StringAttribute};
+
+        const ROW: &str = "LIB-SEC-030";
+        // (what, the document, the element refused, the attribute it names)
+        let refused: Vec<(&str, Document, &str, &str)> = vec![
+            ("a gid", claim(gid, &[("gid", "x")]), "c", "gid"),
+            (
+                "isAbstract",
+                claim(
+                    |d, id| flag(d, id, Flag::IsAbstract),
+                    &[("isAbstract", "maybe")],
+                ),
+                "c",
+                "isAbstract",
+            ),
+            (
+                "assertionDeclaration",
+                claim(assumed, &[("assertionDeclaration", "bogus")]),
+                "c",
+                "assertionDeclaration",
+            ),
+            (
+                "an Artifact's version",
+                artifact(
+                    |d, id| string(d, id, StringAttribute::Version),
+                    &[("version", "2")],
+                ),
+                "a",
+                "version",
+            ),
+            // The order of the check: gid, the true flags in Flag::ALL
+            // order, assertionDeclaration, then StringAttribute::ALL.
+            (
+                "gid before the flags and the declaration",
+                claim(
+                    |d, id| {
+                        gid(d, id);
+                        flag(d, id, Flag::IsCitation);
+                        flag(d, id, Flag::IsAbstract);
+                        assumed(d, id);
+                    },
+                    &[
+                        ("assertionDeclaration", "bogus"),
+                        ("isAbstract", "maybe"),
+                        ("isCitation", "maybe"),
+                        ("gid", "x"),
+                    ],
+                ),
+                "c",
+                "gid",
+            ),
+            (
+                "isCitation before isAbstract",
+                claim(
+                    |d, id| {
+                        flag(d, id, Flag::IsCitation);
+                        flag(d, id, Flag::IsAbstract);
+                    },
+                    &[("isAbstract", "maybe"), ("isCitation", "maybe")],
+                ),
+                "c",
+                "isCitation",
+            ),
+            (
+                "a flag before the declaration",
+                claim(
+                    |d, id| {
+                        flag(d, id, Flag::IsAbstract);
+                        assumed(d, id);
+                    },
+                    &[("assertionDeclaration", "bogus"), ("isAbstract", "maybe")],
+                ),
+                "c",
+                "isAbstract",
+            ),
+            (
+                "version before date",
+                artifact(
+                    |d, id| {
+                        string(d, id, StringAttribute::Date);
+                        string(d, id, StringAttribute::Version);
+                    },
+                    &[("date", "x"), ("version", "2")],
+                ),
+                "a",
+                "version",
+            ),
+        ];
+        for (what, document, element, attribute) in &refused {
+            let error = match write(document, Mode::Tolerant) {
+                Ok(text) => panic!("{ROW}: {what}: the tolerant write writes it:\n{text}"),
+                Err(error) => error,
+            };
+            match &error {
+                WriteError::DuplicateAttribute {
+                    element: named,
+                    attribute: written,
+                    ..
+                } => assert_eq!(
+                    (named.as_str(), written.as_str()),
+                    (*element, *attribute),
+                    "{ROW}: {what}: the element and the attribute refused"
+                ),
+                other => panic!("{ROW}: {what}: the tolerant write refuses it as {other:?}"),
+            }
+            assert_eq!(
+                (error.code(), error.code().as_str(), error.template()),
+                (
+                    Code::XML_DUPLICATE_ATTRIBUTE,
+                    "SACM-XML-004",
+                    "SACM-XML-004/duplicate-attribute"
+                ),
+                "{ROW}: {what}: the refusal's code and template"
+            );
+            assert_eq!(
+                error.element().map(ElementId::as_str),
+                Some(*element),
+                "{ROW}: {what}: the refusal's element"
+            );
+            let arguments: Vec<(&str, ArgumentValue)> = error
+                .arguments()
+                .iter()
+                .map(|argument| (argument.name(), argument.value().clone()))
+                .collect();
+            assert_eq!(
+                arguments,
+                [
+                    ("element", ArgumentValue::Text((*element).to_owned())),
+                    ("attribute", ArgumentValue::Text((*attribute).to_owned())),
+                ],
+                "{ROW}: {what}: the refusal's arguments"
+            );
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "the element {element:?} cannot be written: it holds the attribute \
+                     {attribute:?} both as a typed value and as preserved content"
+                ),
+                "{ROW}: {what}: the refusal's Display"
+            );
+            // A strict write refuses the preserved content first.
+            match write(document, Mode::Strict) {
+                Err(WriteError::PreservedContent { elements, .. }) => assert_eq!(
+                    elements.iter().map(ElementId::as_str).collect::<Vec<_>>(),
+                    [*element],
+                    "{ROW}: {what}: the strict refusal names the holder"
+                ),
+                other => panic!("{ROW}: {what}: the strict write gives {other:?}"),
+            }
+        }
+
+        // Pairs that are no clash: the typed value is not written, or the
+        // preserved attribute is in a namespace. Each attribute is written
+        // once.
+        let kept: Vec<(&str, Document, &str)> = vec![
+            (
+                "a preserved gid, no typed gid",
+                claim(|_, _| {}, &[("gid", "x")]),
+                " gid=",
+            ),
+            (
+                "a preserved isAbstract, the flag false",
+                claim(|_, _| {}, &[("isAbstract", "maybe")]),
+                " isAbstract=",
+            ),
+            (
+                "a preserved assertionDeclaration, the declaration asserted",
+                claim(|_, _| {}, &[("assertionDeclaration", "bogus")]),
+                " assertionDeclaration=",
+            ),
+            (
+                "a preserved version on an Artifact without one",
+                artifact(|_, _| {}, &[("version", "2")]),
+                " version=",
+            ),
+            (
+                "a typed gid beside a qualified v:gid",
+                holder(
+                    ElementKind::ArgumentPackage,
+                    ElementKind::Claim,
+                    "c",
+                    gid,
+                    vec![("v".to_owned(), "urn:v".to_owned())],
+                    vec![crate::model::Attr {
+                        name: crate::model::QName {
+                            namespace: Some("urn:v".to_owned()),
+                            prefix: Some("v".to_owned()),
+                            local: "gid".to_owned(),
+                        },
+                        value: "x".to_owned(),
+                    }],
+                ),
+                " gid=",
+            ),
+        ];
+        for (what, document, attribute) in &kept {
+            match write(document, Mode::Tolerant) {
+                Ok(text) => assert_eq!(
+                    text.split_once("?>")
+                        .map_or(0, |(_, rest)| rest.matches(attribute).count()),
+                    1,
+                    "{ROW}: {what}: the write carries {attribute:?} other than once:\n{text}"
+                ),
+                Err(error) => panic!("{ROW}: {what}: the tolerant write refuses it: {error:?}"),
+            }
+        }
     }
 
     #[test]
