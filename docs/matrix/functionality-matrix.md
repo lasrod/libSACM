@@ -481,7 +481,7 @@ What the lead's assessment of 2026-12-09 found the OpenSSF Best Practices silver
 
 ## M12 — Reading preserved content
 
-What Assurance Forge needs to show files typed with a foreign metamodel's classes read-only: read-only access, by value, to what a read keeps as preserved content: an element's preserved attributes, and the elements kept whole with their class, id, attributes, content and holder (lasrod/libSACM#170; ADR 0044 amendment 3; the maintainer, 2026-12-09 and 2026-12-10). To be released in 0.7.1.
+What Assurance Forge needs to show files typed with a foreign metamodel's classes read-only: read-only access, by value, to what a read keeps as preserved content: an element's preserved attributes, and the elements kept whole with their class, id, attributes, content and holder (lasrod/libSACM#170; ADR 0044 amendment 3; the maintainer, 2026-12-09 and 2026-12-10). Released in 0.7.1.
 
 | ID | Requirement | Kind | Source | Status | Depends on | Tests |
 |---|---|---|---|---|---|---|
