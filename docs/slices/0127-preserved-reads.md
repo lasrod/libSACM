@@ -61,3 +61,7 @@ and `ClassName` in `sacm::model`. Brief: `target/slice-0127-design.md`.
   main, raised since LIB-QA-041 turned on local sources, are triaged after 0.7.1.
 - 2026-12-10 verification round 2: PASS on all seven rows (record
   `docs/verification/0127-preserved-reads.md`). M12 is 7/7 verified, with LIB-API-034 deferred.
+- 2026-12-10 lead: upstream `dtolnay/rust-toolchain` moved its `v1` tag to d915a31 (the 1.100.1
+  patch release), so zizmor's `ref-version-mismatch` failed the required check on every pull
+  request. All 17 pins and the 2 golden lines of `supply_chain.rs` now name d915a31 (builder);
+  the release workflow's golden test passes.
