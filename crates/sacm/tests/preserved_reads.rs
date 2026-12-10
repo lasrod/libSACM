@@ -1898,13 +1898,20 @@ fn lib_doc_025_the_guide_changelog_and_docs_show_the_preserved_views() {
         "{DOC_025}: \"Strict and tolerant modes\" of GUIDE.md does not hold, right after the \
          discard bullets, the bullet and the example:\n{GUIDE_BULLET}\n{GUIDE_EXAMPLE}"
     );
-    // CHANGELOG.md: [Unreleased], Added.
+    // CHANGELOG.md: Added of [Unreleased], or of 0.7.1 once released.
     let changelog = text_of(DOC_025, &root.join("CHANGELOG.md"));
-    let unreleased = section(&changelog, "\n## [Unreleased]\n", "\n## [");
-    let added = collapsed(section(unreleased, "\n### Added\n", "\n### "));
+    let released = "\n## [0.7.1] - 2026-12-10\n";
+    let heading = if changelog.contains(released) {
+        released
+    } else {
+        "\n## [Unreleased]\n"
+    };
+    let entries = section(&changelog, heading, "\n## [");
+    let added = collapsed(section(entries, "\n### Added\n", "\n### "));
     assert!(
         added.contains(&collapsed(CHANGELOG_ENTRY)),
-        "{DOC_025}: CHANGELOG.md's [Unreleased] Added does not hold {CHANGELOG_ENTRY:?}"
+        "{DOC_025}: CHANGELOG.md's [Unreleased] or [0.7.1] Added does not hold \
+         {CHANGELOG_ENTRY:?}"
     );
     // src/model.rs: the Entry points table.
     let model_docs = text_of(DOC_025, &crate_dir.join("src/model.rs"));
