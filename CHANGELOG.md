@@ -27,6 +27,11 @@ All notable changes to this project are documented here. The format follows
 - `WriteError::DuplicateAttribute` and the code SACM-XML-004: a write refuses an element
   that holds an attribute both as a typed value and in its preserved content, instead of
   writing it twice. No read or edit makes such an element [LIB-SEC-030].
+- Read what a read kept as preserved content, by value: `SacmElement::preserved_attributes`
+  and `preserved_children`, `Document::preserved_elements` and `preserved_element`, with the
+  views `PreservedAttribute`, `PreservedElement`, `PreservedChild` and `ClassName` in
+  `sacm::model`. A kept element gives its class, `xmi:id`, holder, attributes and content.
+  Reads and writes are unchanged [LIB-API-031, LIB-API-032, LIB-API-033].
 
 ### Fixed
 

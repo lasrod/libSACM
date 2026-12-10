@@ -88,8 +88,8 @@ The steps are in [releasing.md](releasing.md), step 7.
   strict write's refusal lists schema errors within the validation limit. `sacm roundtrip`
   and `convert` exit 2 when their own output is over the read limits (LIB-CLI-010).
 - **Your application.** Storage, access control, and how untrusted text is shown.
-- **Values returned as text.** Ids, names, `message()` and argument values are returned as
-  written; escape them before showing them.
+- **Values returned as text.** Ids, names, `message()`, argument values and preserved
+  attribute values and text are returned as written; escape them before showing them.
 - **Long values.** No single name, text or attribute value has a length limit of its own:
   in a read, the input size limit (32 MiB by default) bounds it (the maintainer,
   2026-12-08). Cap the length of the values you show or store.

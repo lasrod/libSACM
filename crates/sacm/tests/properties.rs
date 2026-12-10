@@ -24,6 +24,8 @@
 //!    the walks of 0.5.2 did (LIB-PERF-005).
 //! 9. Property 7 with copies, as roots and into holders, from a second
 //!    generated document (LIB-RT-006).
+//! 10. After every drawn step, the preserved views of a read document are
+//!     consistent, and survive a write and a read back (LIB-RT-007).
 //!
 //! # Reproducibility
 //!
@@ -32,6 +34,9 @@
 //! them (the weekly run and the mutation jobs). Failures are not persisted to
 //! files: a found case becomes a `lib_rt_004_regression_<n>_<what>` test with
 //! the literal steps.
+
+#[path = "common/preserved_views.rs"]
+mod preserved_views;
 
 use std::convert::Infallible;
 use std::fmt::Debug;
@@ -1860,4 +1865,124 @@ fn lib_perf_005_a_built_document_plans_each_delete_as_the_walk_does() {
         "{PERF_005}: setup: the run compares accepted and refused deletes, not \
          {accepted} accepted and {refused} refused"
     );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-RT-007
+// ---------------------------------------------------------------------------
+
+const RT_007: &str = "LIB-RT-007";
+
+/// The preserved-reads fixture (fixture F of slice 0127).
+const PRESERVED_READS: &str = include_str!("data/compat/preserved-reads.xmi");
+
+/// Read options in `mode` with `p:Proposition` declared a subclass of Claim,
+/// as fixture F is read.
+fn declared_options(mode: Mode) -> ReadOptions {
+    read_options(mode).with_subclass("urn:example:profile", "Proposition", ElementKind::Claim)
+}
+
+/// Invariant 5 of LIB-RT-007: `doc` written in `mode` and read back with
+/// `options` gives the same views.
+///
+/// - **No root left:** the write refuses with `NoRoot`; nothing to compare.
+/// - **A strict write of preserved content** refuses with `PreservedContent`
+///   (SACM-XMI-006). The document is then written tolerantly, which writes
+///   the content back, and read back with the same strict `options`.
+fn assert_views_survive_a_round_trip(
+    doc: &Document,
+    mode: Mode,
+    options: &ReadOptions,
+) -> Result<(), TestCaseError> {
+    let text = match xmi::write(doc, &write_options(mode)) {
+        Ok(text) => text,
+        Err(WriteError::NoRoot) if doc.roots().next().is_none() => return Ok(()),
+        Err(WriteError::PreservedContent { .. })
+            if mode == Mode::Strict && doc.has_preserved_content() =>
+        {
+            match xmi::write(doc, &write_options(Mode::Tolerant)) {
+                Ok(text) => text,
+                Err(error) => {
+                    return Err(TestCaseError::fail(format!(
+                        "{RT_007}: the tolerant write refuses: {error}"
+                    )));
+                }
+            }
+        }
+        Err(error) => {
+            return Err(TestCaseError::fail(format!(
+                "{RT_007}: the {mode} write refuses: {error}"
+            )));
+        }
+    };
+    let output = match xmi::read(text.as_bytes(), options) {
+        Ok(output) => output,
+        Err(error) => {
+            return Err(TestCaseError::fail(format!(
+                "{RT_007}: the written document does not read back: {error}\n{text}"
+            )));
+        }
+    };
+    prop_assert_eq!(
+        preserved_views::dump(output.document()),
+        preserved_views::dump(doc),
+        "{}: the views read back differ\n{}",
+        RT_007,
+        text
+    );
+    Ok(())
+}
+
+/// Property 10 (D-RT, LIB-RT-007): from three starts ([`TOLERANT_BOUND`] read
+/// tolerantly; fixture F read tolerantly and strictly, with its declaration),
+/// after every drawn step the preserved views hold invariants 1 to 4
+/// ([`preserved_views::invariants`]) and survive a write in the read's mode
+/// and a read back with the same options.
+#[test]
+fn lib_rt_007_preserved_views_after_accepted_edits_are_consistent_and_survive_a_round_trip() {
+    for (what, input, options, seed) in [
+        (
+            "TOLERANT_BOUND, tolerant",
+            TOLERANT_BOUND,
+            read_options(Mode::Tolerant),
+            40_701,
+        ),
+        (
+            "fixture F, tolerant",
+            PRESERVED_READS,
+            declared_options(Mode::Tolerant),
+            40_702,
+        ),
+        (
+            "fixture F, strict",
+            PRESERVED_READS,
+            declared_options(Mode::Strict),
+            40_703,
+        ),
+    ] {
+        let start = match xmi::read(input.as_bytes(), &options) {
+            Ok(output) => output.into_document(),
+            Err(error) => panic!("{RT_007}: setup: {what} does not read: {error}"),
+        };
+        let mode = options.mode();
+        if let Err(failure) = preserved_views::invariants(RT_007, what, &start) {
+            panic!("{failure}");
+        }
+        let tally = Tally::new();
+        let mut runner = TestRunner::new(config(256, seed));
+        let result = runner.run(&steps(), |steps| {
+            let mut doc = start.clone();
+            for step in &steps {
+                apply_steps(&mut doc, std::slice::from_ref(step), &tally);
+                if let Err(failure) = preserved_views::invariants(RT_007, what, &doc) {
+                    return Err(TestCaseError::fail(failure));
+                }
+                assert_views_survive_a_round_trip(&doc, mode, &options)?;
+            }
+            Ok(())
+        });
+        if let Err(error) = result {
+            panic!("{RT_007}: property 10, {what}, seed {seed}: {error}");
+        }
+    }
 }

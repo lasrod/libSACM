@@ -5803,6 +5803,187 @@ thread_local! {
     static WALKS_STARTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+// ---------------------------------------------------------------------------
+// Read-only views of preserved content (ADR 0044 amendment 3)
+// ---------------------------------------------------------------------------
+
+use super::preserved_view;
+use super::{PreservedAttribute, PreservedChild, PreservedElement};
+
+impl Document {
+    /// Every element kept whole as preserved content, in holder order (ADR 0044 amendment 3).
+    ///
+    /// - **Holder order:** the document's own, beside the roots, then each element's in
+    ///   [`elements`](Self::elements) order, each holder's in held order.
+    /// - **At their holders.** The elements inside them come from
+    ///   [`PreservedElement::children`].
+    /// - **Document's own** only after a tolerant read: a strict read refuses content
+    ///   outside the elements.
+    /// - **Cost.** Proportional to the elements and the kept elements at their holders.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sacm::xmi::{self, Mode, ReadOptions};
+    ///
+    /// let input = br#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301"
+    ///     xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:v="urn:vendor" xmi:id="p">
+    ///   <name content="P"/>
+    ///   <argumentElement xmi:type="sacm:Claim" xmi:id="c1"><name content="C1"/><v:a xmi:id="a"/></argumentElement>
+    ///   <v:b xmi:id="b"/>
+    /// </sacm:ArgumentPackage>"#;
+    /// let document = xmi::read(input, &ReadOptions::default().with_mode(Mode::Tolerant))?.into_document();
+    /// let kept: Vec<(Option<&str>, Option<&str>)> = document
+    ///     .preserved_elements()
+    ///     .map(|element| (element.id(), element.holder().map(|holder| holder.id().as_str())))
+    ///     .collect();
+    /// assert_eq!(kept, [(Some("b"), Some("p")), (Some("a"), Some("c1"))]);
+    /// # Ok::<(), xmi::ReadError>(())
+    /// ```
+    pub fn preserved_elements(&self) -> impl Iterator<Item = PreservedElement<'_>> {
+        preserved_view::elements_of(None, self.document_preserved()).chain(
+            self.elements().flat_map(|element| {
+                preserved_view::elements_of(Some(element), element.preserved())
+            }),
+        )
+    }
+
+    /// The kept element, at any depth, whose `xmi:id` is `id` ([`PreservedElement::id`]);
+    /// `None` for any other id (ADR 0044 amendment 3).
+    ///
+    /// - **`None`** for an element's id ([`get`](Self::get) finds it), the id of a name,
+    ///   content or value, an id in XMI metadata, an unknown id and `""`.
+    /// - **Cost.** One lookup, then one pass over the content its holder keeps.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sacm::model::{ElementKind, PreservedChild};
+    /// use sacm::xmi::{self, Mode, ReadOptions};
+    ///
+    /// let input = br#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301"
+    ///     xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:p="urn:example:profile"
+    ///     xmi:id="arguments">
+    ///   <name content="Arguments"/>
+    ///   <argumentElement xmi:type="p:Proposition" xmi:id="c1" open="true"><name content="C1"/></argumentElement>
+    ///   <argumentElement xmi:type="p:Situation" xmi:id="x1"><p:text>The vehicle</p:text></argumentElement>
+    /// </sacm:ArgumentPackage>"#;
+    /// let options = ReadOptions::default()
+    ///     .with_mode(Mode::Tolerant)
+    ///     .with_subclass("urn:example:profile", "Proposition", ElementKind::Claim);
+    /// let document = xmi::read(input, &options)?.into_document();
+    ///
+    /// // An attribute SACM 2.3 has no place for, on an element the read read.
+    /// let c1 = document.get("c1").expect("c1 is read as a Claim");
+    /// let open = c1.preserved_attributes().find(|attribute| attribute.name() == "open");
+    /// assert_eq!(open.map(|attribute| attribute.value()), Some("true"));
+    ///
+    /// // An element of a class the read does not know, kept whole by its package.
+    /// let x1 = document.preserved_element("x1").expect("x1 is kept");
+    /// assert_eq!(x1.class().map(|class| class.name()), Some("Situation"));
+    /// assert_eq!(x1.holder().map(|holder| holder.id().as_str()), Some("arguments"));
+    /// let Some(PreservedChild::Element(text)) = x1.children().next() else { panic!("x1 holds p:text") };
+    /// assert!(matches!(text.children().next(), Some(PreservedChild::Text("The vehicle"))));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn preserved_element<Q: AsRef<str> + ?Sized>(
+        &self,
+        id: &Q,
+    ) -> Option<PreservedElement<'_>> {
+        let id = id.as_ref();
+        if self.index.contains_key(id) {
+            return None;
+        }
+        let used = self.other_ids.get(id)?;
+        if used.document {
+            preserved_view::find(None, self.document_preserved()?, id)
+        } else if used.preserved {
+            let node = self.nodes.get(used.owner?)?;
+            let holder = SacmElement {
+                document: self,
+                node,
+            };
+            preserved_view::find(Some(holder), holder.preserved()?, id)
+        } else {
+            None
+        }
+    }
+}
+
+impl<'a> SacmElement<'a> {
+    /// The attributes this element holds as preserved content, in input order (ADR 0044
+    /// amendment 3).
+    ///
+    /// - **What a read kept:** each attribute that is not SACM 2.3 where it stands
+    ///   (LIB-COMPAT-003), with its namespace, local name and value as read, and a value a
+    ///   tolerant read could not read, such as `assertionDeclaration="Assumed"`, as written.
+    /// - **Never one the read read:** not the `xmi:id` or type that typed the element, a
+    ///   SACM feature, XMI metadata such as `xmi:uuid`, a declared subclass's type (that is
+    ///   [`subclass`](Self::subclass)), or a namespace declaration.
+    /// - **Nothing** for an element without preserved content, such as one an edit created.
+    /// - **Cost.** Constant per attribute.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sacm::xmi::{self, Mode, ReadOptions};
+    ///
+    /// let input = br#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301"
+    ///     xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:v="urn:vendor" xmi:id="p">
+    ///   <name content="P"/>
+    ///   <argumentElement xmi:type="sacm:Claim" xmi:id="c1" open="true" v:colour="red">
+    ///     <name content="C1"/>
+    ///   </argumentElement>
+    /// </sacm:ArgumentPackage>"#;
+    /// let document = xmi::read(input, &ReadOptions::default().with_mode(Mode::Tolerant))?.into_document();
+    /// let c1 = document.get("c1").expect("c1 is read");
+    /// let kept: Vec<(Option<&str>, &str, &str)> = c1
+    ///     .preserved_attributes()
+    ///     .map(|attribute| (attribute.namespace(), attribute.name(), attribute.value()))
+    ///     .collect();
+    /// assert_eq!(kept, [(None, "open", "true"), (Some("urn:vendor"), "colour", "red")]);
+    /// # Ok::<(), xmi::ReadError>(())
+    /// ```
+    pub fn preserved_attributes(self) -> impl Iterator<Item = PreservedAttribute<'a>> {
+        preserved_view::attributes_of(self.preserved())
+    }
+
+    /// The children this element holds as preserved content, in held order (ADR 0044
+    /// amendment 3).
+    ///
+    /// - **Elements kept whole,** each a [`PreservedElement`] whose
+    ///   [`holder`](PreservedElement::holder) is this element.
+    /// - **Text** kept in element-only content, trimmed of XML white space, adjacent pieces
+    ///   joined with LF (ADR 0033).
+    /// - **Cost.** Constant per child.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sacm::model::PreservedChild;
+    /// use sacm::xmi::{self, Mode, ReadOptions};
+    ///
+    /// let input = br#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301"
+    ///     xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:v="urn:vendor" xmi:id="p">
+    ///   <name content="P"/>
+    ///   <argumentElement xmi:type="sacm:Claim" xmi:id="c1">
+    ///     <name content="C1"/><v:note xmi:id="n1">kept</v:note> stray
+    ///   </argumentElement>
+    /// </sacm:ArgumentPackage>"#;
+    /// let document = xmi::read(input, &ReadOptions::default().with_mode(Mode::Tolerant))?.into_document();
+    /// let c1 = document.get("c1").expect("c1 is read");
+    /// let mut children = c1.preserved_children();
+    /// let Some(PreservedChild::Element(note)) = children.next() else { panic!("c1 keeps v:note") };
+    /// assert_eq!((note.local_name(), note.id()), ("note", Some("n1")));
+    /// assert!(matches!(children.next(), Some(PreservedChild::Text("stray"))));
+    /// # Ok::<(), xmi::ReadError>(())
+    /// ```
+    pub fn preserved_children(self) -> impl Iterator<Item = PreservedChild<'a>> {
+        preserved_view::children_of(Some(self), self.preserved())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Document, IdGenerator, SacmElement, Text, TextRole, snake_case};
