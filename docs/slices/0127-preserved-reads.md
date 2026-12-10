@@ -50,3 +50,12 @@ and `ClassName` in `sacm::model`. Brief: `target/slice-0127-design.md`.
   changed. The public methods sit at the end of `model/document.rs`, so no pinned mutant moved.
   Hand mutation: 29 mutants, 25 caught, 4 equivalent (an `xml`/`xmlns` or empty prefix is never
   bound; the lookup's element-id and `preserved` checks are implied by unique ids).
+- 2026-12-10 verification round 1: FAIL on LIB-API-032 and LIB-API-033 (the lookup's region
+  logic and an EMF-namespace Extension inside kept content untested; the cost of
+  `preserved_children` and `preserved_elements` not as documented); the other five rows pass.
+  Fix round: controls C1 and C2, `top` takes the fragment's content without a scan, two wording
+  fixes, one assertion for LIB-API-031. Approved change to a step-1 test: LIB-DOC-025's
+  threat-model sentence becomes the verifier's wording.
+- 2026-12-10 lead: CodeQL alert 250 (path injection in the LIB-RT-007 corpus sweep, test code)
+  dismissed as used in tests, with the maintainer's approval. The 100 alerts of the same kind on
+  main, raised since LIB-QA-041 turned on local sources, are triaged after 0.7.1.

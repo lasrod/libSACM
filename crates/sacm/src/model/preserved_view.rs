@@ -196,7 +196,11 @@ impl<'a> PreservedElement<'a> {
     /// first event is no start tag.
     fn top(holder: Option<SacmElement<'a>>, fragment: &'a Fragment) -> Option<Self> {
         let (first, rest) = fragment.events.split_first()?;
-        let (content, _) = content_of(rest);
+        // A fragment ends with its start's matching end: no scan to find it.
+        let content = match rest.split_last() {
+            Some((Event::End, inner)) => inner,
+            _ => content_of(rest).0,
+        };
         Self::at(holder, first, content, Scope::default(), None)
     }
 
@@ -282,7 +286,8 @@ impl<'a> PreservedElement<'a> {
     ///   and the class's name. No prefix is the default namespace.
     /// - **Resolved where it is written:** in the bindings the element declares, then those
     ///   of each kept element around it, innermost first. `sacm` and `xmi`, unless bound
-    ///   there, name SACM 2.3's and XMI 2.5.1's namespaces, as the document binds them.
+    ///   there, name SACM 2.3's and XMI 2.5.1's namespaces, as every write binds them, even
+    ///   where the input left them unbound.
     /// - **`None`** with no type attribute, an empty prefix or name, the prefix `xml` or
     ///   `xmlns`, or a prefix bound nowhere or to no namespace.
     /// - **Cost.** Proportional to the depth and the bindings declared around it.

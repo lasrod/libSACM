@@ -538,6 +538,23 @@ fn lib_api_031_attributes_are_named_by_namespace_not_prefix() {
 }
 
 #[test]
+fn lib_api_031_a_kept_type_whose_prefix_the_read_renamed_is_given_renamed() {
+    // The default namespace has no prefix to write, so the read names it
+    // `ns1` and renames the kept type's value to match.
+    let input = "<sacm:ArgumentPackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
+                 xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" \
+                 xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"urn:dflt\" \
+                 xsi:type=\"Bar\" xmi:id=\"p\"><name xmlns=\"\" content=\"P\"/>\
+                 </sacm:ArgumentPackage>";
+    let doc = document(API_031, "the input", input, &plain(Mode::Tolerant));
+    assert!(
+        attributes_of(element(API_031, &doc, "p")).contains(&a(Some(XSI), "type", "ns1:Bar")),
+        "{API_031}: the kept xsi:type is not given with the prefix the read gave urn:dflt: {:?}",
+        attributes_of(element(API_031, &doc, "p"))
+    );
+}
+
+#[test]
 fn lib_api_031_an_element_built_by_edits_yields_nothing() {
     let mut doc = Document::new();
     for operation in [
@@ -850,6 +867,50 @@ fn lib_api_032_the_id_is_the_one_the_document_s_id_space_holds() {
     }
 }
 
+/// The package start of the controls, binding `xmi`, `emf`, `xsi` and `v`.
+const CONTROL_START: &str = r#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301" xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:emf="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:v="urn:vendor" xmi:id="p0"><name content="P"/>"#;
+
+/// The tolerant read of a package holding `body`.
+fn control(row: &str, body: &str) -> Document {
+    let input = format!("{CONTROL_START}{body}</sacm:ArgumentPackage>");
+    document(row, "the control", &input, &plain(Mode::Tolerant))
+}
+
+#[test]
+fn lib_api_032_an_emf_extension_inside_kept_content_is_open_content() {
+    let doc = control(
+        API_032,
+        r#"<v:g><emf:Extension><v:k emf:id="i6" emf:type="v:A" xsi:type="v:B"/><v:h xmi:id="i5"/></emf:Extension></v:g>"#,
+    );
+    let every = every_kept(&doc);
+    let named = |local: &str| {
+        every
+            .iter()
+            .find(|element| element.local_name() == local)
+            .unwrap_or_else(|| panic!("{API_032}: setup: no kept v:{local}"))
+    };
+    let v_k = named("k");
+    assert_eq!(
+        v_k.id(),
+        None,
+        "{API_032}: v:k's EMF id in an emf:Extension is its id"
+    );
+    assert_eq!(
+        preserved_views::class(v_k),
+        Some(c(VENDOR, "B")),
+        "{API_032}: v:k's class in an emf:Extension is not its xsi:type"
+    );
+    assert!(
+        !doc.is_id_in_use("i6"),
+        "{API_032}: setup: i6, an EMF id in open content, is in use"
+    );
+    assert_eq!(
+        named("h").id(),
+        Some("i5"),
+        "{API_032}: v:h's XMI 2.5.1 id in an emf:Extension is not its id"
+    );
+}
+
 #[test]
 fn lib_api_032_the_element_view_s_debug_shows_its_name_id_and_holder_not_its_content() {
     let doc = doc_f(API_032, Mode::Tolerant);
@@ -1021,6 +1082,24 @@ fn lib_api_033_preserved_element_finds_a_kept_id_at_any_depth_and_nothing_else()
         assert!(
             metadata.is_id_in_use(id),
             "{API_033}: setup: {id} is not in use"
+        );
+    }
+}
+
+#[test]
+fn lib_api_033_the_lookup_skips_what_the_reader_does_not_read_as_an_id() {
+    // Each id is first written where the reader reads no id: in a
+    // Difference's target, and as an EMF id in an xmi: or emf:Extension.
+    let doc = control(
+        API_033,
+        r#"<v:m><xmi:Difference><target xmi:id="d1"/></xmi:Difference></v:m><v:a xmi:id="d1"/><v:g><xmi:Extension><v:k emf:id="d2"/></xmi:Extension></v:g><v:b emf:id="d2"/><v:g2><emf:Extension><v:k2 emf:id="d3"/></emf:Extension></v:g2><v:c emf:id="d3"/>"#,
+    );
+    for (id, local) in [("d1", "a"), ("d2", "b"), ("d3", "c")] {
+        let found = kept_element(API_033, &doc, id);
+        assert_eq!(
+            (found.local_name(), found.id()),
+            (local, Some(id)),
+            "{API_033}: the lookup of {id} finds an element the reader gave no id"
         );
     }
 }
@@ -1783,8 +1862,9 @@ const MODEL_ROW: &str = "//! | [`PreservedElement`], [`PreservedAttribute`], [`P
 
 /// The threat model's "Values returned as text", before and after.
 const THREAT_OLD: &str = "Ids, names, `message()` and argument values";
-const THREAT_NEW: &str =
-    "Ids, names, `message()`, argument values and preserved attribute values and text";
+const THREAT_NEW: &str = "Ids, names, `message()`, argument values, and the names, attribute \
+     values and text of preserved content are returned as written; escape them before showing \
+     them.";
 
 /// The line of `docs/architecture.md`'s module tree.
 const ARCHITECTURE_LINE: &str = "│   ├── preserved_view PreservedAttribute, PreservedElement, \
