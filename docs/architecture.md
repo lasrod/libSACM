@@ -46,6 +46,7 @@ sacm
 │   ├── argumentation AssertionDeclaration
 │   ├── subclass     Subclass: an element's declared subclass (ADR 0044)
 │   ├── revision     Revision, one state of a document (ADR 0031)
+│   ├── preserved_view PreservedAttribute, PreservedElement, PreservedChild, ClassName: read-only views of preserved content (ADR 0044 am. 3)
 │   └── preserved    preserved content read from XMI (crate-private; ADR 0033)
 ├── xmi            read and write, each strict or tolerant (Mode); XML stays private (ADR 0005)
 │   ├── input        bytes to a well-formed XML tree, or a refusal (ADR 0015, 0016)

@@ -45,9 +45,10 @@ use sacm::edit::{
     SetStartTime, SetTaggedValue, SetValue, SetVersion,
 };
 use sacm::model::{
-    AbstractClass, AssertionDeclaration, Document, ElementId, ElementKind, Flag, Href, HrefError,
-    LangString, MetamodelPackage, MultiLangString, ParseAssertionDeclarationError, Proxy,
-    ReferenceEnd, Referrer, Revision, SacmElement, Subclass,
+    AbstractClass, AssertionDeclaration, ClassName, Document, ElementId, ElementKind, Flag, Href,
+    HrefError, LangString, MetamodelPackage, MultiLangString, ParseAssertionDeclarationError,
+    PreservedAttribute, PreservedChild, PreservedElement, Proxy, ReferenceEnd, Referrer, Revision,
+    SacmElement, Subclass,
 };
 use sacm::xmi::{
     self, Limit, Limits, Mode, ReadError, ReadOptions, ReadOutput, WriteAttribute, WriteError,
@@ -174,6 +175,10 @@ fn lib_api_005_every_public_type_is_send_sync_and_debug() {
     assert_send_sync_debug::<Revision>();
     assert_send_sync_debug::<AssertionDeclaration>();
     assert_send_sync_debug::<ParseAssertionDeclarationError>();
+    assert_send_sync_debug::<PreservedAttribute<'_>>();
+    assert_send_sync_debug::<PreservedElement<'_>>();
+    assert_send_sync_debug::<PreservedChild<'_>>();
+    assert_send_sync_debug::<ClassName<'_>>();
     // sacm::xmi
     assert_send_sync_debug::<ReadOptions>();
     assert_send_sync_debug::<ReadOutput>();
