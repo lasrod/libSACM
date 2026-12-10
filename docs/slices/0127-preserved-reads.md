@@ -1,8 +1,8 @@
 ---
 slice: 0127
 name: preserved-reads
-state: in-progress
-step: verification
+state: done
+step: close
 rows: [LIB-API-031, LIB-API-032, LIB-API-033, LIB-COMPAT-027, LIB-EDIT-029, LIB-RT-007, LIB-DOC-025]
 mode: pr
 ---
@@ -59,3 +59,5 @@ and `ClassName` in `sacm::model`. Brief: `target/slice-0127-design.md`.
 - 2026-12-10 lead: CodeQL alert 250 (path injection in the LIB-RT-007 corpus sweep, test code)
   dismissed as used in tests, with the maintainer's approval. The 100 alerts of the same kind on
   main, raised since LIB-QA-041 turned on local sources, are triaged after 0.7.1.
+- 2026-12-10 verification round 2: PASS on all seven rows (record
+  `docs/verification/0127-preserved-reads.md`). M12 is 7/7 verified, with LIB-API-034 deferred.
