@@ -11,9 +11,12 @@
 - Verifier: `sacm-verifier` (independent; read-only)
 - Commits: 9a17172 (round 1: FAIL on LIB-API-032 and LIB-API-033, the other five PASS),
   523f550 (fix round: PASS on all seven)
-- Evidence: CI run 48452866748 on 9a17172, green; CI run 48460580084 on 523f550; full
-  `mutants.yml` run 48452863364 on 9a17172 (the 0.7.1 release gate); red snapshot
-  `red-0127.tar`; PR #174
+- Evidence: CI run 48452866748 on 9a17172, green; CI runs on 523f550, 21df496 and e2095a1
+  cancelled (superseded); CI run 48464745135 on 0fb78eb, green but for one PR-diff mutant
+  (`PreservedElement::top`'s fast-path arm, equivalent, triaged in e4dc9b4); full
+  `mutants.yml` run 48452863364 on 9a17172, 32 shards, none missed, which predates the fix
+  round's change to `PreservedElement::top`; the PR-diff mutation runs on 0fb78eb and
+  e4dc9b4 cover that change (the 0.7.1 release gate); red snapshot `red-0127.tar`; PR #174
 - Slice brief: [docs/slices/0127-preserved-reads.md](../slices/0127-preserved-reads.md)
 
 ## Result
