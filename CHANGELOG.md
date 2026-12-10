@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-10
+
 ### Changed
 
 - `validation::validate_with` keeps findings only while they count at most the output
