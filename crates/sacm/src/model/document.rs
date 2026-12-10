@@ -5820,6 +5820,9 @@ impl Document {
     /// - **Document's own** only after a tolerant read: a strict read refuses content
     ///   outside the elements.
     /// - **Cost.** Proportional to the elements and the kept elements at their holders.
+    /// - **Not the document's attributes or text.** Those it keeps on and under `xmi:XMI`
+    ///   (ADR 0035 D3) have no view, so [`has_preserved_content`](Self::has_preserved_content)
+    ///   can be `true` while this yields nothing.
     ///
     /// # Examples
     ///

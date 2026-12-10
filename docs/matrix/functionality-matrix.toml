@@ -78,7 +78,7 @@ goal = "What the lead's assessment of 2026-12-09 found the OpenSSF Best Practice
 [[milestone]]
 id = "M12"
 title = "Reading preserved content"
-goal = "What Assurance Forge needs to show files typed with a foreign metamodel's classes read-only: read-only access, by value, to what a read keeps as preserved content: an element's preserved attributes, and the elements kept whole with their class, id, attributes, content and holder (lasrod/libSACM#170; ADR 0044 amendment 3; the maintainer, 2026-12-09 and 2026-12-10). Released in 0.7.1."
+goal = "What Assurance Forge needs to show files typed with a foreign metamodel's classes read-only: read-only access, by value, to what a read keeps as preserved content: an element's preserved attributes, and the elements kept whole with their class, id, attributes, content and holder (lasrod/libSACM#170; ADR 0044 amendment 3; the maintainer, 2026-12-09 and 2026-12-10). To be released in 0.7.1."
 
 # ---------------------------------------------------------------------------
 # Areas
@@ -11587,7 +11587,7 @@ id = "LIB-QA-041"
 area = "QA"
 milestone = "M11"
 title = "CodeQL also models local sources"
-requirement = "`.github/workflows/codeql.yml` runs the analysis with the `local` threat model as well as `remote`, so the CLI's command-line arguments and the files it reads are taint sources. Each new alert is fixed, or dismissed with its reason in the slice's verification record."
+requirement = "`.github/workflows/codeql.yml` runs the analysis with the `local` threat model as well as `remote`, so the CLI's command-line arguments and the files it reads are taint sources. Each alert the slice's pull-request analysis raises is fixed, or dismissed with its reason in the slice's verification record; the alerts the first analyses of `main` raised are LIB-QA-043's."
 source = "Assurance Forge review R1, finding F80; LIB-QA-028; GitHub docs, CodeQL threat models"
 kind = "quality"
 status = "verified"
@@ -11742,6 +11742,17 @@ acceptance = [
 ]
 
 [[row]]
+id = "LIB-QA-043"
+area = "QA"
+milestone = "M11"
+title = "The CodeQL alerts local sources raised on main are dispositioned"
+requirement = "Every open CodeQL alert on `main` raised since LIB-QA-041 turned on local sources (95 path-injection and 5 log-injection alerts at slice 0127, in tests and xtask) is fixed or dismissed in GitHub with its reason; a record under `docs/security/` gives each query's disposition and count, and no alert is in a file `cargo package -p sacm` or `-p sacm-cli` ships."
+source = "docs/follow-ups.md (slice 0127, LIB-QA-041); LIB-QA-041"
+kind = "quality"
+status = "planned"
+depends_on = ["LIB-QA-041"]
+
+[[row]]
 id = "LIB-SEC-029"
 area = "SEC"
 milestone = "M11"
@@ -11826,6 +11837,7 @@ source = "lasrod/libSACM#170 (\"An element's preserved attributes. For each one:
 kind = "api"
 status = "verified"
 verification = "docs/verification/0127-preserved-reads.md"
+notes = "A kept type attribute's value is a QName; its prefix, possibly one the read chose, is resolved by no view."
 depends_on = ["LIB-COMPAT-001", "LIB-COMPAT-003", "LIB-COMPAT-017", "LIB-COMPAT-019", "SACM23-XMI-019"]
 code = ["crates/sacm/src/model/preserved_view.rs", "crates/sacm/src/model.rs", "crates/sacm/src/model/document.rs"]
 tests = [
@@ -11858,7 +11870,7 @@ kind = "api"
 status = "verified"
 verification = "docs/verification/0127-preserved-reads.md"
 notes = "No serde: the views borrow the document; `edit::DiscardedContent` (LIB-EDIT-016) is the serializable summary."
-depends_on = ["LIB-API-031", "LIB-COMPAT-002", "LIB-COMPAT-003", "LIB-COMPAT-017", "LIB-COMPAT-022", "LIB-COMPAT-023", "SACM23-XMI-019", "SACM23-XMI-031"]
+depends_on = ["LIB-API-031", "LIB-COMPAT-002", "LIB-COMPAT-003", "LIB-COMPAT-017", "LIB-COMPAT-022", "LIB-COMPAT-023", "SACM23-XMI-019", "SACM23-XMI-025", "SACM23-XMI-031"]
 code = ["crates/sacm/src/model/preserved_view.rs", "crates/sacm/src/model.rs", "crates/sacm/src/model/document.rs"]
 tests = [
   "crates/sacm/tests/preserved_reads.rs::lib_api_032_an_emf_extension_inside_kept_content_is_open_content",
@@ -11870,7 +11882,7 @@ tests = [
   "crates/sacm/tests/preserved_reads.rs::lib_api_032_the_views_are_send_sync_and_debug",
 ]
 acceptance = [
-  "Golden table G1 of the design brief holds exactly on the fixture read tolerantly: x1's namespace, local name, class `(\"urn:example:profile\", \"Situation\")`, id, holder `arguments`, attributes and children, and the nested `name`, `p:text` and `v:em` elements with their text.",
+  "Golden table G1 (`g1_x1()` in `tests/preserved_reads.rs`) holds exactly on the fixture read tolerantly: x1's namespace, local name, class `(\"urn:example:profile\", \"Situation\")`, id, holder `arguments`, attributes and children, and the nested `name`, `p:text` and `v:em` elements with their text.",
   "Class cases K1 (k1 to k12: prefix bound on the root, on the element, by a kept parent or two levels up, rebound, default namespace, trimmed value, a SACM class, XMI 2.5.1's type before `xsi:type`, no prefix, unbound prefix, no type) hold exactly in both modes.",
   "Id cases I1 (XMI 2.5.1 and EMF ids, an empty id, nested, inside `xmi:Extension` and inside an `xmi:Difference` target) hold exactly; every `id()` that is `Some(x)` satisfies `is_id_in_use(x)` and `get(x)` is `None`.",
   "`format!(\"{x1:?}\")` is exactly `PreservedElement { namespace: None, local_name: \"argumentElement\", id: Some(\"x1\"), holder: Some(\"arguments\"), .. }` and holds no content text.",
@@ -11882,11 +11894,12 @@ id = "LIB-API-033"
 area = "API"
 milestone = "M12"
 title = "Finding preserved elements"
-requirement = "`SacmElement::preserved_children()` yields the element's preserved children in held order: each element kept whole (its `holder()` is that element) and each piece of text kept in element-only content, trimmed of XML white space and joined with LF (ADR 0033). `Document::preserved_elements()` yields every element kept whole at a holder, in holder order: the document's own, then each element's in `Document::elements()` order. `Document::preserved_element(id)` returns the kept element, at any depth, whose `id()` is `id`, and `None` for any other id. `has_preserved_content()` holds exactly when `subclass()` is `Some` or either view yields something. Equal documents give equal sequences."
+requirement = "`SacmElement::preserved_children()` yields the element's preserved children in held order: each element kept whole (its `holder()` is that element) and each piece of text kept in element-only content, trimmed of XML white space and joined with LF (ADR 0033). `Document::preserved_elements()` yields every element kept whole at a holder, in holder order: the document's own, then each element's in `Document::elements()` order. `Document::preserved_element(id)` returns the kept element, at any depth, whose `id()` is `id`, and `None` for any other id. `SacmElement::has_preserved_content()` holds exactly when `subclass()` is `Some` or either of the element's views yields something. Equal documents give equal sequences."
 source = "lasrod/libSACM#170 (\"and the element that holds it\"); ADR 0035 D3 (\"A document holds preserved content outside its elements.\"); ADR 0033 (\"A preserved child keeps its index among the element's children.\"); ADR 0044 amendment 3 D12"
 kind = "api"
 status = "verified"
 verification = "docs/verification/0127-preserved-reads.md"
+notes = "The document's own attributes and text (on and under `xmi:XMI`) have no view: `Document::has_preserved_content()` can be true while every view is empty (LIB-API-034, deferred)."
 depends_on = ["LIB-API-032", "LIB-COMPAT-001", "SACM23-XMI-019"]
 code = ["crates/sacm/src/model/preserved_view.rs", "crates/sacm/src/model.rs", "crates/sacm/src/model/document.rs"]
 tests = [
@@ -11962,7 +11975,7 @@ id = "LIB-RT-007"
 area = "RT"
 milestone = "M12"
 title = "Property: the preserved views stay consistent after edits and a round trip"
-requirement = "A property beside LIB-COMPAT-023's property 7, from three starts (TOLERANT_BOUND read tolerantly; the preserved-reads fixture read tolerantly with its declaration, and strictly): after every accepted drawn step, the `has_preserved_content` equivalence holds for every element; every `id()` met in a full walk resolves through `preserved_element` to the same element, is in use and is not `get`-able; `preserved_elements()` equals the document's own followed by each element's kept elements in `elements()` order; dumping twice gives equal dumps and changes nothing; and writing in the read's mode then reading back gives an equal dump. Every `*.xmi` under `tests/data` and every fuzz regression input, read in both modes, satisfies the first four without a panic wherever it reads."
+requirement = "A property beside LIB-COMPAT-023's property 7, from three starts (TOLERANT_BOUND read tolerantly; the preserved-reads fixture read tolerantly with its declaration, and strictly): after every drawn step, the `SacmElement::has_preserved_content` equivalence holds for every element; every `id()` met in a full walk resolves through `preserved_element` to an element with the same holder, name and attributes, is in use and is not `get`-able; `preserved_elements()` equals the document's own followed by each element's kept elements in `elements()` order; dumping twice gives equal dumps and changes nothing; and writing in the read's mode then reading back with the same options gives an equal dump, except that a document a strict write refuses for its preserved content is written tolerantly and read back strictly. Every `*.xmi` under `tests/data` and every fuzz regression input, read in both modes, satisfies the first four without a panic wherever it reads."
 source = "docs/sacm/decisions.md D-RT (\"Semantic round trip (load \u2192 save \u2192 load yields an equal model) is guaranteed. ... Output is deterministic\"); ADR 0044 amendment 3"
 kind = "quality"
 status = "verified"
@@ -12001,9 +12014,21 @@ id = "LIB-API-034"
 area = "API"
 milestone = "M12"
 title = "The document's own preserved attributes and text, by value"
-requirement = "Read-only views of the attributes and text a document keeps as preserved content on and under `xmi:XMI` (ADR 0035 D3)."
+requirement = "`Document::preserved_attributes()` yields, in input order, each attribute of `xmi:XMI` the document keeps as preserved content, as `PreservedAttribute` (never XMI metadata or a namespace declaration); `Document::preserved_children()` yields the text the document keeps among its roots, and its elements kept whole, in held order as `PreservedChild`, text trimmed and joined as in LIB-API-033 (ADR 0035 D3)."
 source = "ADR 0044 amendment 3 D13; lasrod/libSACM#170"
 kind = "api"
 status = "deferred"
 notes = "Deferred by ADR 0044 amendment 3 (the maintainer, 2026-12-10) until a file needs it, as LIB-EDIT-028 is. Elements kept beside the roots are in LIB-API-033."
 depends_on = ["LIB-API-033"]
+
+[[row]]
+id = "LIB-API-035"
+area = "API"
+milestone = "M12"
+title = "XMI extensions and documentation, by value"
+requirement = "Read-only views, in the form of LIB-API-032's `PreservedElement`, of the `xmi:Extension`, `xmi:extension`, `xmi:Documentation` and `xmi:documentation` elements a read holds as XMI metadata (SACM23-XMI-019, ADR 0042), on the document, each element, its name and its texts, with their attributes and content."
+source = "XMI 2.5.1 §7.3.3 p. 7; SACM23-XMI-019; ADR 0042; lasrod/libSACM#170"
+kind = "api"
+status = "candidate"
+notes = "Found by the M12 audit (2026-12-10): an id inside an element's `xmi:Extension` is in use, `preserved_element` gives `None` for it, and no public API reads the content. Taken up when a file Assurance Forge opens carries extensions it must show."
+depends_on = ["LIB-API-033", "SACM23-XMI-019"]

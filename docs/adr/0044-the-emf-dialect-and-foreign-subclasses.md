@@ -174,7 +174,8 @@ the API said whether an element holds such content, and gave its subclass, but n
 - **D10. A kept element's class** is what its type attribute names (XMI 2.5.1 §7.6.3, §9.5.2
   rule 2g): XMI 2.5.1's `type`, else EMF's (in closed content only, D1), else `xsi:type`,
   resolved in the bindings in scope where the element is written; none when the value names
-  no namespace.
+  no namespace. `sacm` and `xmi`, unless bound there, name SACM 2.3's and XMI 2.5.1's
+  namespaces, as every write binds them.
 - **D11. A kept element's id** is the `xmi:id` the document's id space holds for it, by the
   reader's rule.
 - **D12. Holder and order.** The holder is the SACM element whose preserved content holds the
@@ -187,4 +188,4 @@ the API said whether an element holds such content, and gave its subclass, but n
   them by template.
 - **Amends ADR 0033.** Its "API" decision gains the read-only views of this amendment.
 
-*Amendment 3 status: accepted (the maintainer, 2026-12-10; released in 0.7.1).*
+*Amendment 3 status: accepted (the maintainer, 2026-12-10; to be released in 0.7.1).*
