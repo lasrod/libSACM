@@ -5,6 +5,10 @@ no `unsafe` code and does no I/O of its own. From the release after 0.5.2, it is
 from signed tags by a CI workflow that the maintainer approves for each release. This page
 lists what it trusts, how it defends itself, and what it leaves to you.
 
+The model is reviewed again before each minor release and whenever a new public input path is
+added ([releasing.md](releasing.md), Steps); the reviews are kept in
+[docs/security/](security/).
+
 ## What libSACM trusts
 
 | Trusted | Because |

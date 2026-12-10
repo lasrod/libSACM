@@ -47,3 +47,12 @@ findings", "Run the secruity review". Quality and docs rows: acceptance by the l
 - 2026-12-10 lead: paused until Assurance Forge runs again (the maintainer, 2026-12-10). Left:
   file P11; the maintainer accepts P6 to P11 and saves the case; review R2 and its section of
   the record; verifier; PR.
+- 2026-12-10 lead: the maintainer accepted P6 to P10. Two of them had been filed again by
+  mistake (P11, P12) and were accepted too; P16 removed the copies. The planned P11 was filed
+  as P15 and accepted. The maintainer then asked for a case at the level of the argument, with
+  the detail left in the work products it links to. P18 shortened every node to that level, and
+  is accepted. The case is saved; it reads strict, validates and round-trips. The rule for when
+  the threat model is reviewed again (F22) is in `docs/releasing.md` and `docs/threat-model.md`.
+  The tool's side is lasrod/assurance-forge#1033. Left: review R2, which disposes of each open
+  R1 finding (no longer applies, with why, or cited again); the R1 record's section on how the
+  case answers R1, updated for P11 to P18; verifier; PR.
