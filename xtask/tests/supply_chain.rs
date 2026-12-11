@@ -38,6 +38,11 @@
 //! - LIB-QA-042: `release.yml`'s `check` job fails unless each of main's
 //!   required checks succeeded or was skipped on the tagged commit, and
 //!   `GOVERNANCE.md` counts and names those checks.
+//! - LIB-SEC-031: the threat model says how its threats were found, names the
+//!   dependencies it trusts and its shared state, and gathers the risks it
+//!   accepts under `## Residual risk`.
+//! - LIB-QA-044: every release-mode `cargo test` in a workflow has overflow
+//!   checks on, and every `cargo fuzz run` passes `--debug-assertions`.
 //!
 //! The checks read the YAML line by line, as `repo_checks.rs` does. The
 //! LIB-QA-020 checks are also pinned by synthetic text; nothing on disk is changed.
@@ -2024,15 +2029,18 @@ fn analysis_job_problems(jobs: &[(String, Vec<&str>)]) -> Vec<String> {
 // LIB-SEC-009: the threat model
 // ---------------------------------------------------------------------------
 
-/// The threat model's `#` and `##` headings, in order.
-const THREAT_MODEL_HEADINGS: [&str; 8] = [
+/// The threat model's `#` and `##` headings, in order. `## Residual risk`
+/// gathers the accepted risks (LIB-SEC-031).
+const THREAT_MODEL_HEADINGS: [&str; 10] = [
     "# Threat model",
     "## What libSACM trusts",
     "## What it does not trust",
+    "## Trust boundaries",
     "## Defences against hostile input",
     "## Supply chain",
     "## Verifying a release",
     "## Out of scope",
+    "## Residual risk",
     "## OpenSSF Scorecard",
 ];
 
@@ -2241,6 +2249,309 @@ fn lib_sec_015_the_threat_model_names_the_m9_defences_and_accepted_risks() {
          LIB-SEC-013, LIB-SEC-014, LIB-QA-026, LIB-QA-027, SACM-SEC-004), the accepted risk on \
          `wasm32-unknown-unknown`, and limit its read-limits row to the read. Found: \
          {problems:#?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-SEC-031: how the threats were found, and the residual risk
+// ---------------------------------------------------------------------------
+
+/// The section of the threat model that names what libSACM trusts.
+const TRUSTED_SECTION: &str = "## What libSACM trusts";
+
+/// The section of the threat model that gathers the risks it accepts.
+const RESIDUAL_RISK_SECTION: &str = "## Residual risk";
+
+/// The dependencies on the input path that the trusted part names: the XML
+/// parser and its one dependency, `serde` behind its feature, and `clap` in
+/// the CLI.
+const TRUSTED_DEPENDENCIES: [&str; 4] = ["roxmltree", "memchr", "serde", "clap"];
+
+/// `text` as the phrase checks compare it: lower-cased, without backticks
+/// and asterisks, each run of white space one space.
+fn plain(text: &str) -> String {
+    text.chars()
+        .filter(|c| *c != '`' && *c != '*')
+        .collect::<String>()
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The prose blocks of the Markdown `text`, each as one plain line (see
+/// [`plain`]): every paragraph, every list item and every table line.
+/// Headings and code are left out.
+fn prose_blocks(text: &str) -> Vec<String> {
+    let mut blocks: Vec<String> = Vec::new();
+    let mut open = false;
+    let mut in_fence = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+            open = false;
+            continue;
+        }
+        if in_fence || trimmed.is_empty() || trimmed.starts_with('#') {
+            open = false;
+            continue;
+        }
+        let starts_item = trimmed.starts_with("- ")
+            || trimmed.starts_with("* ")
+            || trimmed.starts_with('|')
+            || trimmed
+                .split_once(". ")
+                .is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        match blocks.last_mut() {
+            Some(block) if open && !starts_item => {
+                block.push(' ');
+                block.push_str(trimmed);
+            }
+            _ => blocks.push(trimmed.to_owned()),
+        }
+        // A table line is a block of its own.
+        open = !trimmed.starts_with('|');
+    }
+    blocks.iter().map(|block| plain(block)).collect()
+}
+
+/// Whether `text` names `word` as a whole word: neither neighbour is an
+/// ASCII letter, digit, `_` or `-`.
+fn names_word(text: &str, word: &str) -> bool {
+    let joins = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    text.match_indices(word)
+        .any(|(at, _)| !text[..at].ends_with(joins) && !text[at + word.len()..].starts_with(joins))
+}
+
+/// Whether the plain sentence `sentence` says how the threats were found,
+/// naming OWASP and the security reviews.
+fn is_method_sentence(sentence: &str) -> bool {
+    sentence.contains("threats")
+        && (sentence.contains("found") || sentence.contains("identified"))
+        && sentence.contains("owasp")
+        && sentence.contains("security review")
+}
+
+/// The list items and table body rows of the Markdown `text`.
+fn item_count(text: &str) -> usize {
+    let list_items = text
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| {
+            line.starts_with("- ")
+                || line.starts_with("* ")
+                || line
+                    .split_once(". ")
+                    .is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .count();
+    list_items + table_rows(text).len().saturating_sub(1)
+}
+
+/// What the threat model's `text` lacks of LIB-SEC-031: the sentence on how
+/// its threats were found, the dependencies on the input path in
+/// [`TRUSTED_SECTION`], the shared-state statement, a
+/// [`RESIDUAL_RISK_SECTION`] with at least one item; and each row id it
+/// cites that `matrix` does not hold.
+fn threat_model_method_problems(text: &str, matrix: &BTreeSet<String>) -> Vec<String> {
+    let mut problems = Vec::new();
+    let blocks = prose_blocks(text);
+    require(
+        &mut problems,
+        blocks
+            .iter()
+            .any(|block| block.split(". ").any(is_method_sentence)),
+        format!(
+            "{THREAT_MODEL} has no sentence saying how its threats were found that names OWASP \
+             and the security reviews"
+        ),
+    );
+    match markdown_section(text, TRUSTED_SECTION) {
+        None => problems.push(format!("{THREAT_MODEL} has no `{TRUSTED_SECTION}`")),
+        Some(section) => {
+            for dependency in TRUSTED_DEPENDENCIES {
+                require(
+                    &mut problems,
+                    names_word(&section, dependency),
+                    format!("{THREAT_MODEL}: `{TRUSTED_SECTION}` does not name `{dependency}`"),
+                );
+            }
+        }
+    }
+    require(
+        &mut problems,
+        blocks.iter().any(|block| {
+            block.contains("shared state")
+                && block.contains("revision counter")
+                && block.contains("test-support")
+        }),
+        format!(
+            "{THREAT_MODEL} has no `Shared state` statement naming the revision counter and what \
+             exists only with `test-support`"
+        ),
+    );
+    match markdown_section(text, RESIDUAL_RISK_SECTION) {
+        None => problems.push(format!("{THREAT_MODEL} has no `{RESIDUAL_RISK_SECTION}`")),
+        Some(section) => require(
+            &mut problems,
+            item_count(&section) > 0,
+            format!("{THREAT_MODEL}: `{RESIDUAL_RISK_SECTION}` lists no risk"),
+        ),
+    }
+    let cited: BTreeSet<String> = cited_rows(text).into_iter().map(|(id, _)| id).collect();
+    for id in cited.iter().filter(|id| !matrix.contains(*id)) {
+        problems.push(format!(
+            "{THREAT_MODEL} cites {id}, which the matrix does not hold"
+        ));
+    }
+    problems
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // one table of cases, read top to bottom
+fn lib_sec_031_the_threat_model_says_how_threats_were_found_and_what_risk_remains() {
+    let matrix = matrix_row_ids(&read_for("LIB-SEC-031", MATRIX, "it holds the rows"));
+    let threat_model = read_for(
+        "LIB-SEC-031",
+        THREAT_MODEL,
+        "it says how its threats were found and what risk it accepts",
+    );
+
+    // First the check itself, on synthetic text: nothing on disk is changed.
+    let good = "# Threat model\n\nlibSACM reads assurance cases; it parses XML with roxmltree. \
+                Its threats were found by a first analysis, then by the security reviews, \
+                checked against the OWASP guidance in [a page](security/guidance.md).\n\n\
+                ## What libSACM trusts\n\n| Trusted | Because |\n|---|---|\n\
+                | Its dependencies on the input path: `roxmltree` with `memchr`, `serde` with \
+                the `serde` feature, `clap` in the CLI | Few, and policed by cargo-deny \
+                (LIB-QA-003) |\n\n\
+                - **Shared state.** The only process-wide state is the revision counter; the \
+                rest exists only with `test-support`.\n\n\
+                ## Residual risk\n\n- **Timing.** Accepted: side channels are out of scope.\n\n\
+                ## OpenSSF Scorecard\n\nLatest results.\n";
+    assert_eq!(
+        threat_model_method_problems(good, &matrix),
+        Vec::<String>::new(),
+        "LIB-SEC-031: a page with each part has no problem"
+    );
+    assert_eq!(
+        threat_model_method_problems(
+            &swap(
+                good,
+                "- **Timing.** Accepted: side channels are out of scope.\n",
+                "| Risk | Why |\n|---|---|\n| Timing | Out of scope |\n",
+            ),
+            &matrix,
+        ),
+        Vec::<String>::new(),
+        "LIB-SEC-031: residual risks in a table count as items"
+    );
+    let method = "how its threats were found";
+    let shared = "`Shared state`";
+    assert_each_reported(
+        "LIB-SEC-031",
+        |page| threat_model_method_problems(page, &matrix),
+        good,
+        &[
+            (
+                "no OWASP in the method sentence",
+                swap(good, "the OWASP guidance", "the guidance"),
+                method,
+            ),
+            (
+                "no security reviews in the method sentence",
+                swap(good, "the security reviews", "the reviews"),
+                method,
+            ),
+            (
+                "no method sentence",
+                swap(good, "Its threats were found by", "It was checked by"),
+                method,
+            ),
+            (
+                "roxmltree named only outside the trusted part",
+                swap(
+                    good,
+                    "`roxmltree` with `memchr`",
+                    "the XML parser with `memchr`",
+                ),
+                "`roxmltree`",
+            ),
+            (
+                "memchr not named",
+                swap(good, "`roxmltree` with `memchr`", "`roxmltree`"),
+                "`memchr`",
+            ),
+            (
+                "serde not named",
+                swap(good, "`serde` with the `serde` feature, ", ""),
+                "`serde`",
+            ),
+            (
+                "serde_json is not serde",
+                swap(
+                    good,
+                    "`serde` with the `serde` feature",
+                    "`serde_json` with the JSON feature",
+                ),
+                "`serde`",
+            ),
+            (
+                "clap not named",
+                swap(good, "`clap` in the CLI", "the CLI's parser"),
+                "`clap`",
+            ),
+            (
+                "no trusted part",
+                swap(good, TRUSTED_SECTION, "## What it relies on"),
+                TRUSTED_SECTION,
+            ),
+            (
+                "no shared-state statement",
+                swap(good, "**Shared state.** The only", "The only"),
+                shared,
+            ),
+            (
+                "no revision counter",
+                swap(good, "the revision counter", "a counter"),
+                shared,
+            ),
+            (
+                "no test-support",
+                swap(good, "; the rest exists only with `test-support`", ""),
+                shared,
+            ),
+            (
+                "no residual-risk section",
+                swap(good, RESIDUAL_RISK_SECTION, "## Risks"),
+                RESIDUAL_RISK_SECTION,
+            ),
+            (
+                "an empty residual-risk section",
+                swap(
+                    good,
+                    "- **Timing.** Accepted: side channels are out of scope.\n",
+                    "None.\n",
+                ),
+                RESIDUAL_RISK_SECTION,
+            ),
+            (
+                "a row id the matrix does not hold",
+                swap(good, "(LIB-QA-003)", "(LIB-QA-999)"),
+                "LIB-QA-999",
+            ),
+        ],
+    );
+
+    let problems = threat_model_method_problems(&threat_model, &matrix);
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-031: {THREAT_MODEL} must say how its threats were found (naming OWASP and the \
+         security reviews), name {TRUSTED_DEPENDENCIES:?} in `{TRUSTED_SECTION}`, state its \
+         shared state (the revision counter, and what exists only with `test-support`), list \
+         each accepted risk under `{RESIDUAL_RISK_SECTION}`, and cite only rows the matrix holds. \
+         Found: {problems:#?}"
     );
 }
 
@@ -9134,6 +9445,373 @@ fn assert_unmet_controls(good: &str) {
                 "no counts",
                 swap(good, " On 2026-01-02: 2 Met, 1 N/A,\n0 Unmet.", ""),
                 "the lead paragraph must say",
+            ),
+        ],
+    );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-044: every test and fuzz build checks integer overflow
+// ---------------------------------------------------------------------------
+
+/// The variable that turns overflow checks on in Cargo's release profile.
+const OVERFLOW_CHECKS: &str = "CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS";
+
+/// The cargo-fuzz flag that builds a target with debug assertions, overflow
+/// checks among them.
+const DEBUG_ASSERTIONS: &str = "--debug-assertions";
+
+/// The fuzzing guide, whose `cargo fuzz run` commands are checked too.
+const FUZZ_README: &str = "fuzz/README.md";
+
+/// The logical lines of a script: each line, a line that ends in `\` joined
+/// to the next.
+fn logical_lines(script: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for line in script.lines() {
+        let trimmed = line.trim_end();
+        if let Some(head) = trimmed.strip_suffix('\\') {
+            current.push_str(head);
+            current.push(' ');
+        } else {
+            current.push_str(trimmed);
+            lines.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+/// A word of a command as written in Markdown or a script: without a
+/// leading backtick, cut at a closing one, and whether a backtick closed it.
+fn code_word(word: &str) -> (&str, bool) {
+    let word = word.strip_prefix('`').unwrap_or(word);
+    match word.find('`') {
+        Some(at) => (&word[..at], true),
+        None => (word, false),
+    }
+}
+
+/// The invocations `cargo [+toolchain] <subcommand...>` in `line`: each as
+/// written, with its arguments after the subcommand up to `--`, a shell
+/// separator or the end of an inline code span.
+fn cargo_invocations(line: &str, subcommand: &[&str]) -> Vec<(String, Vec<String>)> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let mut found = Vec::new();
+    for start in 0..words.len() {
+        if code_word(words[start]) != ("cargo", false) {
+            continue;
+        }
+        let mut at = start + 1;
+        if words.get(at).is_some_and(|word| word.starts_with('+')) {
+            at += 1;
+        }
+        let matches = subcommand.iter().enumerate().all(|(k, part)| {
+            words
+                .get(at + k)
+                .is_some_and(|word| code_word(word).0 == *part)
+        });
+        if !matches {
+            continue;
+        }
+        let mut end = at + subcommand.len();
+        let mut args = Vec::new();
+        let mut span_ended = code_word(words[end - 1]).1;
+        while !span_ended {
+            let Some(word) = words.get(end) else {
+                break;
+            };
+            let (arg, closes) = code_word(word);
+            if matches!(arg, "--" | "&&" | "||" | ";" | "|") {
+                break;
+            }
+            end += 1;
+            span_ended = closes || arg.ends_with(';');
+            args.push(arg.trim_end_matches(';').to_owned());
+        }
+        let command: Vec<&str> = words[start..end]
+            .iter()
+            .map(|word| code_word(word).0)
+            .collect();
+        found.push((command.join(" "), args));
+    }
+    found
+}
+
+/// Whether the cargo arguments `args` build with the release profile.
+fn builds_release(args: &[String]) -> bool {
+    args.iter().enumerate().any(|(k, arg)| {
+        matches!(arg.as_str(), "--release" | "-r" | "--profile=release")
+            || (arg == "--profile" && args.get(k + 1).is_some_and(|next| next == "release"))
+    })
+}
+
+/// The problems of the `cargo fuzz run` commands of `script`, at `place`:
+/// one per command without [`DEBUG_ASSERTIONS`] before its `--`.
+fn fuzz_run_problems(place: &str, script: &str) -> Vec<String> {
+    fuzz_runs(script)
+        .into_iter()
+        .filter(|(_, args)| !args.iter().any(|arg| arg == DEBUG_ASSERTIONS))
+        .map(|(command, _)| {
+            format!("{place}: `{command}` runs cargo fuzz without `{DEBUG_ASSERTIONS}`")
+        })
+        .collect()
+}
+
+/// The `cargo fuzz run` commands of `script`, with their arguments.
+fn fuzz_runs(script: &str) -> Vec<(String, Vec<String>)> {
+    logical_lines(script)
+        .iter()
+        .flat_map(|line| cargo_invocations(line, &["fuzz", "run"]))
+        .collect()
+}
+
+/// Whether an `env:` value `value` sets the variable to `true`.
+fn is_true(value: Option<String>) -> bool {
+    value.is_some_and(|value| value.trim_matches(|c| c == '"' || c == '\'') == "true")
+}
+
+/// The problems of the workflow `text`, the file `file`: one per step that
+/// runs `cargo test` in release mode while neither the step nor its job sets
+/// [`OVERFLOW_CHECKS`] to `true`, and one per `cargo fuzz run` without
+/// [`DEBUG_ASSERTIONS`].
+fn overflow_check_problems(file: &str, text: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (name, body) in workflow_jobs(text) {
+        let place = format!("{file}: job `{name}`");
+        let job_env = section(&body, "env")
+            .and_then(|(_, env)| section(&env, OVERFLOW_CHECKS))
+            .map(|(value, _)| value);
+        let job_checks = is_true(job_env);
+        for step in job_steps(&body) {
+            let run = step_run(&step);
+            let step_checks = is_true(step_nested(&step, "env", OVERFLOW_CHECKS));
+            for line in logical_lines(&run) {
+                for (command, args) in cargo_invocations(&line, &["test"]) {
+                    if builds_release(&args) && !job_checks && !step_checks {
+                        problems.push(format!(
+                            "{place}: `{command}` tests in release mode without \
+                             `{OVERFLOW_CHECKS}: \"true\"` on its job or step"
+                        ));
+                    }
+                }
+            }
+            problems.extend(fuzz_run_problems(&place, &run));
+        }
+    }
+    problems
+}
+
+#[test]
+fn lib_qa_044_every_test_and_fuzz_build_checks_overflow() {
+    let mut problems = Vec::new();
+    let mut workflow_fuzz_runs = 0;
+    for (file, text) in workflows() {
+        workflow_fuzz_runs += workflow_jobs(&text)
+            .iter()
+            .flat_map(|(_, body)| job_steps(body))
+            .map(|step| fuzz_runs(&step_run(&step)).len())
+            .sum::<usize>();
+        problems.extend(overflow_check_problems(&file, &text));
+    }
+    let readme = read_for("LIB-QA-044", FUZZ_README, "it gives the fuzzing commands");
+    let readme_fuzz_runs = fuzz_runs(&readme).len();
+    problems.extend(fuzz_run_problems(FUZZ_README, &readme));
+    require(
+        &mut problems,
+        workflow_fuzz_runs > 0,
+        format!("no workflow in {WORKFLOWS} runs `cargo fuzz run`: the check found nothing"),
+    );
+    require(
+        &mut problems,
+        readme_fuzz_runs > 0,
+        format!("{FUZZ_README} gives no `cargo fuzz run`: the check found nothing"),
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-044: every workflow step that runs `cargo test` in release mode must have \
+         `{OVERFLOW_CHECKS}: \"true\"` on its job or step, and every `cargo fuzz run` in the \
+         workflows and in {FUZZ_README} must pass `{DEBUG_ASSERTIONS}`. Found: {problems:#?}"
+    );
+}
+
+/// LIB-QA-044: a workflow with each kind of build the check reads, each with
+/// overflow checks on.
+const OVERFLOW_GOLDEN: &str = r#"name: checks
+on: push
+jobs:
+  properties:
+    runs-on: ubuntu-latest
+    env:
+      PROPTEST_CASES: "4096"
+      CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo test -p sacm --all-features --release --test properties
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: cargo test --workspace --all-features
+      - run: cargo test -p sacm -- --release
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      # cargo fuzz run in a comment is not a command
+      - run: cargo +nightly fuzz run xmi_read --debug-assertions corpus -- -max_total_time=60
+      - name: Fuzz serde_records
+        run: |
+          mkdir -p corpus
+          cargo +nightly fuzz run serde_records corpus \
+            --debug-assertions -- -max_total_time=30
+"#;
+
+/// LIB-QA-044: a fuzzing guide whose commands pass the flag.
+const OVERFLOW_README: &str = "# Fuzzing\n\n```sh\ncd fuzz\n\
+cargo +nightly fuzz run xmi_read corpus/xmi_read \\\n  --debug-assertions -- -max_total_time=60\n```\n\n\
+1. Reproduce it: `cargo +nightly fuzz run --debug-assertions <target> artifacts/<target>/<file>`.\n";
+
+#[test]
+#[allow(clippy::too_many_lines)] // one table of cases, read top to bottom
+fn lib_qa_044_the_check_reports_each_build_without_overflow_checks() {
+    assert_eq!(
+        overflow_check_problems("checks.yml", OVERFLOW_GOLDEN),
+        Vec::<String>::new(),
+        "LIB-QA-044: a workflow whose builds all check overflow has no problem"
+    );
+    let job_env = "      CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: \"true\"\n";
+    let release_step =
+        "      - run: cargo test -p sacm --all-features --release --test properties\n";
+    for (what, text) in [
+        (
+            "the variable on the step",
+            swap(
+                &swap(OVERFLOW_GOLDEN, job_env, ""),
+                release_step,
+                "      - env:\n          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: \"true\"\n        \
+                 run: cargo test -p sacm --all-features --release --test properties\n",
+            ),
+        ),
+        (
+            "the variable unquoted",
+            swap(
+                OVERFLOW_GOLDEN,
+                job_env,
+                "      CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: true\n",
+            ),
+        ),
+    ] {
+        assert_eq!(
+            overflow_check_problems("checks.yml", &text),
+            Vec::<String>::new(),
+            "LIB-QA-044: {what} has no problem"
+        );
+    }
+    assert_each_reported(
+        "LIB-QA-044",
+        |text| overflow_check_problems("checks.yml", text),
+        OVERFLOW_GOLDEN,
+        &[
+            (
+                "a release test without the variable",
+                swap(OVERFLOW_GOLDEN, job_env, ""),
+                "job `properties`",
+            ),
+            (
+                "the variable set to false",
+                swap(
+                    OVERFLOW_GOLDEN,
+                    job_env,
+                    "      CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: \"false\"\n",
+                ),
+                OVERFLOW_CHECKS,
+            ),
+            (
+                "the variable on another job only",
+                swap(
+                    &swap(OVERFLOW_GOLDEN, job_env, ""),
+                    "  fuzz:\n    runs-on: ubuntu-latest\n",
+                    "  fuzz:\n    runs-on: ubuntu-latest\n    env:\n      \
+                     CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: \"true\"\n",
+                ),
+                "job `properties`",
+            ),
+            (
+                "a release test given by -r",
+                swap(
+                    OVERFLOW_GOLDEN,
+                    "cargo test --workspace --all-features",
+                    "cargo test --workspace --all-features -r",
+                ),
+                "job `test`",
+            ),
+            (
+                "a release test given by --profile release",
+                swap(
+                    OVERFLOW_GOLDEN,
+                    "cargo test --workspace --all-features",
+                    "cargo test --profile release --workspace",
+                ),
+                "job `test`",
+            ),
+            (
+                "a fuzz run without the flag",
+                swap(
+                    OVERFLOW_GOLDEN,
+                    "xmi_read --debug-assertions corpus",
+                    "xmi_read corpus",
+                ),
+                "fuzz run xmi_read",
+            ),
+            (
+                "the flag after `--`, where libFuzzer reads it",
+                swap(
+                    OVERFLOW_GOLDEN,
+                    "xmi_read --debug-assertions corpus -- -max_total_time=60",
+                    "xmi_read corpus -- --debug-assertions -max_total_time=60",
+                ),
+                "fuzz run xmi_read",
+            ),
+            (
+                "a continued fuzz run without the flag",
+                swap(
+                    OVERFLOW_GOLDEN,
+                    "            --debug-assertions -- -max_total_time=30",
+                    "            -- -max_total_time=30",
+                ),
+                "fuzz run serde_records",
+            ),
+        ],
+    );
+    assert_eq!(
+        fuzz_run_problems(FUZZ_README, OVERFLOW_README),
+        Vec::<String>::new(),
+        "LIB-QA-044: a guide whose fuzz runs pass the flag has no problem"
+    );
+    assert_each_reported(
+        "LIB-QA-044",
+        |text| fuzz_run_problems(FUZZ_README, text),
+        OVERFLOW_README,
+        &[
+            (
+                "a fenced fuzz run without the flag",
+                swap(
+                    OVERFLOW_README,
+                    "  --debug-assertions -- -max_total_time=60",
+                    "  -- -max_total_time=60",
+                ),
+                "fuzz run xmi_read",
+            ),
+            (
+                "an inline fuzz run without the flag",
+                swap(
+                    OVERFLOW_README,
+                    "run --debug-assertions <target>",
+                    "run <target>",
+                ),
+                "fuzz run <target>",
             ),
         ],
     );

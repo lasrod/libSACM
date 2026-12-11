@@ -52,6 +52,11 @@ revoked.
 
 ## Steps
 
+**A minor release (X.Y.0) needs a security review first:** of the changes since the last
+review, recorded under `docs/security/` as `review-2026-12-10.md` is, with the threat model
+updated for what it finds. A change that adds a public input path, a new way for untrusted
+bytes or values to enter the library or the CLI, needs one too, before it is released.
+
 ### 1. Bump the version
 
 In the root `Cargo.toml`, set the same version in both places:
