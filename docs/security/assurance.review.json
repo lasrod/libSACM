@@ -4,9 +4,9 @@
   "sccgVersion": "0.11.0",
   "case": {
     "file": "assurance.sacm",
-    "digest": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1"
+    "digest": "sha256:dca0bdf2f66663d797de549924fe1d0427494752f60f6c33b92a60f401825b61"
   },
-  "savedAt": 1796857966059.0,
+  "savedAt": 1796906208512.0,
   "reviewers": [],
   "findings": [
     {
@@ -3172,7 +3172,7 @@
         "at": 1796831072419.0,
         "by": null
       },
-      "against": "sha256:855f1de400b245607c00a936388af5bdf364108439f31e4871162d7cafccf80d",
+      "against": null,
       "commands": [
         {
           "command": "add",
@@ -3404,7 +3404,7 @@
         "at": 1796831072419.0,
         "by": null
       },
-      "against": "sha256:855f1de400b245607c00a936388af5bdf364108439f31e4871162d7cafccf80d",
+      "against": null,
       "commands": [
         {
           "command": "add",
@@ -3486,7 +3486,7 @@
         "at": 1796831072419.0,
         "by": null
       },
-      "against": "sha256:855f1de400b245607c00a936388af5bdf364108439f31e4871162d7cafccf80d",
+      "against": null,
       "commands": [
         {
           "command": "add",
@@ -3892,7 +3892,7 @@
         "at": 1796831072419.0,
         "by": null
       },
-      "against": "sha256:855f1de400b245607c00a936388af5bdf364108439f31e4871162d7cafccf80d",
+      "against": null,
       "commands": [
         {
           "command": "add",
@@ -4254,7 +4254,7 @@
         "at": 1796831072419.0,
         "by": null
       },
-      "against": "sha256:855f1de400b245607c00a936388af5bdf364108439f31e4871162d7cafccf80d",
+      "against": null,
       "commands": [
         {
           "command": "add",
@@ -4617,7 +4617,9 @@
       "madeAt": 1796846042477.87,
       "editedAt": null,
       "status": {
-        "state": "open"
+        "state": "accepted",
+        "at": 1796903972577.0,
+        "by": null
       },
       "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
       "commands": [
@@ -4867,7 +4869,9 @@
       "madeAt": 1796846112937.038,
       "editedAt": null,
       "status": {
-        "state": "open"
+        "state": "accepted",
+        "at": 1796903972577.0,
+        "by": null
       },
       "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
       "commands": [
@@ -5211,7 +5215,9 @@
       "madeAt": 1796846287715.6133,
       "editedAt": null,
       "status": {
-        "state": "open"
+        "state": "accepted",
+        "at": 1796903972577.0,
+        "by": null
       },
       "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
       "commands": [
@@ -5357,7 +5363,9 @@
       "madeAt": 1796846402407.4043,
       "editedAt": null,
       "status": {
-        "state": "open"
+        "state": "accepted",
+        "at": 1796903972577.0,
+        "by": null
       },
       "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
       "commands": [
@@ -5565,7 +5573,9 @@
       "madeAt": 1796846451052.1416,
       "editedAt": null,
       "status": {
-        "state": "open"
+        "state": "accepted",
+        "at": 1796903972577.0,
+        "by": null
       },
       "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
       "commands": [
@@ -5839,6 +5849,2264 @@
       "client": "Claude Code",
       "after": "P9",
       "why": "Answers the R1 findings that the evidence was named but not located, and that it could change under the case: each Solution's location is now a GitHub link to its main file at commit c08dfef, so the evidence the case cites cannot drift."
+    },
+    {
+      "id": "P11",
+      "answers": null,
+      "by": null,
+      "madeAt": 1796903807265.7334,
+      "editedAt": 1796903977081.0,
+      "status": {
+        "state": "accepted",
+        "at": 1796903981267.0,
+        "by": null
+      },
+      "against": "sha256:24f4cc6025a9831746e67aa0d35399bc78d0a5d7fa3dd865cc0a11c2b2369ac5",
+      "commands": [
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_38",
+            "tagged_value_76",
+            "asserted_context_19"
+          ],
+          "kind": "Context",
+          "package": null,
+          "parent": "claim_1"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_76"
+          ],
+          "element": "artifact_reference_38",
+          "field": "Statement",
+          "language": "en",
+          "text": "Out of scope (docs/threat-model.md, Out of scope): signing or verifying SACM files; whether a case's claims are true; showing returned values safely (ids, names, message() and argument values are returned as written); the size of xmi::write's output; a length limit per value; and the test-support feature, which changes a Document without edit's checks and is for sacm's own tests."
+        },
+        {
+          "command": "add",
+          "created": [
+            "claim_35",
+            "tagged_value_77",
+            "asserted_context_20"
+          ],
+          "kind": "Assumption",
+          "package": null,
+          "parent": "claim_1"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_77"
+          ],
+          "element": "claim_35",
+          "field": "Statement",
+          "language": "en",
+          "text": "The dependencies on the input path are sound: roxmltree and memchr, which uses unsafe SIMD code, and serde with the serde feature. They are trusted, not linted; their advisories are checked on every pull request and daily, and fuzzing runs through them (LIB-QA-003, LIB-QA-032, LIB-SEC-004)."
+        },
+        {
+          "command": "add",
+          "created": [
+            "claim_36",
+            "tagged_value_78",
+            "asserted_context_21"
+          ],
+          "kind": "Assumption",
+          "package": null,
+          "parent": "claim_1"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_78"
+          ],
+          "element": "claim_36",
+          "field": "Statement",
+          "language": "en",
+          "text": "The calling application escapes the values it shows from an untrusted file (ids, names, message() and argument values), resolves and checks its own dependency versions, and does not turn on the test-support feature in production."
+        },
+        {
+          "command": "add",
+          "created": [
+            "claim_37",
+            "tagged_value_79",
+            "asserted_context_22"
+          ],
+          "kind": "Assumption",
+          "package": null,
+          "parent": "claim_1"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_79"
+          ],
+          "element": "claim_37",
+          "field": "Statement",
+          "language": "en",
+          "text": "GitHub, crates.io and Sigstore behave as documented, and the settings read on 2026-12-10 stay in place: 17 required checks on main with administrators bound, the release environment's required reviewer, the v* tag ruleset, trusted publishing only for both crates, and the code scanning ruleset (docs/security/review-2026-12-10.md, Settings checked)."
+        },
+        {
+          "command": "add",
+          "created": [
+            "claim_38",
+            "tagged_value_80",
+            "asserted_context_23"
+          ],
+          "kind": "Justification",
+          "package": null,
+          "parent": "argument_reasoning_1"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_80"
+          ],
+          "element": "claim_38",
+          "field": "Statement",
+          "language": "en",
+          "text": "The threat model states the security requirements (C2), and the four parts test them from four sides: the threats, the boundaries, the design and the implementation. They argue the code as it is, so the risk left and the handling of new vulnerabilities are argued on their own."
+        },
+        {
+          "command": "add",
+          "created": [
+            "claim_39",
+            "tagged_value_81"
+          ],
+          "kind": "Goal",
+          "package": null,
+          "parent": "argument_reasoning_1"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_81"
+          ],
+          "element": "claim_39",
+          "field": "Statement",
+          "language": "en",
+          "text": "The residual risk is known and stated: what is out of scope (C6), the five gaps of docs/security/owasp.md, the limits of the reviews (C4), and the follow-ups not yet done (docs/follow-ups.md)."
+        },
+        {
+          "command": "add",
+          "created": [
+            "claim_40",
+            "tagged_value_82"
+          ],
+          "kind": "Goal",
+          "package": null,
+          "parent": "argument_reasoning_1"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_82"
+          ],
+          "element": "claim_40",
+          "field": "Statement",
+          "language": "en",
+          "text": "A vulnerability found after a release is handled: SECURITY.md gives a private report path and a timeline, a daily job scans both lockfiles for new advisories, and an advisory is fixed, or ignored with its reason, within 14 days."
+        },
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_39",
+            "tagged_value_83",
+            "asserted_evidence_43"
+          ],
+          "kind": "Solution",
+          "package": null,
+          "parent": "claim_39"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_83"
+          ],
+          "element": "artifact_reference_39",
+          "field": "Statement",
+          "language": "en",
+          "text": "The OWASP mapping with its five accepted gaps, and the open follow-ups (docs/security/owasp.md, docs/follow-ups.md)."
+        },
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_40",
+            "tagged_value_84",
+            "asserted_evidence_44"
+          ],
+          "kind": "Solution",
+          "package": null,
+          "parent": "claim_40"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_84"
+          ],
+          "element": "artifact_reference_40",
+          "field": "Statement",
+          "language": "en",
+          "text": "The security policy and the daily advisory scan (SECURITY.md; .github/workflows/advisories.yml, LIB-QA-032)."
+        }
+      ],
+      "client": "Claude Code",
+      "why": "Answers R1's top-level findings: G1 is bounded to the requirements in C2, a commit and a stated scope (F3, F4); C1 matches what libSACM reads (F7); C4 shows every limit of the support (F5); A1 is split per trusted party, with memchr's unsafe code, the caller's duties and the repository settings stated (F10, F11, F59, F62); S1 gains a justification and branches for residual risk and vulnerability response (F12)."
+    },
+    {
+      "id": "P12",
+      "answers": null,
+      "by": null,
+      "madeAt": 1796903889443.0813,
+      "editedAt": 1796903983310.0,
+      "status": {
+        "state": "accepted",
+        "at": 1796903985855.0,
+        "by": null
+      },
+      "against": "sha256:d6a63609eaddd514c8f5932d884728106c184ab6234cf1e5e49e8d0dd711eebd",
+      "commands": [
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_41",
+            "tagged_value_85",
+            "asserted_context_24"
+          ],
+          "kind": "Context",
+          "package": null,
+          "parent": "claim_3"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_85"
+          ],
+          "element": "artifact_reference_41",
+          "field": "Statement",
+          "language": "en",
+          "text": "How the threats were found: from the OWASP XML Security, XXE Prevention and CI/CD guidance, SCVS and the ASVS chapters that apply (C5), then tested by the security reviews of 2026-12-07 and 2026-12-10 and by this case's Assurance Forge review. No formal STRIDE or data-flow analysis was done."
+        },
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_42",
+            "tagged_value_86",
+            "asserted_context_25"
+          ],
+          "kind": "Context",
+          "package": null,
+          "parent": "claim_4"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_86"
+          ],
+          "element": "artifact_reference_42",
+          "field": "Statement",
+          "language": "en",
+          "text": "Trust boundary: a place where data or code from a less trusted party enters libSACM or a release. docs/threat-model.md, Trust boundaries, names six."
+        },
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_43",
+            "tagged_value_87",
+            "asserted_evidence_45"
+          ],
+          "kind": "Solution",
+          "package": null,
+          "parent": "claim_7"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_87"
+          ],
+          "element": "artifact_reference_43",
+          "field": "Statement",
+          "language": "en",
+          "text": "Tests of LIB-SEC-007, LIB-SEC-011, LIB-SEC-022, LIB-SEC-023 and LIB-SEC-027: the binding, attribute, diagnostic and preserved-content budgets, and reads linear in attributes, proxy chains and namespace bindings (crates/sacm/tests/attribute_limit.rs, proxy_chain_time.rs, diagnostic_budget.rs, preserved_budget.rs, preserved_bindings_time.rs)."
+        },
+        {
+          "command": "add",
+          "created": [
+            "claim_41",
+            "tagged_value_88"
+          ],
+          "kind": "Goal",
+          "package": null,
+          "parent": "argument_reasoning_2"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_88"
+          ],
+          "element": "claim_41",
+          "field": "Statement",
+          "language": "en",
+          "text": "A reference in a document to another file (an href, a schemaLocation or an XInclude element) is kept as text and never fetched: the library opens no file and no connection."
+        },
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_44",
+            "tagged_value_89",
+            "asserted_evidence_46"
+          ],
+          "kind": "Solution",
+          "package": null,
+          "parent": "claim_41"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_89"
+          ],
+          "element": "artifact_reference_44",
+          "field": "Statement",
+          "language": "en",
+          "text": "Tests of LIB-SEC-021: an XInclude element is kept as preserved content and nothing is included (crates/sacm/tests/xinclude.rs); ADR 0040 keeps hrefs as text."
+        },
+        {
+          "command": "connect",
+          "created": [
+            "asserted_evidence_47"
+          ],
+          "element": "artifact_reference_18",
+          "to": "claim_41"
+        },
+        {
+          "command": "add",
+          "created": [
+            "claim_42",
+            "tagged_value_90"
+          ],
+          "kind": "Goal",
+          "package": null,
+          "parent": "argument_reasoning_2"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_90"
+          ],
+          "element": "claim_42",
+          "field": "Statement",
+          "language": "en",
+          "text": "JSON records are read from a closed set of types, a Document cannot be deserialized, and a deserialized edit operation is checked exactly as a constructed one."
+        },
+        {
+          "command": "move",
+          "created": [],
+          "element": "artifact_reference_12",
+          "to": "claim_42"
+        },
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_45",
+            "tagged_value_91",
+            "asserted_evidence_48"
+          ],
+          "kind": "Solution",
+          "package": null,
+          "parent": "claim_9"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_91"
+          ],
+          "element": "artifact_reference_45",
+          "field": "Statement",
+          "language": "en",
+          "text": "The 2026-12-10 security review read the CLI's file handling: only the named input and output, and the temporary file beside an output, are opened (docs/security/review-2026-12-10.md, Checked and found sound)."
+        },
+        {
+          "command": "add",
+          "created": [
+            "claim_43",
+            "tagged_value_92"
+          ],
+          "kind": "Goal",
+          "package": null,
+          "parent": "argument_reasoning_2"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_92"
+          ],
+          "element": "claim_43",
+          "field": "Statement",
+          "language": "en",
+          "text": "A change reaches main only through a pull request that passes the 17 required checks, administrators included; no approving review is required."
+        },
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_46",
+            "tagged_value_93",
+            "asserted_evidence_49"
+          ],
+          "kind": "Solution",
+          "package": null,
+          "parent": "claim_43"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_93"
+          ],
+          "element": "artifact_reference_46",
+          "field": "Statement",
+          "language": "en",
+          "text": "Branch protection as read on 2026-12-10 and the project's merge rules (docs/security/review-2026-12-10.md, Settings checked; GOVERNANCE.md)."
+        }
+      ],
+      "client": "Claude Code",
+      "why": "Answers R1's threat-model and trust-boundary findings: G2 claims the threats are identified, with how they were found stated (F21, F22, F25); the threat model now names its trust boundaries and S2 argues over all six, including code reaching main and references to other files (F1, F2, F8); G6 to G9 are bounded to what their evidence shows, split where they joined unrelated properties, and cite the missing rows (F6, F9, F15 to F17, F39 to F41, F51, F52, F55, F61, F68, F69)."
+    },
+    {
+      "id": "P13",
+      "answers": null,
+      "by": null,
+      "madeAt": 1796903925788.8906,
+      "editedAt": null,
+      "status": {
+        "state": "rejected",
+        "at": 1796903993852.0,
+        "by": null,
+        "note": null
+      },
+      "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
+      "commands": [
+        {
+          "command": "add",
+          "created": [
+            "claim_32",
+            "tagged_value_71",
+            "asserted_context_14"
+          ],
+          "kind": "Justification",
+          "package": null,
+          "parent": "argument_reasoning_3"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_71"
+          ],
+          "element": "claim_32",
+          "field": "Statement",
+          "language": "en",
+          "text": "The other three principles are met without goals of their own. Separation of privilege: a change reaches main only through required checks, and a release needs a signed tag on main and the maintainer's approval (argued under G3, at the boundaries for code reaching main and the release chain). Least common mechanism: the library keeps no mutable state shared between callers; its statics are constant diagnostic templates, and its one thread-local counter exists only with the test-support feature. Psychological acceptability: a caller who sets nothing gets the safe behaviour (G10)."
+        },
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_36",
+            "tagged_value_72",
+            "asserted_context_15"
+          ],
+          "kind": "Context",
+          "package": null,
+          "parent": "argument_reasoning_3"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_72"
+          ],
+          "element": "artifact_reference_36",
+          "field": "Statement",
+          "language": "en",
+          "text": "Saltzer and Schroeder, The Protection of Information in Computer Systems (1975): economy of mechanism, fail-safe defaults, complete mediation, open design, separation of privilege, least privilege, least common mechanism and psychological acceptability, read for a library and its command-line tool rather than an operating system."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "argument_reasoning_3",
+          "field": "Statement",
+          "language": "en",
+          "text": "Argument over Saltzer and Schroeder's eight secure design principles: five are argued as goals below, and the other three are judged in the justification."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_11",
+          "field": "Statement",
+          "language": "en",
+          "text": "Fail-safe defaults: the library reads and writes strictly unless the caller asks for tolerant, refuses any DOCTYPE in both modes, and reads and validates with its resource limits on. The CLI's roundtrip and convert read tolerantly by default (ADR 0023), but refuse to write a document that would lose preserved content."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_16",
+          "field": "Statement",
+          "language": "en",
+          "text": "ADR 0022 amendment 3 (reading defaults to strict) and the tests of LIB-API-020 and LIB-COMPAT-001 (crates/sacm/tests/load_and_save_modes.rs)."
+        },
+        {
+          "command": "connect",
+          "created": [
+            "asserted_evidence_37"
+          ],
+          "element": "artifact_reference_7",
+          "to": "claim_11"
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_12",
+          "field": "Statement",
+          "language": "en",
+          "text": "Economy of mechanism: one XML parser (roxmltree) and a small dependency tree, from crates.io only. With all its features the library depends on 9 other crates, serde and its derive macros among them; the CLI depends on 24 (cargo tree, Cargo.lock at commit c08dfef)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_17",
+          "field": "Statement",
+          "language": "en",
+          "text": "cargo-deny on every pull request and daily: crates.io as the only registry, no git sources, allowed licences only, and no crate with a known advisory (LIB-QA-003; deny.toml). It polices where dependencies come from, not how many there are."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_13",
+          "field": "Statement",
+          "language": "en",
+          "text": "Least privilege: the library's own code calls no file, network, socket, process, thread, clock or environment API (its dependencies are trusted under the assumption on dependencies); the CLI opens only the files its arguments name; CI workflow tokens are read-only by default."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_18",
+          "field": "Statement",
+          "language": "en",
+          "text": "Clippy's platform deny-list for the library's code: file, network, socket, process, thread, clock and environment APIs, the Unix and Windows symlink calls included, checked to hold on every platform (LIB-QA-017, LIB-QA-027, LIB-SEC-025; clippy.toml, xtask/tests/repo_checks.rs)."
+        },
+        {
+          "command": "connect",
+          "created": [
+            "asserted_evidence_38"
+          ],
+          "element": "artifact_reference_13",
+          "to": "claim_13"
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_14",
+          "field": "Statement",
+          "language": "en",
+          "text": "Complete mediation: with the test-support feature off, the only public ways to change a document's content are edit::apply, apply_preview, batch and apply_all; each checks the whole operation before it changes anything, and a refused operation changes nothing."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_22",
+          "field": "Statement",
+          "language": "en",
+          "text": "The public repository at commit c08dfef: LICENSE (MIT), GOVERNANCE.md, docs/threat-model.md, docs/adr/ and docs/verification/."
+        }
+      ],
+      "client": "Claude Code",
+      "after": "P12",
+      "why": "Answers the R1 findings on S3 and G10 to G14: S3 now names all eight Saltzer and Schroeder principles and says how the three not argued as goals are handled; G10 matches ADR 0022 amendment 3 and the CLI's tolerant default; G11 gives counts from cargo tree instead of \"few\"; G12 and Sn14 claim only the library's own code and cite the platform deny-list without the wasm build; G13 names the public mutators; Sn18 names files."
+    },
+    {
+      "id": "P14",
+      "answers": null,
+      "by": null,
+      "madeAt": 1796903925929.9543,
+      "editedAt": null,
+      "status": {
+        "state": "rejected",
+        "at": 1796903998669.0,
+        "by": null,
+        "note": null
+      },
+      "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
+      "commands": [
+        {
+          "command": "setText",
+          "created": [],
+          "element": "argument_reasoning_4",
+          "field": "Statement",
+          "language": "en",
+          "text": "Argument over the weakness classes of the CWE Top 25 (2024) that apply to a Rust library that parses untrusted files, and to its command-line tool: one goal per class or group of classes; the classes that cannot apply are named in the justification."
+        },
+        {
+          "command": "add",
+          "created": [
+            "claim_33",
+            "tagged_value_73",
+            "asserted_context_16"
+          ],
+          "kind": "Justification",
+          "package": null,
+          "parent": "argument_reasoning_4"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_73"
+          ],
+          "element": "claim_33",
+          "field": "Statement",
+          "language": "en",
+          "text": "Classes of the CWE Top 25 (2024) that cannot apply: cross-site scripting, SQL injection, cross-site request forgery, unrestricted upload, missing or improper authentication and authorization, improper privilege management and hard-coded credentials (CWE-79, 89, 352, 434, 287, 306, 862, 863, 269, 798) need a server, a database or accounts, and libSACM has none; OS command and code injection (CWE-77, 78, 94) need a call that runs commands or code, and the library makes none (G12); NULL pointer dereference (CWE-476) cannot happen in safe Rust; exposure of sensitive information (CWE-200): libSACM holds no secrets. Server-side request forgery (CWE-918) is argued with references to other files, path traversal (CWE-22) with the CLI's files."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_16",
+          "field": "Statement",
+          "language": "en",
+          "text": "Memory-safety weaknesses (CWE-787, 125, 119, 416) are excluded from libSACM's own code, which has no unsafe code; the dependencies on the input path are trusted under A2."
+        },
+        {
+          "command": "connect",
+          "created": [
+            "asserted_context_17"
+          ],
+          "element": "claim_23",
+          "to": "claim_16"
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_17",
+          "field": "Statement",
+          "language": "en",
+          "text": "Input cannot make the library panic (CWE-20): eight clippy lints deny the panicking constructs in its code, with one expect whose invariant is named; panics no lint can see, such as arithmetic overflow, are searched for by fuzzing."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_25",
+          "field": "Statement",
+          "language": "en",
+          "text": "Clippy denies unwrap, expect, panic!, unreachable!, todo!, unimplemented!, indexing and string slicing in the library's code outside tests; the one exception, an expect in edit/plan.rs, names its invariant (LIB-QA-026; crates/sacm/src/lib.rs, xtask/tests/repo_checks.rs)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_19",
+          "field": "Statement",
+          "language": "en",
+          "text": "Uncontrolled resource consumption (CWE-400) is bounded: reads stop at their limits, validation output at its limit, and edits and reads of preserved content cost time that grows with what they touch, also on inputs built for the worst case. The two costs the threat model accepts (LIB-SEC-015) are stated in the residual risk."
+        },
+        {
+          "command": "connect",
+          "created": [
+            "asserted_evidence_39"
+          ],
+          "element": "artifact_reference_32",
+          "to": "claim_19"
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_20",
+          "field": "Statement",
+          "language": "en",
+          "text": "Text from a document cannot inject control or format characters (CWE-150) into what the library's Display implementations and the CLI print; values the library returns as plain strings are the caller's to escape (A3)."
+        },
+        {
+          "command": "connect",
+          "created": [
+            "asserted_context_18"
+          ],
+          "element": "claim_24",
+          "to": "claim_20"
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_21",
+          "field": "Statement",
+          "language": "en",
+          "text": "Dependencies with known vulnerabilities (CWE-1395) are not shipped in what libSACM builds: Cargo.lock is checked for advisories on every pull request, Cargo.lock and fuzz/Cargo.lock daily (LIB-QA-032), each release's SBOMs are scanned, and the CLI installs with --locked. A crate that depends on sacm resolves its own versions and checks its own lockfile."
+        },
+        {
+          "command": "connect",
+          "created": [
+            "asserted_evidence_40"
+          ],
+          "element": "artifact_reference_29",
+          "to": "claim_21"
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_22",
+          "field": "Statement",
+          "language": "en",
+          "text": "Weaknesses the goals above do not name are searched for on every pull request by CodeQL, with the extended security queries and local sources (arguments, files, environment) as threat sources, and by zizmor on the workflows; a code-scanning ruleset blocks a merge with an alert of high severity or error level."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_26",
+          "field": "Statement",
+          "language": "en",
+          "text": "CodeQL (Rust, Python and Actions; security-extended queries; threat-models local) and zizmor, both required checks, and the code-scanning ruleset on main (LIB-QA-028, LIB-QA-029; .github/workflows/codeql.yml; docs/security/review-2026-12-10.md, Settings checked)."
+        },
+        {
+          "command": "add",
+          "created": [
+            "claim_34",
+            "tagged_value_74"
+          ],
+          "kind": "Goal",
+          "package": null,
+          "parent": "argument_reasoning_4"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_74"
+          ],
+          "element": "claim_34",
+          "field": "Statement",
+          "language": "en",
+          "text": "Integer overflow (CWE-190) on input is found rather than left silent: the read limits keep counts and sizes small, and the debug test builds and the fuzz builds run with overflow checks on, so an overflow on a tested or fuzzed input fails the run."
+        },
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_37",
+            "tagged_value_75",
+            "asserted_evidence_41"
+          ],
+          "kind": "Solution",
+          "package": null,
+          "parent": "claim_34"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_75"
+          ],
+          "element": "artifact_reference_37",
+          "field": "Statement",
+          "language": "en",
+          "text": "The fuzz jobs build with cargo-fuzz 0.13.2 without -O, which turns on debug assertions and overflow checks, and the test jobs run cargo test in the debug profile (.github/workflows/ci.yml, .github/workflows/fuzz.yml; LIB-SEC-004)."
+        },
+        {
+          "command": "connect",
+          "created": [
+            "asserted_evidence_42"
+          ],
+          "element": "artifact_reference_7",
+          "to": "claim_34"
+        },
+        {
+          "command": "connect",
+          "created": [],
+          "element": "claim_30",
+          "to": "argument_reasoning_4"
+        },
+        {
+          "command": "connect",
+          "created": [],
+          "element": "claim_29",
+          "to": "argument_reasoning_4"
+        },
+        {
+          "command": "connect",
+          "created": [],
+          "element": "claim_9",
+          "to": "argument_reasoning_4"
+        }
+      ],
+      "client": "Claude Code",
+      "after": "P13",
+      "why": "Answers the R1 findings on S4 and G15 to G21: S4 now names its catalogue (the CWE Top 25, 2024) and the justification says why the other classes cannot apply; the missing classes get goals (integer overflow) or are joined from the trust-boundary argument (deserialization, references to other files, the CLI's files); G16, G18 and G19 are bounded to what the evidence shows; G15 and G19 rest on the assumptions A2 and A3; G20 and G21 name the lockfiles and the code-scanning ruleset."
+    },
+    {
+      "id": "P15",
+      "answers": null,
+      "by": null,
+      "madeAt": 1796904026860.4917,
+      "editedAt": null,
+      "status": {
+        "state": "accepted",
+        "at": 1796904972775.0,
+        "by": null
+      },
+      "against": "sha256:643adac978ac14927c5aaf9d3e62170c93b2cd814cf51494766978b26c49089f",
+      "commands": [
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_9",
+          "field": "Statement",
+          "language": "en",
+          "text": "W3C XML Conformance Test Suite 20130923 in CI: each of the 1,017 selected not-well-formed cases of XML 1.0 (fifth edition) and Namespaces 1.0 is refused without a panic; 484 are excluded by name: 309 for earlier editions only, 172 for XML 1.1 or Namespaces 1.1, and 3 Namespaces 1.0 cases, each with its reason (LIB-SEC-006, crates/sacm/tests/w3c_xml_conformance.rs). Hostile input that ends in a refusal, for G6."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_8",
+          "field": "Statement",
+          "language": "en",
+          "text": "Fuzzing (LIB-SEC-004, LIB-QA-040): two targets, xmi_read and serde_records. Each pull request that changes code runs them for 60 s and 30 s as a required check; a weekly run gives each 20 minutes and is advisory. Inputs are capped at 64 KiB and 16 KiB, so fuzzing does not reach the read limits; the limit tests do (Sn3). Each crash found becomes a regression test (fuzz/, crates/sacm/tests/fuzz_regressions.rs)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_17",
+          "field": "Statement",
+          "language": "en",
+          "text": "Input is guarded against making the library panic (CWE-20): eight clippy lints deny the main panicking constructs in its code, with one expect whose invariant is named; panics the lints cannot see, such as arithmetic overflow or a panic inside a dependency, are searched for by fuzzing, and each crash found is fixed and kept as a regression test. This lowers the chance of a panic; it does not prove there is none."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_10",
+          "field": "Statement",
+          "language": "en",
+          "text": "Each version from 0.5.3 on crates.io was built by the release workflow from a signed v* tag on main, after the maintainer approved the release environment; from the next release the workflow also checks that the tag's required checks passed. Versions 0.1.0 to 0.5.2 were published by hand, before the workflow existed. docs/releasing.md keeps a break-glass path that publishes by hand, without SBOMs or provenance, only after Trusted Publishing only is turned off; no release has used it."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_25",
+          "field": "Statement",
+          "language": "en",
+          "text": "Clippy denies unwrap, expect, panic!, unreachable!, todo!, unimplemented!, indexing and string slicing in the library's code outside tests; the one exception, an expect in edit/plan.rs, names its invariant (LIB-QA-026; crates/sacm/src/lib.rs, xtask/tests/repo_checks.rs). The lints bind where clippy runs: CI's clippy job with -D warnings, a required check. They cover the sacm library, not the CLI or the dependencies."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_17",
+          "field": "Statement",
+          "language": "en",
+          "text": "cargo-deny on every pull request and daily: crates.io as the only registry, no git sources, allowed licences only, and no crate with a known advisory (LIB-QA-003 on every pull request, LIB-QA-032 daily; deny.toml, .github/workflows/advisories.yml). It polices where dependencies come from, not how many there are."
+        },
+        {
+          "command": "connect",
+          "created": [
+            "asserted_evidence_50"
+          ],
+          "element": "artifact_reference_15",
+          "to": "claim_21"
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_16",
+          "field": "Statement",
+          "language": "en",
+          "text": "ADR 0022 amendment 3 (reading defaults to strict) and the tests of LIB-API-020 and LIB-COMPAT-001 for reading and LIB-COMPAT-007 for writing (crates/sacm/tests/load_and_save_modes.rs)."
+        },
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_47",
+            "tagged_value_94",
+            "asserted_evidence_51"
+          ],
+          "kind": "Solution",
+          "package": null,
+          "parent": "claim_12"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_94"
+          ],
+          "element": "artifact_reference_47",
+          "field": "Statement",
+          "language": "en",
+          "text": "The manifests and Cargo.lock at commit c08dfef: the library's and the CLI's direct dependencies and the whole resolved tree (Cargo.toml, crates/sacm/Cargo.toml, crates/sacm-cli/Cargo.toml, Cargo.lock)."
+        },
+        {
+          "command": "setEvidenceLocation",
+          "created": [
+            "resource_29"
+          ],
+          "evidence": "artifact_reference_47",
+          "language": "en",
+          "newPackageName": "Evidence",
+          "resource": null,
+          "text": "https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/Cargo.lock"
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_30",
+          "field": "Statement",
+          "language": "en",
+          "text": "How the threats were found: from the OWASP XML Security, XXE Prevention and CI/CD guidance, SCVS and the ASVS chapters that apply (C5), then tested by the security reviews of 2026-12-07 and 2026-12-10 and by this case's Assurance Forge review. No formal STRIDE or data-flow analysis was done. The model is reviewed again before each minor release and whenever a new public input path is added (docs/releasing.md, Steps; the maintainer, 2026-12-10)."
+        }
+      ],
+      "client": "Claude Code",
+      "why": "Answers the R1 findings P6 to P10 leave open: Sn5 states the conformance selection (F33); Sn4 the fuzzing's run lengths, input caps and required check (F30, F16, F64); G16 claims what lints and fuzzing show, not that no panic exists (F63, F65); G9 names the break-glass path (F61); Sn20 the CI clippy job and the lints' reach (F66); Sn13 the daily row LIB-QA-032, and Sn11 under G20 (F78); Sn12 the write default's row (F28); G11 gets the manifests and Cargo.lock as its evidence (F32); G2's context says when the threat model is reviewed again (F22)."
+    },
+    {
+      "id": "P16",
+      "answers": null,
+      "by": null,
+      "madeAt": 1796904058771.2156,
+      "editedAt": null,
+      "status": {
+        "state": "accepted",
+        "at": 1796904978358.0,
+        "by": null
+      },
+      "against": "sha256:2779e42157092706ad91cdd1c1a4b696e06365602ce772fb3ab671364a1d2962",
+      "commands": [
+        {
+          "command": "move",
+          "created": [],
+          "element": "artifact_reference_12",
+          "to": "claim_30"
+        },
+        {
+          "command": "removeLine",
+          "created": [],
+          "from": "claim_41",
+          "relationship": "asserted_evidence_47",
+          "to": "artifact_reference_18"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "artifact_reference_39"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "artifact_reference_40"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "artifact_reference_43"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "artifact_reference_44"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "artifact_reference_45"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "artifact_reference_46"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "artifact_reference_38"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "artifact_reference_41"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "artifact_reference_42"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "claim_35"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "claim_36"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "claim_37"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "claim_38"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "claim_39"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "claim_40"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "claim_41"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "claim_42"
+        },
+        {
+          "command": "remove",
+          "created": [],
+          "element": "claim_43"
+        }
+      ],
+      "client": "Claude Code",
+      "why": "Cleanup: P11 and P12 re-filed P6 and P7, which were already accepted, so accepting them added a second copy of each node they create. This removes those copies (C10, A5-A7, J4, G28, G29, Sn29, Sn30 from P11; C11, C12, Sn31, G30, Sn32, G31, Sn33, G32, Sn34 from P12) and moves Sn8, the serde tests, back under G25 (claim_30), where P7 put it."
+    },
+    {
+      "id": "P17",
+      "answers": null,
+      "by": null,
+      "madeAt": 1796904761163.9954,
+      "editedAt": null,
+      "status": {
+        "state": "rejected",
+        "at": 1796904991289.0,
+        "by": null,
+        "note": null
+      },
+      "against": "sha256:643adac978ac14927c5aaf9d3e62170c93b2cd814cf51494766978b26c49089f",
+      "commands": [
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_1",
+          "field": "Statement",
+          "language": "en",
+          "text": "libSACM at commit c08dfef meets its security requirements (C2) for its intended use (C1), within the scope in C6."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_1",
+          "field": "Statement",
+          "language": "en",
+          "text": "Intended use: applications and the sacm CLI read and edit SACM 2.3 files that other people wrote."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_2",
+          "field": "Statement",
+          "language": "en",
+          "text": "Security requirements: the threat model, mapped to OWASP guidance (C5)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_4",
+          "field": "Statement",
+          "language": "en",
+          "text": "Limits: the security reviews and this case were made by AI agents; no independent human has reviewed the code."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_27",
+          "field": "Statement",
+          "language": "en",
+          "text": "Out of scope: what the threat model lists as out of scope."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_23",
+          "field": "Statement",
+          "language": "en",
+          "text": "The dependencies on the input path are sound."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_24",
+          "field": "Statement",
+          "language": "en",
+          "text": "The calling application escapes the text it shows from untrusted files and manages its own dependencies."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_25",
+          "field": "Statement",
+          "language": "en",
+          "text": "GitHub, crates.io and Sigstore behave as documented, and the repository settings recorded on 2026-12-10 stay in place."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "argument_reasoning_1",
+          "field": "Statement",
+          "language": "en",
+          "text": "Argument over the four parts of a security assurance case (C3), then over the residual risk and the response to new vulnerabilities."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_3",
+          "field": "Statement",
+          "language": "en",
+          "text": "OpenSSF Best Practices, silver criterion assurance_case."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_26",
+          "field": "Statement",
+          "language": "en",
+          "text": "The four parts argue the code as it is; what they leave is argued separately."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_3",
+          "field": "Statement",
+          "language": "en",
+          "text": "The threats to libSACM are identified in its threat model, and the model is kept current."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_30",
+          "field": "Statement",
+          "language": "en",
+          "text": "The threats were derived from OWASP guidance (C5) and tested by security reviews; the model is reviewed again before each minor release and for each new input path."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_5",
+          "field": "Statement",
+          "language": "en",
+          "text": "Threat model."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_6",
+          "field": "Statement",
+          "language": "en",
+          "text": "Security review records."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_4",
+          "field": "Statement",
+          "language": "en",
+          "text": "Each trust boundary is identified and defended."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_31",
+          "field": "Statement",
+          "language": "en",
+          "text": "Trust boundary: where data or code from a less trusted party enters libSACM or a release."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "argument_reasoning_2",
+          "field": "Statement",
+          "language": "en",
+          "text": "Argument over the trust boundaries the threat model names."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_7",
+          "field": "Statement",
+          "language": "en",
+          "text": "Untrusted XMI input is refused or read within bounded resources, and never resolves an external entity."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_7",
+          "field": "Statement",
+          "language": "en",
+          "text": "Input refusal and read limit tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_8",
+          "field": "Statement",
+          "language": "en",
+          "text": "Fuzzing and its regression tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_9",
+          "field": "Statement",
+          "language": "en",
+          "text": "W3C XML conformance test results."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_10",
+          "field": "Statement",
+          "language": "en",
+          "text": "Validation and edit cost tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_32",
+          "field": "Statement",
+          "language": "en",
+          "text": "Resource budget tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_8",
+          "field": "Statement",
+          "language": "en",
+          "text": "What the library displays cannot carry control characters from a document."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_11",
+          "field": "Statement",
+          "language": "en",
+          "text": "Display escaping tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_9",
+          "field": "Statement",
+          "language": "en",
+          "text": "The CLI touches only the files it is given, and replaces an output safely."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_13",
+          "field": "Statement",
+          "language": "en",
+          "text": "CLI hardening tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_34",
+          "field": "Statement",
+          "language": "en",
+          "text": "Security review of the CLI's file handling."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_10",
+          "field": "Statement",
+          "language": "en",
+          "text": "Every release from 0.5.3 on is built by the approved release workflow from a signed tag on main."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_14",
+          "field": "Statement",
+          "language": "en",
+          "text": "Release workflow checks."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_15",
+          "field": "Statement",
+          "language": "en",
+          "text": "Release 0.7.0 evidence record."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_29",
+          "field": "Statement",
+          "language": "en",
+          "text": "References to other files are kept as text and never followed."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_33",
+          "field": "Statement",
+          "language": "en",
+          "text": "XInclude tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_18",
+          "field": "Statement",
+          "language": "en",
+          "text": "Deny-list of I/O APIs for the library's code."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_30",
+          "field": "Statement",
+          "language": "en",
+          "text": "JSON input cannot create a document or bypass the checks on edits."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_12",
+          "field": "Statement",
+          "language": "en",
+          "text": "Serde tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_31",
+          "field": "Statement",
+          "language": "en",
+          "text": "Changes reach main only through pull requests that pass the required checks."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_35",
+          "field": "Statement",
+          "language": "en",
+          "text": "Branch protection settings."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "argument_reasoning_3",
+          "field": "Statement",
+          "language": "en",
+          "text": "Argument over Saltzer and Schroeder's secure design principles (C9)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_32",
+          "field": "Statement",
+          "language": "en",
+          "text": "Separation of privilege, least common mechanism and psychological acceptability need no goals of their own: G26 and G9 cover the first, the library shares no mutable state, and its defaults are safe (G10)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_36",
+          "field": "Statement",
+          "language": "en",
+          "text": "Saltzer and Schroeder, The Protection of Information in Computer Systems (1975)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_11",
+          "field": "Statement",
+          "language": "en",
+          "text": "Fail-safe defaults: by default the library is strict and its resource limits are on."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_16",
+          "field": "Statement",
+          "language": "en",
+          "text": "Load and save mode tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_12",
+          "field": "Statement",
+          "language": "en",
+          "text": "Economy of mechanism: one XML parser and a small dependency tree, from crates.io only."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_17",
+          "field": "Statement",
+          "language": "en",
+          "text": "Dependency policy (cargo-deny)."
+        },
+        {
+          "command": "add",
+          "created": [
+            "artifact_reference_47",
+            "tagged_value_94",
+            "asserted_evidence_50"
+          ],
+          "kind": "Solution",
+          "package": null,
+          "parent": "claim_12"
+        },
+        {
+          "command": "setText",
+          "created": [
+            "description_94"
+          ],
+          "element": "artifact_reference_47",
+          "field": "Statement",
+          "language": "en",
+          "text": "Manifests and lockfile."
+        },
+        {
+          "command": "setEvidenceLocation",
+          "created": [
+            "resource_29"
+          ],
+          "evidence": "artifact_reference_47",
+          "language": "en",
+          "newPackageName": "Evidence",
+          "resource": null,
+          "text": "https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/Cargo.lock"
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_13",
+          "field": "Statement",
+          "language": "en",
+          "text": "Least privilege: the library does no I/O, the CLI opens only the files it is given, and CI tokens are read-only."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_19",
+          "field": "Statement",
+          "language": "en",
+          "text": "Workflow supply-chain checks."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_14",
+          "field": "Statement",
+          "language": "en",
+          "text": "Complete mediation: every change to a document is checked first, and a refused change leaves it unchanged."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_20",
+          "field": "Statement",
+          "language": "en",
+          "text": "Edit atomicity tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_21",
+          "field": "Statement",
+          "language": "en",
+          "text": "Property tests of edits and round trips."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_15",
+          "field": "Statement",
+          "language": "en",
+          "text": "Open design: security does not rest on secrecy."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_22",
+          "field": "Statement",
+          "language": "en",
+          "text": "The public repository."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "argument_reasoning_4",
+          "field": "Statement",
+          "language": "en",
+          "text": "Argument over the CWE Top 25 (2024) weakness classes that apply to libSACM."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_23",
+          "field": "Statement",
+          "language": "en",
+          "text": "OWASP mapping."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_33",
+          "field": "Statement",
+          "language": "en",
+          "text": "The other Top 25 classes need a server, a database, accounts or running code, and libSACM has none of these."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_16",
+          "field": "Statement",
+          "language": "en",
+          "text": "Memory-safety weaknesses are excluded: libSACM has no unsafe code."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_24",
+          "field": "Statement",
+          "language": "en",
+          "text": "Forbid of unsafe code, checked by a test."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_17",
+          "field": "Statement",
+          "language": "en",
+          "text": "Panics on input are prevented by lints and searched for by fuzzing (CWE-20)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_25",
+          "field": "Statement",
+          "language": "en",
+          "text": "Panic lints."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_18",
+          "field": "Statement",
+          "language": "en",
+          "text": "XML external entities and entity expansion are impossible."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_19",
+          "field": "Statement",
+          "language": "en",
+          "text": "Resource consumption is bounded (CWE-400)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_20",
+          "field": "Statement",
+          "language": "en",
+          "text": "Control characters cannot be injected into output (CWE-150)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_21",
+          "field": "Statement",
+          "language": "en",
+          "text": "Dependencies with known vulnerabilities are not shipped (CWE-1395)."
+        },
+        {
+          "command": "connect",
+          "created": [
+            "asserted_evidence_51"
+          ],
+          "element": "artifact_reference_15",
+          "to": "claim_21"
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_22",
+          "field": "Statement",
+          "language": "en",
+          "text": "Other weaknesses are searched for by static analysis on every pull request."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_26",
+          "field": "Statement",
+          "language": "en",
+          "text": "Static analysis configuration."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_34",
+          "field": "Statement",
+          "language": "en",
+          "text": "Integer overflow on input fails tests and fuzzing instead of passing silently (CWE-190)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_37",
+          "field": "Statement",
+          "language": "en",
+          "text": "Test and fuzz build profiles."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_27",
+          "field": "Statement",
+          "language": "en",
+          "text": "The residual risk is known and stated."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_28",
+          "field": "Statement",
+          "language": "en",
+          "text": "Accepted gaps and open follow-ups."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_28",
+          "field": "Statement",
+          "language": "en",
+          "text": "Vulnerabilities found after a release are handled."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_29",
+          "field": "Statement",
+          "language": "en",
+          "text": "Security policy and daily advisory scan."
+        }
+      ],
+      "client": "Claude Code",
+      "after": "P16",
+      "why": "Brings the case back to the level of the argument (the maintainer, 2026-12-10): each goal is one claim and each Solution names its work product, linked at a pinned commit. Counts, file lists, row ids and mechanisms are left to those work products (the threat model, the review records, the tests). It replaces P15 and keeps only P15's structural changes: Sn11 also supports G20, and the dependency manifests become G11's evidence."
+    },
+    {
+      "id": "P18",
+      "answers": null,
+      "by": null,
+      "madeAt": 1796905054095.7097,
+      "editedAt": null,
+      "status": {
+        "state": "accepted",
+        "at": 1796905059248.0,
+        "by": null
+      },
+      "against": "sha256:7a6a72d4c7cb31eda39c79d203a440bea155a95f56cc8ddb16989db6682043fa",
+      "commands": [
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_1",
+          "field": "Statement",
+          "language": "en",
+          "text": "libSACM at commit c08dfef meets its security requirements (C2) for its intended use (C1), within the scope in C6."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_1",
+          "field": "Statement",
+          "language": "en",
+          "text": "Intended use: applications and the sacm CLI read and edit SACM 2.3 files that other people wrote."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_2",
+          "field": "Statement",
+          "language": "en",
+          "text": "Security requirements: the threat model, mapped to OWASP guidance (C5)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_4",
+          "field": "Statement",
+          "language": "en",
+          "text": "Limits: the security reviews and this case were made by AI agents; no independent human has reviewed the code."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_27",
+          "field": "Statement",
+          "language": "en",
+          "text": "Out of scope: what the threat model lists as out of scope."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_23",
+          "field": "Statement",
+          "language": "en",
+          "text": "The dependencies on the input path are sound."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_24",
+          "field": "Statement",
+          "language": "en",
+          "text": "The calling application escapes the text it shows from untrusted files and manages its own dependencies."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_25",
+          "field": "Statement",
+          "language": "en",
+          "text": "GitHub, crates.io and Sigstore behave as documented, and the repository settings recorded on 2026-12-10 stay in place."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "argument_reasoning_1",
+          "field": "Statement",
+          "language": "en",
+          "text": "Argument over the four parts of a security assurance case (C3), then over the residual risk and the response to new vulnerabilities."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_3",
+          "field": "Statement",
+          "language": "en",
+          "text": "OpenSSF Best Practices, silver criterion assurance_case."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_26",
+          "field": "Statement",
+          "language": "en",
+          "text": "The four parts argue the code as it is; what they leave is argued separately."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_3",
+          "field": "Statement",
+          "language": "en",
+          "text": "The threats to libSACM are identified in its threat model, and the model is kept current."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_30",
+          "field": "Statement",
+          "language": "en",
+          "text": "The threats were derived from OWASP guidance (C5) and tested by security reviews; the model is reviewed again before each minor release and for each new input path."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_5",
+          "field": "Statement",
+          "language": "en",
+          "text": "Threat model."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_6",
+          "field": "Statement",
+          "language": "en",
+          "text": "Security review records."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_4",
+          "field": "Statement",
+          "language": "en",
+          "text": "Each trust boundary is identified and defended."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_31",
+          "field": "Statement",
+          "language": "en",
+          "text": "Trust boundary: where data or code from a less trusted party enters libSACM or a release."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "argument_reasoning_2",
+          "field": "Statement",
+          "language": "en",
+          "text": "Argument over the trust boundaries the threat model names."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_7",
+          "field": "Statement",
+          "language": "en",
+          "text": "Untrusted XMI input is refused or read within bounded resources, and never resolves an external entity."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_7",
+          "field": "Statement",
+          "language": "en",
+          "text": "Input refusal and read limit tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_8",
+          "field": "Statement",
+          "language": "en",
+          "text": "Fuzzing and its regression tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_9",
+          "field": "Statement",
+          "language": "en",
+          "text": "W3C XML conformance test results."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_10",
+          "field": "Statement",
+          "language": "en",
+          "text": "Validation and edit cost tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_32",
+          "field": "Statement",
+          "language": "en",
+          "text": "Resource budget tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_8",
+          "field": "Statement",
+          "language": "en",
+          "text": "What the library displays cannot carry control characters from a document."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_11",
+          "field": "Statement",
+          "language": "en",
+          "text": "Display escaping tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_9",
+          "field": "Statement",
+          "language": "en",
+          "text": "The CLI touches only the files it is given, and replaces an output safely."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_13",
+          "field": "Statement",
+          "language": "en",
+          "text": "CLI hardening tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_34",
+          "field": "Statement",
+          "language": "en",
+          "text": "Security review of the CLI's file handling."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_10",
+          "field": "Statement",
+          "language": "en",
+          "text": "Every release from 0.5.3 on is built by the approved release workflow from a signed tag on main."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_14",
+          "field": "Statement",
+          "language": "en",
+          "text": "Release workflow checks."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_15",
+          "field": "Statement",
+          "language": "en",
+          "text": "Release 0.7.0 evidence record."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_29",
+          "field": "Statement",
+          "language": "en",
+          "text": "References to other files are kept as text and never followed."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_33",
+          "field": "Statement",
+          "language": "en",
+          "text": "XInclude tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_18",
+          "field": "Statement",
+          "language": "en",
+          "text": "Deny-list of I/O APIs for the library's code."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_30",
+          "field": "Statement",
+          "language": "en",
+          "text": "JSON input cannot create a document or bypass the checks on edits."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_12",
+          "field": "Statement",
+          "language": "en",
+          "text": "Serde tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_31",
+          "field": "Statement",
+          "language": "en",
+          "text": "Changes reach main only through pull requests that pass the required checks."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_35",
+          "field": "Statement",
+          "language": "en",
+          "text": "Branch protection settings."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "argument_reasoning_3",
+          "field": "Statement",
+          "language": "en",
+          "text": "Argument over Saltzer and Schroeder's secure design principles (C9)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_32",
+          "field": "Statement",
+          "language": "en",
+          "text": "Separation of privilege, least common mechanism and psychological acceptability need no goals of their own: G26 and G9 cover the first, the library shares no mutable state, and its defaults are safe (G10)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_36",
+          "field": "Statement",
+          "language": "en",
+          "text": "Saltzer and Schroeder, The Protection of Information in Computer Systems (1975)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_11",
+          "field": "Statement",
+          "language": "en",
+          "text": "Fail-safe defaults: by default the library is strict and its resource limits are on."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_16",
+          "field": "Statement",
+          "language": "en",
+          "text": "Load and save mode tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_12",
+          "field": "Statement",
+          "language": "en",
+          "text": "Economy of mechanism: one XML parser and a small dependency tree, from crates.io only."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_17",
+          "field": "Statement",
+          "language": "en",
+          "text": "Dependency policy (cargo-deny)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_47",
+          "field": "Statement",
+          "language": "en",
+          "text": "Manifests and lockfile."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_13",
+          "field": "Statement",
+          "language": "en",
+          "text": "Least privilege: the library does no I/O, the CLI opens only the files it is given, and CI tokens are read-only."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_19",
+          "field": "Statement",
+          "language": "en",
+          "text": "Workflow supply-chain checks."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_14",
+          "field": "Statement",
+          "language": "en",
+          "text": "Complete mediation: every change to a document is checked first, and a refused change leaves it unchanged."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_20",
+          "field": "Statement",
+          "language": "en",
+          "text": "Edit atomicity tests."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_21",
+          "field": "Statement",
+          "language": "en",
+          "text": "Property tests of edits and round trips."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_15",
+          "field": "Statement",
+          "language": "en",
+          "text": "Open design: security does not rest on secrecy."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_22",
+          "field": "Statement",
+          "language": "en",
+          "text": "The public repository."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "argument_reasoning_4",
+          "field": "Statement",
+          "language": "en",
+          "text": "Argument over the CWE Top 25 (2024) weakness classes that apply to libSACM."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_23",
+          "field": "Statement",
+          "language": "en",
+          "text": "OWASP mapping."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_33",
+          "field": "Statement",
+          "language": "en",
+          "text": "The other Top 25 classes need a server, a database, accounts or running code, and libSACM has none of these."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_16",
+          "field": "Statement",
+          "language": "en",
+          "text": "Memory-safety weaknesses are excluded: libSACM has no unsafe code."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_24",
+          "field": "Statement",
+          "language": "en",
+          "text": "Forbid of unsafe code, checked by a test."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_17",
+          "field": "Statement",
+          "language": "en",
+          "text": "Panics on input are prevented by lints and searched for by fuzzing (CWE-20)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_25",
+          "field": "Statement",
+          "language": "en",
+          "text": "Panic lints."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_18",
+          "field": "Statement",
+          "language": "en",
+          "text": "XML external entities and entity expansion are impossible."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_19",
+          "field": "Statement",
+          "language": "en",
+          "text": "Resource consumption is bounded (CWE-400)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_20",
+          "field": "Statement",
+          "language": "en",
+          "text": "Control characters cannot be injected into output (CWE-150)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_21",
+          "field": "Statement",
+          "language": "en",
+          "text": "Dependencies with known vulnerabilities are not shipped (CWE-1395)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_22",
+          "field": "Statement",
+          "language": "en",
+          "text": "Other weaknesses are searched for by static analysis on every pull request."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_26",
+          "field": "Statement",
+          "language": "en",
+          "text": "Static analysis configuration."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_34",
+          "field": "Statement",
+          "language": "en",
+          "text": "Integer overflow on input fails tests and fuzzing instead of passing silently (CWE-190)."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_37",
+          "field": "Statement",
+          "language": "en",
+          "text": "Test and fuzz build profiles."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_27",
+          "field": "Statement",
+          "language": "en",
+          "text": "The residual risk is known and stated."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_28",
+          "field": "Statement",
+          "language": "en",
+          "text": "Accepted gaps and open follow-ups."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "claim_28",
+          "field": "Statement",
+          "language": "en",
+          "text": "Vulnerabilities found after a release are handled."
+        },
+        {
+          "command": "setText",
+          "created": [],
+          "element": "artifact_reference_29",
+          "field": "Statement",
+          "language": "en",
+          "text": "Security policy and daily advisory scan."
+        }
+      ],
+      "client": "Claude Code",
+      "why": "The rewrite of P17 again, as texts only (P17 was recorded as rejected, and P15 accepted, which already added the lockfile Solution and Sn11 under G20). Brings the case to the level of the argument: each goal is one claim and each Solution names its work product, linked at a pinned commit; the detail stays in those work products."
     }
   ],
   "requests": [
@@ -5909,7 +8177,7 @@
   ],
   "next": {
     "finding": 83,
-    "proposal": 11,
+    "proposal": 19,
     "request": 2
   }
 }
