@@ -24,16 +24,18 @@ complete.
 
 - File: [docs/threat-model.md](../threat-model.md). Sections: "What libSACM trusts", "What
   it does not trust", "Trust boundaries" (six), "Defences against hostile input", "Supply
-  chain", "Verifying a release", "Out of scope", "OpenSSF Scorecard".
+  chain", "Verifying a release", "Out of scope", "Residual risk", "OpenSSF Scorecard".
+- How the threats were found: the introduction's third paragraph. The dependencies it
+  trusts on the input path: a row of "What libSACM trusts". The shared state: a bullet of
+  "Defences against hostile input".
 - Re-review trigger: the model's introduction, and [releasing.md](../releasing.md), "Steps"
   ("A minor release (X.Y.0) needs a security review first").
 - Rows and tests: `LIB-SEC-009`,
   `lib_sec_009_the_threat_model_covers_each_defence_and_the_supply_chain`
+  (`xtask/tests/supply_chain.rs`); `LIB-SEC-031`,
+  `lib_sec_031_the_threat_model_says_how_threats_were_found_and_what_risk_remains`
   (`xtask/tests/supply_chain.rs`); `LIB-SEC-024` (`tests-failing`, this case's row),
   `lib_sec_024_the_threat_model_names_its_trust_boundaries` (`xtask/tests/docs_style.rs`).
-- Not yet in the model: how the threats were found, the named input-path dependencies, the
-  shared-state line and a "Residual risk" section. `LIB-SEC-031` (`analyzed` on 2026-12-11)
-  requires them. Until then [Residual risk](#residual-risk) holds the list.
 
 ## Security reviews
 
@@ -356,7 +358,8 @@ only on the written cases.
   `lib_rt_004_a_batch_that_returns_an_error_changes_nothing`; one test each for `LIB-RT-006`
   and `LIB-RT-007`.
 - Runs: with a fixed seed and each property's own case count in `cargo test`; weekly with
-  4,096 cases and a new seed (job `properties` of `fuzz.yml`).
+  4,096 cases and a new seed (job `properties` of `fuzz.yml`), with overflow checks on
+  ([Overflow checks](#overflow-checks)).
 - Rows: `LIB-RT-004`, `LIB-RT-006`, `LIB-RT-007`.
 
 ## Public repository
@@ -428,7 +431,9 @@ request).
 ## Residual risk
 
 Serves Sn22, under G22 (the risks libSACM accepts are stated, each with its reason, where
-users read them). The list below gathers every accepted or open risk from its source.
+users read them). The threat model's "Residual risk" section is where users read them; the
+maintainer accepted those without a source of their own on 2026-12-11. The list below
+gathers every accepted or open risk with its source.
 
 | Risk | Status | Source |
 |---|---|---|
@@ -448,8 +453,10 @@ users read them). The list below gathers every accepted or open risk from its so
 | The revision counter is shared by the whole process | Accepted | [Shared state](#shared-state) |
 | Only the latest minor version gets security fixes | Policy | [SECURITY.md](../../SECURITY.md) |
 
-- The threat model has no "Residual risk" section yet; `LIB-SEC-031` (`analyzed` on
-  2026-12-11) requires one with this list.
+- File: [docs/threat-model.md](../threat-model.md), "Residual risk". Row and test:
+  `LIB-SEC-031`,
+  `lib_sec_031_the_threat_model_says_how_threats_were_found_and_what_risk_remains`
+  (`xtask/tests/supply_chain.rs`), which requires the section.
 
 ## Vulnerability response
 
@@ -549,22 +556,23 @@ pass the required checks). All read on 2026-12-11 with `gh api`; A4 assumes they
 
 ## Overflow checks
 
-Serves Sn28, under G27 (every test and fuzz build checks integer overflow). At `0d7a919` one
-build does not: the weekly `properties` job. `LIB-QA-044` (`analyzed` on 2026-12-11) closes
-that.
+Serves Sn28, under G27 (every test and fuzz build checks integer overflow).
 
 - `cargo test` (job `test` of `ci.yml`): the workspace `Cargo.toml` has no `[profile.dev]`
   or `[profile.test]`, so Cargo's default holds and overflow checks are on.
-- `cargo fuzz run` (`ci.yml`, `fuzz.yml`): no `-O`, so cargo-fuzz 0.13.2 builds with debug
-  assertions and overflow checks, its default. `fuzz/Cargo.toml` sets only `debug = 1` in
-  `[profile.release]`. The flag is not yet written out.
-- Job `properties` of `fuzz.yml` runs `cargo test ... --release` with no overflow setting,
-  so an overflow wraps there. `LIB-QA-044` requires
-  `CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true` on it and `--debug-assertions` on every
-  `cargo fuzz run`.
+- Job `properties` of `fuzz.yml` runs `cargo test ... --release` with
+  `CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"`, so an overflow fails there too.
+- Every `cargo fuzz run` (`ci.yml`, `fuzz.yml` and the commands in
+  [fuzz/README.md](../../fuzz/README.md)) passes `--debug-assertions`, which turns on debug
+  assertions and overflow checks.
+- Rows and tests: `LIB-QA-044`, `lib_qa_044_every_test_and_fuzz_build_checks_overflow` and
+  `lib_qa_044_the_check_reports_each_build_without_overflow_checks`
+  (`xtask/tests/supply_chain.rs`); `LIB-SEC-004`, whose tests in
+  `xtask/tests/repo_checks.rs` require the exact fuzz commands, flag included.
 - Limits: release builds, and `cargo install --locked sacm-cli`, wrap on overflow
-  (`[profile.release]` sets only `lto = "thin"`); fuzz inputs are at most 64 KiB, far below
-  the read limits. The read budget's sums saturate (`crates/sacm/src/xmi/limits.rs`).
+  (`[profile.release]` sets only `lto = "thin"`); accepted in the threat model's "Residual
+  risk". Fuzz inputs are at most 64 KiB, far below the read limits. The read budget's sums
+  saturate (`crates/sacm/src/xmi/limits.rs`).
 
 ## Dependency trees
 
@@ -678,7 +686,8 @@ none is left out (J1).
 
 Serves context C12 of S3 (J2: callers share no document state). It is a reading of
 `crates/sacm/src` on 2026-12-11, at `0d7a919`: a search for `static`, `thread_local!` and
-atomics outside test modules finds three. No test checks the list.
+atomics outside test modules finds three. No test checks the list. The threat model states
+it too ("Defences against hostile input", Shared state).
 
 | Item | Where | What it holds |
 |---|---|---|
