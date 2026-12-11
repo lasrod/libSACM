@@ -11476,8 +11476,9 @@ title = "A security assurance case, drawn as GSN"
 requirement = "A security assurance case for libSACM, made in Assurance Forge and kept as a SACM 2.3 file in the repository, drawn as GSN: a top claim that the library and CLI are adequately secure for their intended use, argued over a description of the threat model, its trust boundaries, the secure-design principles applied and the common implementation weaknesses countered, with evidence that cites the repository's records (threat model, OWASP mapping, review records, tests and CI checks). It states its own limits (no independent human security review)."
 source = "OpenSSF Best Practices silver: `assurance_case` (\"MUST provide an assurance case that justifies why its security requirements are met. The assurance case MUST include: a description of the threat model, clear identification of trust boundaries, an argument that secure design principles have been applied, and an argument that common implementation security weaknesses have been countered.\"); the maintainer, 2026-12-09: make it as a GSN diagram from Assurance Forge."
 kind = "docs"
-status = "tests-failing"
+status = "implemented"
 depends_on = ["LIB-DOC-018"]
+code = ["docs/security/assurance.sacm", "docs/security/evidence.md"]
 tests = [
   "xtask/tests/docs_style.rs::lib_sec_024_each_solution_links_one_evidence_section",
   "xtask/tests/docs_style.rs::lib_sec_024_the_solution_check_reports_each_wrong_location",

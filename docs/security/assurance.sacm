@@ -15,7 +15,7 @@
       </taggedValue>
       <description xmi:id="description_1">
         <content>
-          <value lang="en" content="libSACM at commit c08dfef meets its security requirements (C2) for its intended use (C1), within the scope in C6." />
+          <value lang="en" content="libSACM at commit 1f839f9 meets its security requirements (C2) for its intended use (C1), within the scope in C6." />
         </content>
       </description>
     </argumentElement>
@@ -31,7 +31,7 @@
       </taggedValue>
       <description xmi:id="description_2">
         <content>
-          <value lang="en" content="Intended use: applications and the sacm CLI read and edit SACM 2.3 files that other people wrote." />
+          <value lang="en" content="Intended use: applications and the sacm CLI read and edit SACM 2.3 files, and applications read JSON edit records, that others wrote." />
         </content>
       </description>
     </argumentElement>
@@ -50,7 +50,7 @@
       </taggedValue>
       <description xmi:id="description_3">
         <content>
-          <value lang="en" content="Security requirements: the threat model, mapped to OWASP guidance (C5)." />
+          <value lang="en" content="Security requirements: the defences and controls the threat model lists, each with its matrix row; the OWASP mapping checks them, and its gaps are accepted risk (G22)." />
         </content>
       </description>
     </argumentElement>
@@ -190,7 +190,7 @@
       </taggedValue>
       <description xmi:id="description_4">
         <content>
-          <value lang="en" content="Limits: the security reviews and this case were made by AI agents; no independent human has reviewed the code." />
+          <value lang="en" content="Limits: the security reviews (to 3125817) and this case were made by AI agents; later changes were verified, not security-reviewed; no independent human has reviewed the code." />
         </content>
       </description>
     </argumentElement>
@@ -247,7 +247,7 @@
       </taggedValue>
       <description xmi:id="description_14">
         <content>
-          <value lang="en" content="Argument over the trust boundaries the threat model names." />
+          <value lang="en" content="Argument over the trust boundaries the threat model names (C10)." />
         </content>
       </description>
     </argumentElement>
@@ -263,28 +263,12 @@
       </taggedValue>
       <description xmi:id="description_15">
         <content>
-          <value lang="en" content="Untrusted XMI input is refused or read within bounded resources, and never resolves an external entity." />
+          <value lang="en" content="Untrusted XMI input is read safely: within bounds, without external entities and without silent loss." />
         </content>
       </description>
     </argumentElement>
-    <argumentElement xmi:type="sacm:AssertedInference" xmi:id="asserted_inference_2" reasoning="argument_reasoning_2" source="claim_7 claim_8 claim_9 claim_10 claim_29 claim_30 claim_31" target="claim_4">
+    <argumentElement xmi:type="sacm:AssertedInference" xmi:id="asserted_inference_2" reasoning="argument_reasoning_2" source="claim_7 claim_9 claim_10 claim_29 claim_30 claim_31" target="claim_4">
       <name />
-    </argumentElement>
-    <argumentElement xmi:type="sacm:Claim" xmi:id="claim_8">
-      <name />
-      <taggedValue xmi:id="tagged_value_18">
-        <content>
-          <value content="G7" />
-        </content>
-        <key>
-          <value content="assuranceForge.gsn.identifier" />
-        </key>
-      </taggedValue>
-      <description xmi:id="description_16">
-        <content>
-          <value lang="en" content="What the library displays cannot carry control characters from a document." />
-        </content>
-      </description>
     </argumentElement>
     <argumentElement xmi:type="sacm:Claim" xmi:id="claim_9">
       <name />
@@ -298,7 +282,7 @@
       </taggedValue>
       <description xmi:id="description_17">
         <content>
-          <value lang="en" content="The CLI touches only the files it is given, and replaces an output safely." />
+          <value lang="en" content="sacm opens only its argument paths and a temporary file beside a replaced output, and replaces an existing file whole or not at all." />
         </content>
       </description>
     </argumentElement>
@@ -314,7 +298,7 @@
       </taggedValue>
       <description xmi:id="description_18">
         <content>
-          <value lang="en" content="Every release from 0.5.3 on is built by the approved release workflow from a signed tag on main." />
+          <value lang="en" content="Each release from 0.5.3 to 0.7.1 was built by release.yml from a signed tag on main, in a run the maintainer approved." />
         </content>
       </description>
     </argumentElement>
@@ -334,9 +318,6 @@
         </content>
       </description>
     </argumentElement>
-    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_3" source="artifact_reference_7" target="claim_7">
-      <name />
-    </argumentElement>
     <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="artifact_reference_8" referencedArtifactElement="resource_4">
       <name />
       <taggedValue xmi:id="tagged_value_22">
@@ -352,9 +333,6 @@
           <value lang="en" content="Fuzzing and its regression tests." />
         </content>
       </description>
-    </argumentElement>
-    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_4" source="artifact_reference_8" target="claim_7">
-      <name />
     </argumentElement>
     <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="artifact_reference_9" referencedArtifactElement="resource_5">
       <name />
@@ -372,9 +350,6 @@
         </content>
       </description>
     </argumentElement>
-    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_5" source="artifact_reference_9" target="claim_7">
-      <name />
-    </argumentElement>
     <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="artifact_reference_10" referencedArtifactElement="resource_6">
       <name />
       <taggedValue xmi:id="tagged_value_24">
@@ -390,9 +365,6 @@
           <value lang="en" content="Validation and edit cost tests." />
         </content>
       </description>
-    </argumentElement>
-    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_6" source="artifact_reference_10" target="claim_7">
-      <name />
     </argumentElement>
     <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="artifact_reference_11" referencedArtifactElement="resource_7">
       <name />
@@ -410,9 +382,6 @@
         </content>
       </description>
     </argumentElement>
-    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_7" source="artifact_reference_11" target="claim_8">
-      <name />
-    </argumentElement>
     <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="artifact_reference_12" referencedArtifactElement="resource_8">
       <name />
       <taggedValue xmi:id="tagged_value_26">
@@ -425,7 +394,7 @@
       </taggedValue>
       <description xmi:id="description_24">
         <content>
-          <value lang="en" content="Serde tests." />
+          <value lang="en" content="Serde tests and compile-fail checks." />
         </content>
       </description>
     </argumentElement>
@@ -444,7 +413,7 @@
       </taggedValue>
       <description xmi:id="description_25">
         <content>
-          <value lang="en" content="CLI hardening tests." />
+          <value lang="en" content="CLI hardening and escaping tests." />
         </content>
       </description>
     </argumentElement>
@@ -482,7 +451,7 @@
       </taggedValue>
       <description xmi:id="description_27">
         <content>
-          <value lang="en" content="Release 0.7.0 evidence record." />
+          <value lang="en" content="Release evidence, 0.5.3 to 0.7.1." />
         </content>
       </description>
     </argumentElement>
@@ -517,7 +486,7 @@
       </taggedValue>
       <description xmi:id="description_29">
         <content>
-          <value lang="en" content="Fail-safe defaults: by default the library is strict and its resource limits are on." />
+          <value lang="en" content="Fail-safe defaults: the library is strict unless asked and its limits are on, and the CLI writes only output a strict reload confirms." />
         </content>
       </description>
     </argumentElement>
@@ -536,7 +505,7 @@
       </taggedValue>
       <description xmi:id="description_30">
         <content>
-          <value lang="en" content="Economy of mechanism: one XML parser and a small dependency tree, from crates.io only." />
+          <value lang="en" content="Economy of mechanism: one XML parser and a small dependency tree." />
         </content>
       </description>
     </argumentElement>
@@ -552,7 +521,7 @@
       </taggedValue>
       <description xmi:id="description_31">
         <content>
-          <value lang="en" content="Least privilege: the library does no I/O, the CLI opens only the files it is given, and CI tokens are read-only." />
+          <value lang="en" content="Least privilege: each part gets only the access it needs." />
         </content>
       </description>
     </argumentElement>
@@ -584,7 +553,7 @@
       </taggedValue>
       <description xmi:id="description_33">
         <content>
-          <value lang="en" content="Open design: security does not rest on secrecy." />
+          <value lang="en" content="Open design: the design, code and defences are public; security rests on keys and credentials, not on a secret design." />
         </content>
       </description>
     </argumentElement>
@@ -623,9 +592,6 @@
         </content>
       </description>
     </argumentElement>
-    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_13" source="artifact_reference_17" target="claim_12">
-      <name />
-    </argumentElement>
     <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="artifact_reference_18" referencedArtifactElement="resource_14">
       <name />
       <taggedValue xmi:id="tagged_value_39">
@@ -642,9 +608,6 @@
         </content>
       </description>
     </argumentElement>
-    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_14" source="artifact_reference_18" target="claim_13">
-      <name />
-    </argumentElement>
     <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="artifact_reference_19" referencedArtifactElement="resource_15">
       <name />
       <taggedValue xmi:id="tagged_value_40">
@@ -657,12 +620,9 @@
       </taggedValue>
       <description xmi:id="description_37">
         <content>
-          <value lang="en" content="Workflow supply-chain checks." />
+          <value lang="en" content="Workflow supply-chain and permission checks." />
         </content>
       </description>
-    </argumentElement>
-    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_15" source="artifact_reference_19" target="claim_13">
-      <name />
     </argumentElement>
     <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="artifact_reference_20" referencedArtifactElement="resource_16">
       <name />
@@ -733,7 +693,7 @@
       </taggedValue>
       <description xmi:id="description_41">
         <content>
-          <value lang="en" content="Argument over the CWE Top 25 (2024) weakness classes that apply to libSACM." />
+          <value lang="en" content="Argument over the CWE Top 25 (2024) entries that apply (C5), and the XML and supply-chain weaknesses of the OWASP mapping." />
         </content>
       </description>
     </argumentElement>
@@ -768,7 +728,7 @@
       </taggedValue>
       <description xmi:id="description_44">
         <content>
-          <value lang="en" content="Panics on input are prevented by lints and searched for by fuzzing (CWE-20)." />
+          <value lang="en" content="Panics on input are guarded against: lints deny the main panicking constructs, and fuzzing searches for the rest (CWE-20)." />
         </content>
       </description>
     </argumentElement>
@@ -816,7 +776,7 @@
       </taggedValue>
       <description xmi:id="description_47">
         <content>
-          <value lang="en" content="Control characters cannot be injected into output (CWE-150)." />
+          <value lang="en" content="Control and format characters from input are escaped in the library's diagnostics, refusals and differences, and in what the CLI prints (CWE-150)." />
         </content>
       </description>
     </argumentElement>
@@ -864,7 +824,7 @@
       </taggedValue>
       <description xmi:id="description_42">
         <content>
-          <value lang="en" content="OWASP mapping." />
+          <value lang="en" content="CWE Top 25 (2024), with the goal or reason for each entry (evidence index, CWE Top 25)." />
         </content>
       </description>
     </argumentElement>
@@ -902,7 +862,7 @@
       </taggedValue>
       <description xmi:id="description_51">
         <content>
-          <value lang="en" content="Panic lints." />
+          <value lang="en" content="Panic lints and their CI check." />
         </content>
       </description>
     </argumentElement>
@@ -983,7 +943,7 @@
       </taggedValue>
       <description xmi:id="description_54">
         <content>
-          <value lang="en" content="The dependencies on the input path are sound." />
+          <value lang="en" content="The dependencies the threat model trusts on the input path have no undefined behaviour or unreported vulnerability at the resolved versions; their advisories are scanned daily (G20)." />
         </content>
       </description>
     </argumentElement>
@@ -1002,7 +962,7 @@
       </taggedValue>
       <description xmi:id="description_55">
         <content>
-          <value lang="en" content="The calling application escapes the text it shows from untrusted files and manages its own dependencies." />
+          <value lang="en" content="The calling application escapes the text it shows from untrusted files." />
         </content>
       </description>
     </argumentElement>
@@ -1021,7 +981,7 @@
       </taggedValue>
       <description xmi:id="description_56">
         <content>
-          <value lang="en" content="GitHub, crates.io and Sigstore behave as documented, and the repository settings recorded on 2026-12-10 stay in place." />
+          <value lang="en" content="GitHub, crates.io and Sigstore behave as documented, and the repository settings recorded with their dates stay in place." />
         </content>
       </description>
     </argumentElement>
@@ -1040,7 +1000,7 @@
       </taggedValue>
       <description xmi:id="description_57">
         <content>
-          <value lang="en" content="The four parts argue the code as it is; what they leave is argued separately." />
+          <value lang="en" content="OpenSSF names four parts a security case must contain, and every threat-model requirement falls under one of them (C11); the risk they leave and the response to later vulnerabilities are argued in G22 and G23." />
         </content>
       </description>
     </argumentElement>
@@ -1059,7 +1019,7 @@
       </taggedValue>
       <description xmi:id="description_58">
         <content>
-          <value lang="en" content="The residual risk is known and stated." />
+          <value lang="en" content="The risks libSACM accepts are stated, each with its reason, where users read them." />
         </content>
       </description>
     </argumentElement>
@@ -1075,7 +1035,7 @@
       </taggedValue>
       <description xmi:id="description_59">
         <content>
-          <value lang="en" content="Vulnerabilities found after a release are handled." />
+          <value lang="en" content="Vulnerabilities found after a release are reported privately and handled as the security policy sets out." />
         </content>
       </description>
     </argumentElement>
@@ -1091,7 +1051,7 @@
       </taggedValue>
       <description xmi:id="description_60">
         <content>
-          <value lang="en" content="Accepted gaps and open follow-ups." />
+          <value lang="en" content="Residual risk list." />
         </content>
       </description>
     </argumentElement>
@@ -1129,7 +1089,7 @@
       </taggedValue>
       <description xmi:id="description_62">
         <content>
-          <value lang="en" content="The threats were derived from OWASP guidance (C5) and tested by security reviews; the model is reviewed again before each minor release and for each new input path." />
+          <value lang="en" content="The threats come from the first analysis and the security reviews, which checked them against OWASP guidance; the model is reviewed again before each minor release and for each new input path." />
         </content>
       </description>
     </argumentElement>
@@ -1167,12 +1127,9 @@
       </taggedValue>
       <description xmi:id="description_64">
         <content>
-          <value lang="en" content="Resource budget tests." />
+          <value lang="en" content="Read budget and read time tests." />
         </content>
       </description>
-    </argumentElement>
-    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_32" source="artifact_reference_32" target="claim_7">
-      <name />
     </argumentElement>
     <argumentElement xmi:type="sacm:Claim" xmi:id="claim_29">
       <name />
@@ -1202,7 +1159,7 @@
       </taggedValue>
       <description xmi:id="description_66">
         <content>
-          <value lang="en" content="XInclude tests." />
+          <value lang="en" content="Reference handling tests." />
         </content>
       </description>
     </argumentElement>
@@ -1240,7 +1197,7 @@
       </taggedValue>
       <description xmi:id="description_68">
         <content>
-          <value lang="en" content="Security review of the CLI's file handling." />
+          <value lang="en" content="Review of the CLI's file handling." />
         </content>
       </description>
     </argumentElement>
@@ -1259,7 +1216,7 @@
       </taggedValue>
       <description xmi:id="description_69">
         <content>
-          <value lang="en" content="Changes reach main only through pull requests that pass the required checks." />
+          <value lang="en" content="Since 2026-12-09, changes reach main only through pull requests that pass the required checks." />
         </content>
       </description>
     </argumentElement>
@@ -1275,7 +1232,7 @@
       </taggedValue>
       <description xmi:id="description_70">
         <content>
-          <value lang="en" content="Branch protection settings." />
+          <value lang="en" content="Repository settings record." />
         </content>
       </description>
     </argumentElement>
@@ -1294,7 +1251,7 @@
       </taggedValue>
       <description xmi:id="description_71">
         <content>
-          <value lang="en" content="Separation of privilege, least common mechanism and psychological acceptability need no goals of their own: G26 and G9 cover the first, the library shares no mutable state, and its defaults are safe (G10)." />
+          <value lang="en" content="Separation of privilege, least common mechanism and psychological acceptability need no goals of their own: G26 and G9 cover the first, callers share no document state (C12), and the defaults are safe (G10)." />
         </content>
       </description>
     </argumentElement>
@@ -1323,9 +1280,6 @@
     <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_37" source="artifact_reference_7" target="claim_11">
       <name />
     </argumentElement>
-    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_38" source="artifact_reference_13" target="claim_13">
-      <name />
-    </argumentElement>
     <argumentElement xmi:type="sacm:Claim" xmi:id="claim_33" assertionDeclaration="axiomatic">
       <name />
       <taggedValue xmi:id="tagged_value_73">
@@ -1338,7 +1292,7 @@
       </taggedValue>
       <description xmi:id="description_73">
         <content>
-          <value lang="en" content="The other Top 25 classes need a server, a database, accounts or running code, and libSACM has none of these." />
+          <value lang="en" content="The Top 25 entries without a goal need a server, a database, accounts, secrets to expose, or the running of commands or code; libSACM has none (C5)." />
         </content>
       </description>
     </argumentElement>
@@ -1369,7 +1323,7 @@
       </taggedValue>
       <description xmi:id="description_74">
         <content>
-          <value lang="en" content="Integer overflow on input fails tests and fuzzing instead of passing silently (CWE-190)." />
+          <value lang="en" content="Every test and fuzz build checks integer overflow, so an overflow on input fails instead of passing silently (CWE-190)." />
         </content>
       </description>
     </argumentElement>
@@ -1385,14 +1339,11 @@
       </taggedValue>
       <description xmi:id="description_75">
         <content>
-          <value lang="en" content="Test and fuzz build profiles." />
+          <value lang="en" content="Overflow-check settings of the test and fuzz builds." />
         </content>
       </description>
     </argumentElement>
     <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_41" source="artifact_reference_37" target="claim_34">
-      <name />
-    </argumentElement>
-    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_42" source="artifact_reference_7" target="claim_34">
       <name />
     </argumentElement>
     <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_50" source="artifact_reference_15" target="claim_21">
@@ -1410,11 +1361,206 @@
       </taggedValue>
       <description xmi:id="description_94">
         <content>
-          <value lang="en" content="Manifests and lockfile." />
+          <value lang="en" content="Dependency trees of sacm and sacm-cli." />
         </content>
       </description>
     </argumentElement>
     <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_51" source="artifact_reference_47" target="claim_12">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="claim_35" assertionDeclaration="assumed">
+      <name />
+      <taggedValue xmi:id="tagged_value_76">
+        <content>
+          <value content="A5" />
+        </content>
+        <key>
+          <value content="assuranceForge.gsn.identifier" />
+        </key>
+      </taggedValue>
+      <description xmi:id="description_76">
+        <content>
+          <value lang="en" content="The calling application checks the dependency versions it resolves." />
+        </content>
+      </description>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedContext" xmi:id="asserted_context_19" source="claim_35" target="claim_1">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedContext" xmi:id="asserted_context_20" source="claim_35" target="claim_21">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="artifact_reference_38">
+      <name />
+      <taggedValue xmi:id="tagged_value_77">
+        <content>
+          <value content="C11" />
+        </content>
+        <key>
+          <value content="assuranceForge.gsn.identifier" />
+        </key>
+      </taggedValue>
+      <description xmi:id="description_77">
+        <content>
+          <value lang="en" content="Coverage: the threat-model requirement each goal argues (evidence index, Coverage)." />
+        </content>
+      </description>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedContext" xmi:id="asserted_context_21" source="artifact_reference_38" target="argument_reasoning_1">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="artifact_reference_39">
+      <name />
+      <taggedValue xmi:id="tagged_value_78">
+        <content>
+          <value content="C10" />
+        </content>
+        <key>
+          <value content="assuranceForge.gsn.identifier" />
+        </key>
+      </taggedValue>
+      <description xmi:id="description_78">
+        <content>
+          <value lang="en" content="The six trust boundaries of the threat model (its Trust boundaries section)." />
+        </content>
+      </description>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedContext" xmi:id="asserted_context_22" source="artifact_reference_39" target="argument_reasoning_2">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="claim_36">
+      <name />
+      <taggedValue xmi:id="tagged_value_79">
+        <content>
+          <value content="G29" />
+        </content>
+        <key>
+          <value content="assuranceForge.gsn.identifier" />
+        </key>
+      </taggedValue>
+      <description xmi:id="description_79">
+        <content>
+          <value lang="en" content="A read of untrusted XMI is refused or completed within bounded resources, and never resolves an external entity." />
+        </content>
+      </description>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedInference" xmi:id="asserted_inference_5" source="claim_36" target="claim_7">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_43" source="artifact_reference_7" target="claim_36">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_44" source="artifact_reference_8" target="claim_36">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_45" source="artifact_reference_9" target="claim_36">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_46" source="artifact_reference_32" target="claim_36">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="claim_37">
+      <name />
+      <taggedValue xmi:id="tagged_value_80">
+        <content>
+          <value content="G28" />
+        </content>
+        <key>
+          <value content="assuranceForge.gsn.identifier" />
+        </key>
+      </taggedValue>
+      <description xmi:id="description_80">
+        <content>
+          <value lang="en" content="Conforming content is kept or refused on read and write, never dropped silently." />
+        </content>
+      </description>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedInference" xmi:id="asserted_inference_6" source="claim_37" target="claim_7">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="artifact_reference_40" referencedArtifactElement="resource_30">
+      <name />
+      <taggedValue xmi:id="tagged_value_81">
+        <content>
+          <value content="Sn36" />
+        </content>
+        <key>
+          <value content="assuranceForge.gsn.identifier" />
+        </key>
+      </taggedValue>
+      <description xmi:id="description_81">
+        <content>
+          <value lang="en" content="Preservation and round-trip tests." />
+        </content>
+      </description>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_47" source="artifact_reference_40" target="claim_37">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="artifact_reference_41">
+      <name />
+      <taggedValue xmi:id="tagged_value_82">
+        <content>
+          <value content="C12" />
+        </content>
+        <key>
+          <value content="assuranceForge.gsn.identifier" />
+        </key>
+      </taggedValue>
+      <description xmi:id="description_82">
+        <content>
+          <value lang="en" content="Shared state of the library (evidence index, Shared state)." />
+        </content>
+      </description>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedContext" xmi:id="asserted_context_23" source="artifact_reference_41" target="argument_reasoning_3">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="claim_38">
+      <name />
+      <taggedValue xmi:id="tagged_value_83">
+        <content>
+          <value content="G31" />
+        </content>
+        <key>
+          <value content="assuranceForge.gsn.identifier" />
+        </key>
+      </taggedValue>
+      <description xmi:id="description_83">
+        <content>
+          <value lang="en" content="The library's own code calls none of the denied file, network, process, thread, clock or environment APIs." />
+        </content>
+      </description>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedInference" xmi:id="asserted_inference_7" source="claim_38" target="claim_13">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_48" source="artifact_reference_18" target="claim_38">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="claim_39">
+      <name />
+      <taggedValue xmi:id="tagged_value_84">
+        <content>
+          <value content="G32" />
+        </content>
+        <key>
+          <value content="assuranceForge.gsn.identifier" />
+        </key>
+      </taggedValue>
+      <description xmi:id="description_84">
+        <content>
+          <value lang="en" content="CI tokens are read-only by default, and only jobs that publish or upload results get a write scope." />
+        </content>
+      </description>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedInference" xmi:id="asserted_inference_8" source="claim_39" target="claim_13">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="asserted_evidence_49" source="artifact_reference_19" target="claim_39">
+      <name />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedInference" xmi:id="asserted_inference_9" source="claim_9" target="claim_13">
       <name />
     </argumentElement>
   </argumentPackage>
@@ -1423,175 +1569,181 @@
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_1">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/docs/threat-model.md" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#threat-model" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_2">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/tree/c08dfefbae1c558cf0018adfb02f065ac34c2e89/docs/security" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#security-reviews" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_3">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/limits.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#input-refusal-and-read-limits" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_4">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/tree/c08dfefbae1c558cf0018adfb02f065ac34c2e89/fuzz" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#fuzzing" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_5">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/w3c_xml_conformance.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#xml-conformance" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_6">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/validation_limit.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#validation-and-edit-cost" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_7">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/display_escaping.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#display-escaping" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_8">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/serde.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#serde-records" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_9">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm-cli/tests/hardening.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#cli-hardening" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_10">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/xtask/tests/supply_chain.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#release-workflow-checks" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_11">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/docs/verification/0124-release-070-evidence.md" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#releases" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_12">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/load_and_save_modes.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#load-and-save-modes" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_13">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/deny.toml" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#dependency-policy" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_14">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/clippy.toml" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#no-io-deny-list" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_15">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/xtask/tests/supply_chain.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#workflow-permissions" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_16">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/edit_atomic.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#edit-atomicity" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_17">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/properties.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#property-tests" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_18">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/tree/c08dfefbae1c558cf0018adfb02f065ac34c2e89" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#public-repository" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_19">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/xtask/tests/repo_checks.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#no-unsafe" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_20">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/src/lib.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#panic-lints" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_21">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/.github/workflows/codeql.yml" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#static-analysis" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_22">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/docs/security/owasp.md" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#residual-risk" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_23">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/SECURITY.md" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#vulnerability-response" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_24">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/tree/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#read-budget-and-time" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_25">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/xinclude.rs" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#references" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_26">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/docs/security/review-2026-12-10.md" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#cli-file-handling" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_27">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/docs/security/review-2026-12-10.md" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#repository-settings" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_28">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/.github/workflows/fuzz.yml" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#overflow-checks" />
       </location>
     </artifactElement>
     <artifactElement xmi:type="sacm:Resource" xmi:id="resource_29">
       <name />
       <location>
-        <value lang="en" content="https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/Cargo.lock" />
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#dependency-trees" />
+      </location>
+    </artifactElement>
+    <artifactElement xmi:type="sacm:Resource" xmi:id="resource_30">
+      <name />
+      <location>
+        <value lang="en" content="https://github.com/lasrod/libSACM/blob/1f839f9266511d48e07862ce412a6f21b182ecfa/docs/security/evidence.md#preservation" />
       </location>
     </artifactElement>
   </artifactPackage>
