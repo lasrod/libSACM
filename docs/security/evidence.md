@@ -34,7 +34,7 @@ complete.
   `lib_sec_009_the_threat_model_covers_each_defence_and_the_supply_chain`
   (`xtask/tests/supply_chain.rs`); `LIB-SEC-031`,
   `lib_sec_031_the_threat_model_says_how_threats_were_found_and_what_risk_remains`
-  (`xtask/tests/supply_chain.rs`); `LIB-SEC-024` (`tests-failing`, this case's row),
+  (`xtask/tests/supply_chain.rs`); `LIB-SEC-024` (this case's row),
   `lib_sec_024_the_threat_model_names_its_trust_boundaries` (`xtask/tests/docs_style.rs`).
 
 ## Security reviews
@@ -686,7 +686,8 @@ none is left out (J1).
 
 Serves context C12 of S3 (J2: callers share no document state). It is a reading of
 `crates/sacm/src` on 2026-12-11, at `0d7a919`: a search for `static`, `thread_local!` and
-atomics outside test modules finds three. No test checks the list. The threat model states
+atomics outside test modules finds the three below; `static TEMPLATES` stands for the
+immutable `static` of each template, which a macro writes. No test checks the list. The threat model states
 it too ("Defences against hostile input", Shared state).
 
 | Item | Where | What it holds |

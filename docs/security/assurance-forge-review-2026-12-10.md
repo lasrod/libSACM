@@ -442,8 +442,8 @@ The readings are in the evidence index, under
 
 ## Assurance Forge issues
 
-Both reviews also tested Assurance Forge on a real case. Six issues were filed on
-`lasrod/assurance-forge`. The four from R1 are closed; the two from R2 were open on
+Both reviews also tested Assurance Forge on a real case. Seven issues were filed on
+`lasrod/assurance-forge`. The four from R1 are closed; the three filed after it were open on
 2026-12-11.
 
 | Issue | Title | From |
@@ -454,11 +454,10 @@ Both reviews also tested Assurance Forge on a real case. Six issues were filed o
 | [#999](https://github.com/lasrod/assurance-forge/issues/999) | propose: building a subtree in one proposal needs a preview per level to learn the new ids | R1: building the case and its revision through proposals |
 | [#1033](https://github.com/lasrod/assurance-forge/issues/1033) | Agents write the work products into the case: add authoring guidance and a check against over-detail | After R1: the maintainer found the revised case too detailed |
 | [#1040](https://github.com/lasrod/assurance-forge/issues/1040) | Review packets of context nodes omit their prior findings (no CHANGE_HISTORY) | R2: reviewing the contexts |
+| [#1045](https://github.com/lasrod/assurance-forge/issues/1045) | Agents over MCP need the user to save after every accept: save on accept, or a per-session agent save | R2: the maintainer saved the case and the review by hand after each accepted proposal |
 
 Also seen in R2, with no issue filed:
 
 - A finding filed by one reviewer removed the nothing-found mark another reviewer, working
   in parallel, had set on the same pass.
 - Only a Solution can carry a link, so a context names its work product in its text.
-- Saving the review is refused over the link the agents use. The maintainer saves the case
-  and the review in the app.

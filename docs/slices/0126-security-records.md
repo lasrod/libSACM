@@ -1,9 +1,9 @@
 ---
 slice: 0126
 name: security-records
-state: in-progress
-step: tests
-rows: [LIB-SEC-024, LIB-DOC-021, LIB-DOC-024]
+state: done
+step: done
+rows: [LIB-SEC-024, LIB-DOC-021, LIB-DOC-024, LIB-SEC-031, LIB-QA-044, LIB-DOC-026]
 mode: pr
 ---
 
@@ -68,3 +68,4 @@ findings", "Run the secruity review". Quality and docs rows: acceptance by the l
   counter and release builds that wrap on overflow; asks that the workflow and its examples be
   documented here (LIB-DOC-026) and, after merge, as a case study in Assurance Forge's docs.
 - 2026-12-11 lead: step 2 committed (744931a). The evidence index was brought up to date and the full gate passed but for the two tests waiting on the case and the record; that commit, 1f839f9, is the one the case links point at. Proposal P19 (the plan's case changes; contexts carry no link in Assurance Forge, so C2, C5, C10, C11 and C12 name their section in text) was accepted and saved by the maintainer; committed as af2cc16. Fable wrote the R2 record and the README's "How the security case is kept"; the lead checked F90, F32, the P19 size and the Sn24 count against the sources. AF issue #1045 filed: the user must save after every accept.
+- 2026-12-11 lead: sacm-verifier PASS on all six rows ([0126-security-records.md](../verification/0126-security-records.md)); its three wording fixes applied; rows verified.
