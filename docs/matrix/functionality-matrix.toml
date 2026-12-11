@@ -11502,8 +11502,9 @@ title = "The threat model says how its threats were found and what risk it leave
 requirement = "`docs/threat-model.md` says how its threats were found (the first analysis, then the security reviews, checked against the OWASP guidance in `docs/security/owasp.md`); names the dependencies on the input path it trusts (roxmltree with memchr, serde with the serde feature, clap for the CLI); lists the rows behind the rule that conforming content is never dropped silently; states the library's process-wide state (the revision counter, and what exists only with test-support); and gathers in one section, `## Residual risk`, each risk it accepts, with its reason or the place that gives it."
 source = "Assurance Forge review R2 of the security case, 2026-12-11 (F84, F93, F95, F99, F102, F103, F108, F117); LIB-SEC-024"
 kind = "docs"
-status = "tests-failing"
+status = "implemented"
 depends_on = ["LIB-SEC-024"]
+code = ["docs/threat-model.md"]
 tests = [
   "xtask/tests/supply_chain.rs::lib_sec_031_the_threat_model_says_how_threats_were_found_and_what_risk_remains",
 ]
@@ -11519,8 +11520,9 @@ title = "Every test and fuzz build checks integer overflow"
 requirement = "Every CI build that runs tests or fuzzing has overflow checks on: the debug test builds by Cargo's default, the weekly `properties` job, which runs in release mode, by `CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true`, and every `cargo fuzz run` by `--debug-assertions`, also in `fuzz/README.md`'s commands. `[profile.release]` is not changed: it does not reach applications that depend on sacm."
 source = "Assurance Forge review R2 of the security case, 2026-12-11 (F117, F119): the `properties` job ran `cargo test --release`, where an overflow wraps silently."
 kind = "quality"
-status = "tests-failing"
+status = "implemented"
 depends_on = ["LIB-SEC-004"]
+code = [".github/workflows/fuzz.yml"]
 tests = [
   "xtask/tests/supply_chain.rs::lib_qa_044_every_test_and_fuzz_build_checks_overflow",
   "xtask/tests/supply_chain.rs::lib_qa_044_the_check_reports_each_build_without_overflow_checks",

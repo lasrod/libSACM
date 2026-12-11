@@ -450,8 +450,8 @@ jobs:
           key: fuzz-corpus-serde_records-${{ github.run_id }}
           restore-keys: fuzz-corpus-serde_records-
       - run: mkdir -p fuzz/corpus/xmi_read fuzz/corpus/serde_records
-      - run: cargo +nightly-2026-11-25 fuzz run xmi_read "$GITHUB_WORKSPACE/fuzz/corpus/xmi_read" "$GITHUB_WORKSPACE/crates/sacm/tests/data" "$GITHUB_WORKSPACE/crates/sacm-cli/tests/data" -- "-dict=$GITHUB_WORKSPACE/fuzz/xmi.dict" -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048
-      - run: cargo +nightly-2026-11-25 fuzz run serde_records "$GITHUB_WORKSPACE/fuzz/corpus/serde_records" "$GITHUB_WORKSPACE/crates/sacm/tests/data/golden/serde" -- -max_total_time=30 -max_len=16384 -timeout=10 -rss_limit_mb=2048
+      - run: cargo +nightly-2026-11-25 fuzz run xmi_read --debug-assertions "$GITHUB_WORKSPACE/fuzz/corpus/xmi_read" "$GITHUB_WORKSPACE/crates/sacm/tests/data" "$GITHUB_WORKSPACE/crates/sacm-cli/tests/data" -- "-dict=$GITHUB_WORKSPACE/fuzz/xmi.dict" -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048
+      - run: cargo +nightly-2026-11-25 fuzz run serde_records --debug-assertions "$GITHUB_WORKSPACE/fuzz/corpus/serde_records" "$GITHUB_WORKSPACE/crates/sacm/tests/data/golden/serde" -- -max_total_time=30 -max_len=16384 -timeout=10 -rss_limit_mb=2048
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
