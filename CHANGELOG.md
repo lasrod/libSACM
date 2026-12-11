@@ -6,11 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 - **Breaking:** a breaking change, which bumps the minor version before 1.0, and a new
   read refusal in both modes.
-- **Changed:** a new refusal in strict mode only, of a read or a write. A strict
+- **Changed:** a change to existing behaviour that is not breaking, such as a new refusal
+  in strict mode only, of a read or a write. A strict
   `xmi::write` checks schema validity only, so a new validation rule never changes what it
   writes.
 
 ## [Unreleased]
+
+## [0.7.1] - 2026-12-10
 
 ### Changed
 
@@ -27,6 +30,14 @@ All notable changes to this project are documented here. The format follows
 - `WriteError::DuplicateAttribute` and the code SACM-XML-004: a write refuses an element
   that holds an attribute both as a typed value and in its preserved content, instead of
   writing it twice. No read or edit makes such an element [LIB-SEC-030].
+- Read what a read kept as preserved content, by value: `SacmElement::preserved_attributes`
+  and `preserved_children`, `Document::preserved_elements` and `preserved_element`, with the
+  views `PreservedAttribute`, `PreservedElement`, `PreservedChild` and `ClassName` in
+  `sacm::model`. A kept element gives its class, `xmi:id`, holder, attributes and content.
+  Reads and writes are unchanged [LIB-API-031, LIB-API-032, LIB-API-033]. The attributes
+  and text a document keeps on and under `xmi:XMI` itself have no view.
+- A release is published only when every required check of `main` succeeded, or was
+  skipped, on the tagged commit [LIB-QA-042].
 
 ### Fixed
 

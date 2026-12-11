@@ -4,10 +4,11 @@
   and the slice 0075 questions Q1 and Q2, both as recommended).
 - Date: 2026-11-23
 - Matrix rows: LIB-COMPAT-002, LIB-COMPAT-017; LIB-COMPAT-005 and LIB-CLI-004 use them;
-  LIB-EDIT-016 (amendment 2).
-- Amends: ADR 0016 D1, ADR 0041 D6; ADR 0033 (amendment 2).
+  LIB-EDIT-016 (amendment 2); LIB-API-031 to LIB-API-033 (amendment 3).
+- Amends: ADR 0016 D1, ADR 0041 D6; ADR 0033 (amendments 2 and 3).
 - Amended: amendment 1 (2026-11-25, an attribute in both XMI namespaces), amendment 2
-  (2026-12-09, discarding preserved content).
+  (2026-12-09, discarding preserved content), amendment 3 (2026-12-10, reading preserved
+  content).
 
 ## Context
 
@@ -155,3 +156,36 @@ files 12 and 13 all preserved content sits on elements: none on the document, no
 
 *Amendment 2 status: accepted (the maintainer, 2026-12-09, with `convert` left without a
 discard flag).*
+
+## Amendment 3 (2026-12-10): reading preserved content (LIB-API-031 to LIB-API-033, slice 0127)
+
+Assurance Forge opens files typed with a foreign metamodel's classes read-only (issue #170).
+After a tolerant read with D3's declarations, what SACM 2.3 lacks is preserved content:
+attributes on elements the read read, and whole elements of classes nobody declared. Until now
+the API said whether an element holds such content, and gave its subclass, but no values.
+
+- **D8. Read-only views.** `SacmElement::preserved_attributes` and `preserved_children`;
+  `Document::preserved_elements`, every element kept whole with its holder; and
+  `Document::preserved_element(id)`. The views borrow the document; nothing is constructed or
+  changed. Preserved content still has no constructors (ADR 0033).
+- **D9. As held.** Names are given by namespace URI and local name, never by prefix; values
+  after XML attribute-value normalisation; text as the read kept it. A kept type attribute
+  whose prefix the read renamed gives its renamed value (ADR 0033 amendment 2).
+- **D10. A kept element's class** is what its type attribute names (XMI 2.5.1 §7.6.3, §9.5.2
+  rule 2g): XMI 2.5.1's `type`, else EMF's (in closed content only, D1), else `xsi:type`,
+  resolved in the bindings in scope where the element is written; none when the value names
+  no namespace. `sacm` and `xmi`, unless bound there, name SACM 2.3's and XMI 2.5.1's
+  namespaces, as every write binds them.
+- **D11. A kept element's id** is the `xmi:id` the document's id space holds for it, by the
+  reader's rule.
+- **D12. Holder and order.** The holder is the SACM element whose preserved content holds the
+  kept element, or none for the document's own. Attributes come in input order and children
+  in held order. The document-wide list goes by holder: the document's own first, then each
+  element's in `elements()` order.
+- **D13. Not in this amendment.** The document's own attributes and text, until a file needs
+  them (LIB-API-034, as LIB-EDIT-028); serde for the views; any change to reading, writing or
+  diagnostics. SACM-XMI-003 stays one diagnostic per construct (D4): an application groups
+  them by template.
+- **Amends ADR 0033.** Its "API" decision gains the read-only views of this amendment.
+
+*Amendment 3 status: accepted (the maintainer, 2026-12-10; released in 0.7.1).*

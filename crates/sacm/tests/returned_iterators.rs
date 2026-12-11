@@ -13,13 +13,14 @@
 use std::path::{Path, PathBuf};
 
 use sacm::edit::{self, CreateArgumentPackage};
-use sacm::model::{Document, ElementKind};
+use sacm::model::{Document, ElementKind, PreservedChild};
+use sacm::xmi::{self, Mode, ReadOptions};
 
 const ROW: &str = "LIB-API-027";
 
 /// Every public function of `sacm` that returns `impl Trait`, as (file under
-/// `src`, name), sorted: the 11 of 0.5.3.
-const RETURNS_IMPL_TRAIT: [(&str, &str); 11] = [
+/// `src`, name), sorted: the 16 of 0.7.1.
+const RETURNS_IMPL_TRAIT: [(&str, &str); 16] = [
     ("model/document.rs", "ancestors"),
     ("model/document.rs", "children"),
     ("model/document.rs", "descendants"),
@@ -27,10 +28,15 @@ const RETURNS_IMPL_TRAIT: [(&str, &str); 11] = [
     ("model/document.rs", "elements"),
     ("model/document.rs", "implementation_constraints"),
     ("model/document.rs", "notes"),
+    ("model/document.rs", "preserved_attributes"),
+    ("model/document.rs", "preserved_children"),
+    ("model/document.rs", "preserved_elements"),
     ("model/document.rs", "properties"),
     ("model/document.rs", "roots"),
     ("model/document.rs", "tagged_values"),
     ("model/kind.rs", "child_kinds"),
+    ("model/preserved_view.rs", "attributes"),
+    ("model/preserved_view.rs", "children"),
 ];
 
 /// Records `name`; compiles only when what the function returns is `Send`
@@ -67,6 +73,18 @@ fn lib_api_027_every_returned_iterator_is_send_and_sync() {
     pinned("ancestors", &p.ancestors(), &mut seen);
     pinned("descendants", &p.descendants(), &mut seen);
     pinned("child_kinds", &ElementKind::Claim.child_kinds(), &mut seen);
+    let kept = kept_document();
+    let Some(c) = kept.get("c") else {
+        panic!("{ROW}: setup: the tolerant read has no c");
+    };
+    pinned("preserved_attributes", &c.preserved_attributes(), &mut seen);
+    pinned("preserved_children", &c.preserved_children(), &mut seen);
+    pinned("preserved_elements", &kept.preserved_elements(), &mut seen);
+    let Some(PreservedChild::Element(k)) = c.preserved_children().next() else {
+        panic!("{ROW}: setup: c holds no kept element");
+    };
+    pinned("attributes", &k.attributes(), &mut seen);
+    pinned("children", &k.children(), &mut seen);
     seen.sort_unstable();
     let mut expected: Vec<&str> = RETURNS_IMPL_TRAIT.iter().map(|(_, name)| *name).collect();
     expected.sort_unstable();
@@ -74,6 +92,16 @@ fn lib_api_027_every_returned_iterator_is_send_and_sync() {
         seen, expected,
         "{ROW}: the functions pinned here are not those of RETURNS_IMPL_TRAIT"
     );
+}
+
+/// A small tolerant read whose Claim `c` keeps the attribute `v:colour` and
+/// the element `v:k`, which holds text.
+fn kept_document() -> Document {
+    let input = br#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301" xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:v="urn:vendor" xmi:id="p"><name content="P"/><argumentElement xmi:type="sacm:Claim" xmi:id="c" v:colour="red"><name content="C"/><v:k xmi:id="k">text</v:k></argumentElement></sacm:ArgumentPackage>"#;
+    match xmi::read(input, &ReadOptions::default().with_mode(Mode::Tolerant)) {
+        Ok(output) => output.into_document(),
+        Err(error) => panic!("{ROW}: setup: the tolerant read is refused: {error}"),
+    }
 }
 
 #[test]

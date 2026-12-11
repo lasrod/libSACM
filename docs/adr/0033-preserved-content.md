@@ -1,6 +1,6 @@
 # 0033. Preserved content
 
-- Status: accepted (the maintainer, 2026-11-15); amended by [ADR 0042](0042-xmi-metadata-and-same-file-proxies.md) (XMI metadata is read, not preserved), by amendment 2 (2026-11-25, kept type attributes), by amendment 3 (2026-11-28, bindings where a fragment is written) and by amendment 4 (2026-11-28, the same after edits); amended by [ADR 0044](0044-the-emf-dialect-and-foreign-subclasses.md) amendment 2 (2026-12-09, discarding preserved content)
+- Status: accepted (the maintainer, 2026-11-15); amended by [ADR 0042](0042-xmi-metadata-and-same-file-proxies.md) (XMI metadata is read, not preserved), by amendment 2 (2026-11-25, kept type attributes), by amendment 3 (2026-11-28, bindings where a fragment is written) and by amendment 4 (2026-11-28, the same after edits); amended by [ADR 0044](0044-the-emf-dialect-and-foreign-subclasses.md) amendment 2 (2026-12-09, discarding preserved content) and amendment 3 (2026-12-10, reading preserved content)
 - Date: 2026-11-15
 - Matrix rows: LIB-COMPAT-003, SACM23-XMI-008, LIB-API-011. It amends D-PRESERVE and
   D-ROOT-NAME and extends ADR 0015, ADR 0016, ADR 0017, ADR 0020, ADR 0021, ADR 0022 and
@@ -85,9 +85,12 @@ preserved.
   - No other edit changes or refuses because of preserved content.
   - An explicit "discard preserved content" edit is `edit::DiscardPreservedContent`
     (LIB-EDIT-016, ADR 0044 amendment 2).
-- **API.** Two additions:
+- **API.** Additions:
   - `SacmElement::has_preserved_content()`;
   - `WriteError::PreservedContent` and `Difference::PreservedContent`, as new variants.
+  - Read-only views of preserved content, by value (ADR 0044 amendment 3):
+    `SacmElement::preserved_attributes` and `preserved_children`,
+    `Document::preserved_elements` and `preserved_element`.
 
   Preserved content has no constructors and no XML types in the API. Only `xmi::read` creates
   it.

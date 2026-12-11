@@ -494,6 +494,40 @@ assert!(text.contains(r#"tool:colour="green""#));
     and only its class is discarded.
   - Content the document holds outside its elements cannot be discarded yet; such a
     document still saves only in tolerant mode.
+- **Read what a read kept:** `SacmElement::preserved_attributes` and `preserved_children`
+  give an element's; `Document::preserved_elements` gives every element kept whole, with
+  its holder. Reading them changes nothing.
+
+```rust
+use sacm::model::{ElementKind, PreservedChild};
+use sacm::xmi::{self, Mode, ReadOptions};
+
+let input = br#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301"
+    xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:p="urn:example:profile"
+    xmi:id="arguments">
+  <name content="Arguments"/>
+  <argumentElement xmi:type="p:Proposition" xmi:id="c1" open="true"><name content="C1"/></argumentElement>
+  <argumentElement xmi:type="p:Situation" xmi:id="x1"><p:text>The vehicle</p:text></argumentElement>
+</sacm:ArgumentPackage>"#;
+let options = ReadOptions::default()
+    .with_mode(Mode::Tolerant)
+    .with_subclass("urn:example:profile", "Proposition", ElementKind::Claim);
+let document = xmi::read(input, &options)?.into_document();
+
+// An attribute SACM 2.3 has no place for, on an element the read read.
+let c1 = document.get("c1").expect("c1 is read as a Claim");
+let open = c1.preserved_attributes().find(|attribute| attribute.name() == "open");
+assert_eq!(open.map(|attribute| attribute.value()), Some("true"));
+
+// An element of a class the read does not know, kept whole by its package.
+let x1 = document.preserved_element("x1").expect("x1 is kept");
+assert_eq!(x1.class().map(|class| class.name()), Some("Situation"));
+assert_eq!(x1.holder().map(|holder| holder.id().as_str()), Some("arguments"));
+let Some(PreservedChild::Element(text)) = x1.children().next() else { panic!("x1 holds p:text") };
+assert!(matches!(text.children().next(), Some(PreservedChild::Text("The vehicle"))));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 - **Known gap.** A namespace prefix used only inside a preserved attribute's value is not
   declared on a tolerant write, so its binding is lost (LIB-COMPAT-013).
 - **Tolerant still refuses some input,** such as malformed XML, a DOCTYPE, a root that is

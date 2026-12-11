@@ -12,6 +12,7 @@
 //! | [`LangString`], [`MultiLangString`], [`AssertionDeclaration`] | Values, which you construct directly. |
 //! | [`Flag`], [`ReferenceEnd`] | The name of a flag or a reference end, for the edits that set them. |
 //! | [`Revision`] | A document's current state within the process, from [`Document::revision`]. |
+//! | [`PreservedElement`], [`PreservedAttribute`], [`PreservedChild`], [`ClassName`] | What a read kept as written instead of read: read-only views. |
 //!
 //! # Rules
 //!
@@ -106,6 +107,7 @@ mod id;
 mod kind;
 mod lang_string;
 mod preserved;
+mod preserved_view;
 mod reference;
 mod revision;
 mod shared;
@@ -130,6 +132,7 @@ pub(crate) use preserved::{
     Region, SACM_NS, Scope, XMI_NS, XSI_NS, changes_scope, declared_bindings,
     names_reference_tokens, overlay, scope_with,
 };
+pub use preserved_view::{ClassName, PreservedAttribute, PreservedChild, PreservedElement};
 pub use reference::{Flag, ReferenceEnd};
 pub(crate) use reference::{OWNERS, flag_named, reference_end_named};
 pub use revision::Revision;

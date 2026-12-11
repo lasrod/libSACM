@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LIB-API-031 to LIB-API-033, LIB-COMPAT-027, LIB-EDIT-029, LIB-RT-007: read tolerantly with p:Proposition declared a subclass of Claim. c1 keeps the attributes open and v:colour; x1, typed with the undeclared class p:Situation, is kept whole by the package, with its xmi:id, an attribute, its name and a p:text child holding mixed content; r1 names both. Hand-written; no third-party content. -->
+<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301" xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:p="urn:example:profile" xmlns:v="urn:vendor" xmi:id="arguments">
+  <name content="Arguments"/>
+  <argumentElement xmi:type="p:Proposition" xmi:id="c1" open="true" v:colour="red">
+    <name content="C1"/>
+  </argumentElement>
+  <argumentElement xmi:type="p:Situation" xmi:id="x1" p:scope="vehicle">
+    <name content="X1"/>
+    <p:text xml:lang="en">The vehicle's <v:em>braking</v:em> system.</p:text>
+  </argumentElement>
+  <argumentElement xmi:type="sacm:AssertedContext" xmi:id="r1" source="c1" target="x1">
+    <name content="R1"/>
+  </argumentElement>
+</sacm:ArgumentPackage>
