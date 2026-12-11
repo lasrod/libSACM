@@ -11479,6 +11479,8 @@ kind = "docs"
 status = "tests-failing"
 depends_on = ["LIB-DOC-018"]
 tests = [
+  "xtask/tests/docs_style.rs::lib_sec_024_each_solution_links_one_evidence_section",
+  "xtask/tests/docs_style.rs::lib_sec_024_the_solution_check_reports_each_wrong_location",
   "crates/sacm/tests/security_case.rs::lib_sec_024_the_security_case_reads_strict_and_validates",
   "xtask/tests/docs_style.rs::lib_sec_024_the_threat_model_names_its_trust_boundaries",
   "xtask/tests/docs_style.rs::lib_sec_024_the_case_cites_evidence_at_a_commit",
@@ -11489,6 +11491,60 @@ acceptance = [
   "`docs/threat-model.md` names the trust boundaries the case argues over, in a section of its own.",
   "Every finding of review R1 is answered: the case is changed so it no longer holds, or the record (LIB-DOC-021) says why it stays, finding by finding.",
   "A second Assurance Forge review of the revised case is run, and its findings are fixed or answered in the record.",
+  "`docs/security/evidence.md` has one section per Solution of the case, listing the tests, rows and facts it rests on; a test fails if a Solution of the case has other than one evidence location, or one that is not a commit link to an anchor that evidence.md holds.",
+]
+
+[[row]]
+id = "LIB-SEC-031"
+area = "SEC"
+milestone = "M11"
+title = "The threat model says how its threats were found and what risk it leaves"
+requirement = "`docs/threat-model.md` says how its threats were found (the first analysis, then the security reviews, checked against the OWASP guidance in `docs/security/owasp.md`); names the dependencies on the input path it trusts (roxmltree with memchr, serde with the serde feature, clap for the CLI); lists the rows behind the rule that conforming content is never dropped silently; states the library's process-wide state (the revision counter, and what exists only with test-support); and gathers in one section, `## Residual risk`, each risk it accepts, with its reason or the place that gives it."
+source = "Assurance Forge review R2 of the security case, 2026-12-11 (F84, F93, F95, F99, F102, F103, F108, F117); LIB-SEC-024"
+kind = "docs"
+status = "tests-failing"
+depends_on = ["LIB-SEC-024"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_sec_031_the_threat_model_says_how_threats_were_found_and_what_risk_remains",
+]
+acceptance = [
+  "A test named for this row fails if the threat model lacks the method sentence, the named dependencies on the input path, the shared-state statement or the `## Residual risk` section, or if a row id it cites is not in the matrix.",
+]
+
+[[row]]
+id = "LIB-QA-044"
+area = "QA"
+milestone = "M11"
+title = "Every test and fuzz build checks integer overflow"
+requirement = "Every CI build that runs tests or fuzzing has overflow checks on: the debug test builds by Cargo's default, the weekly `properties` job, which runs in release mode, by `CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true`, and every `cargo fuzz run` by `--debug-assertions`, also in `fuzz/README.md`'s commands. `[profile.release]` is not changed: it does not reach applications that depend on sacm."
+source = "Assurance Forge review R2 of the security case, 2026-12-11 (F117, F119): the `properties` job ran `cargo test --release`, where an overflow wraps silently."
+kind = "quality"
+status = "tests-failing"
+depends_on = ["LIB-SEC-004"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_044_every_test_and_fuzz_build_checks_overflow",
+  "xtask/tests/supply_chain.rs::lib_qa_044_the_check_reports_each_build_without_overflow_checks",
+]
+acceptance = [
+  "A test named for this row fails if a workflow step runs `cargo test` with `--release` without the overflow-checks variable on its job or step, or runs `cargo fuzz run` without `--debug-assertions`; a control case shows it catches each.",
+]
+
+[[row]]
+id = "LIB-DOC-026"
+area = "DOC"
+milestone = "M11"
+title = "The second Assurance Forge review of the security case is recorded"
+requirement = "The Assurance Forge review record of the security case gains a section on request R2 (2026-12-11): what was reviewed and how, the count of new findings and of R1 findings said no longer to apply or cited again, each open finding with its verdict and disposition (the case change, the work product or row that fixes it, or the reason it stays), the settings read on 2026-12-11, and the Assurance Forge issues filed. It also says how the findings were worked (reviewers checked each Solution's evidence at the pinned commit; a plan sent each finding to the case, a work product, a repository row with its test, or the record), with worked examples tied to their findings, rows and commits; and `docs/security/README.md` gains a section, `## How the security case is kept`, that gives that loop in a few steps and links the record."
+source = "LIB-SEC-024 (a second review, its findings fixed or answered in the record); the maintainer, 2026-12-10 (record each Assurance Forge review) and 2026-12-11 (document the workflow and how the tool achieved these outcomes, with examples)"
+kind = "docs"
+status = "tests-failing"
+depends_on = ["LIB-DOC-021"]
+tests = [
+  "xtask/tests/docs_style.rs::lib_doc_026_the_r2_review_is_recorded",
+]
+acceptance = [
+  "A test named for this row fails if the record has no R2 section, does not give R2's finding count, misses one of F83 to F119 or of the R1 findings R2 cited, or cites a row id the matrix does not hold.",
+  "The same test fails if the R2 section has no subsection on how the findings were worked, or if `docs/security/README.md` lacks `## How the security case is kept` or its link to the record.",
 ]
 
 [[row]]
@@ -11759,7 +11815,7 @@ id = "LIB-QA-043"
 area = "QA"
 milestone = "M11"
 title = "The CodeQL alerts local sources raised on main are dispositioned"
-requirement = "Every open CodeQL alert on `main` raised since LIB-QA-041 turned on local sources (95 path-injection and 5 log-injection alerts at slice 0127, in tests and xtask) is fixed or dismissed in GitHub with its reason; a record under `docs/security/` gives each query's disposition and count, and no alert is in a file `cargo package -p sacm` or `-p sacm-cli` ships."
+requirement = "Every open CodeQL alert on `main` raised since LIB-QA-041 turned on local sources (95 path-injection and 5 log-injection alerts at slice 0127; on 2026-12-11, 243 open: 195 path injection, 41 unsafe deserialization, 5 log injection and 2 command-line injection, in tests, xtask and .claude/hooks, and 2 in a `#[cfg(test)]` module of `crates/sacm/src/validation/metadata.rs`) is fixed or dismissed in GitHub with its reason; a record under `docs/security/` gives each query's disposition and count, and no alert is in a file `cargo package -p sacm` or `-p sacm-cli` ships."
 source = "docs/follow-ups.md (slice 0127, LIB-QA-041); LIB-QA-041"
 kind = "quality"
 status = "planned"

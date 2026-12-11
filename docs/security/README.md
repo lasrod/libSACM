@@ -11,6 +11,7 @@ Where to find what libSACM claims about security, and the evidence for each clai
 | Which OWASP guidance is met, not applicable or still open? | [owasp.md](owasp.md) |
 | What does libSACM answer to the OpenSSF Best Practices criteria? | [openssf-best-practices.md](openssf-best-practices.md) |
 | Which requirement covers a defence, and is it verified? | The rows the [threat model](../threat-model.md) and [owasp.md](owasp.md) cite, in the [functionality matrix](../matrix/functionality-matrix.md) |
+| Which tests, rows and facts does each Solution of the security case rest on? | [evidence.md](evidence.md), one section per Solution of [assurance.sacm](assurance.sacm) |
 | What shows a row is met? | Its tests, named in the row, and its record in [verification/](../verification/) |
 
 ## Review records

@@ -56,3 +56,14 @@ findings", "Run the secruity review". Quality and docs rows: acceptance by the l
   The tool's side is lasrod/assurance-forge#1033. Left: review R2, which disposes of each open
   R1 finding (no longer applies, with why, or cited again); the R1 record's section on how the
   case answers R1, updated for P11 to P18; verifier; PR.
+- 2026-12-11 lead: review R2 run over the whole case by five reviewer agents, one per branch;
+  37 new findings (F83 to F119), 70 of R1's said no longer to apply and 12 cited. A planner
+  gave each open finding its disposition. Rows LIB-SEC-031 (threat model: method, trusted
+  dependencies, shared state, residual risk), LIB-QA-044 (overflow checks in every test and
+  fuzz build) and LIB-DOC-026 (the R2 record, and how the findings were worked) added;
+  LIB-SEC-024 gains `docs/security/evidence.md`, one section per Solution. Two proposed checks
+  (process-wide statics, CI write scopes) left out as out of proportion: the facts are stated
+  at the pinned commit. The maintainer, 2026-12-11: accepts the residual risks of an unchecked
+  merge commit, in-place CLI writes, a leftover temporary file, the process-wide revision
+  counter and release builds that wrap on overflow; asks that the workflow and its examples be
+  documented here (LIB-DOC-026) and, after merge, as a case study in Assurance Forge's docs.
