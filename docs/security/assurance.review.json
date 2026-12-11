@@ -1,12 +1,12 @@
 {
   "format": "assurance-forge-review",
-  "version": 8,
+  "version": 12,
   "sccgVersion": "0.11.0",
   "case": {
     "file": "assurance.sacm",
     "digest": "sha256:dca0bdf2f66663d797de549924fe1d0427494752f60f6c33b92a60f401825b61"
   },
-  "savedAt": 1796906208512.0,
+  "savedAt": 1796960145142.0,
   "reviewers": [],
   "findings": [
     {
@@ -36,7 +36,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958966887.1765,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "docs/threat-model.md at c08dfef now has a \"Trust boundaries\" section naming six boundaries and what holds each. They are input bytes, references to other files, JSON records, the CLI's files, code reaching main, and the release chain, which it labels as trusted (the maintainer) and says why. S2's children follow that list: G6, G24, G25, G8, G26 and G9. The boundaries are no longer the case author's own derivation, and JSON is its own boundary (G25), not moved into content. The one child that matches no named boundary, G7, is filed as a new, narrower finding on S2."
+      }
     },
     {
       "id": "F2",
@@ -64,7 +70,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958966911.7522,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Both crossings F2 named are now argued under S2. G26, \"Changes reach main only through pull requests that pass the required checks\", argues the contribution boundary, with Sn27 (branch protection settings). G24, \"References to other files are kept as text and never followed\", argues the reference crossing, with Sn25 (XInclude tests) and Sn14 (the I/O deny-list). Both boundaries are named in the threat model's \"Trust boundaries\" section at c08dfef."
+      }
     },
     {
       "id": "F3",
@@ -92,7 +104,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959012484.817,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G1 no longer says \"adequately secure\". It now reads \"meets its security requirements (C2) for its intended use (C1), within the scope in C6\", the framing of the OpenSSF criterion, so the evaluative term is bounded by C2. Whether the OWASP gaps count against those requirements is a question about C2's wording, filed on C2 in this review."
+      }
     },
     {
       "id": "F4",
@@ -120,7 +138,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959012506.1074,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G1 now has context C6, \"Out of scope: what the threat model lists as out of scope\", and G1 names it (\"within the scope in C6\"). The threat model at c08dfef, \"Out of scope\", lists each exclusion the finding named: truth, document integrity, values returned as text, long values, chosen ids and clones, wasm32 hash seeds, timing side channels. The case's high-level rule keeps the list in the work product."
+      }
     },
     {
       "id": "F5",
@@ -148,7 +172,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959012526.433,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Each limit the finding listed is now visible in G1's argument:\n1. The review baseline: docs/security/review-2026-12-10.md at c08dfef reviews 0.5.3 to 0.7.0 (0ad6c32 to 3125817), so the 0.6.0 and 0.7.0 code has been reviewed. The narrower gap that is left, the slice 0125 fixes after 3125817, is filed on C4 in this review.\n2. and 3. The OWASP gaps, among them CICD-SEC-1 (no second person), are in owasp.md \"Gaps\", which G22/Sn22 brings under S1.\n4. The dependencies' own code is now an explicit assumption, A2.\nC4 states that only AI agents have reviewed the code."
+      }
     },
     {
       "id": "F6",
@@ -177,7 +207,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958937827.402,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The qualifiers are now bounded. C8 defines a trust boundary, and S2 limits \"each\" to the boundaries the threat model names. docs/threat-model.md at c08dfef names six (\"Trust boundaries\": input bytes, references to other files, JSON records, the CLI's files, code reaching main, the release chain), with what holds each. \"Defended\" is made specific per boundary by G6 to G26, and what is left undefended by design is inherited through C6 (the threat model's \"Out of scope\") and A3. The two halves are now split by the structure: S2 takes the threat model's identification as its basis and argues the defence per boundary. The missing evidence link for the identification half is filed separately under structure."
+      }
     },
     {
       "id": "F7",
@@ -205,7 +241,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959023918.021,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "C1 no longer says \"XMI and JSON documents\". It now reads \"applications and the sacm CLI read and edit SACM 2.3 files that other people wrote\", so it no longer implies a JSON form of an assurance case. The opposite problem, that C1 now leaves out the serde JSON records the threat model counts as untrusted input, is filed in this review."
+      }
     },
     {
       "id": "F8",
@@ -234,7 +276,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958937851.2305,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G3 now has direct context C8, which defines \"trust boundary\" (\"where data or code from a less trusted party enters libSACM or a release\"). docs/threat-model.md at c08dfef uses the term and has a \"Trust boundaries\" section that names six boundaries and what holds each. The narrower remaining problem, that no node on G3's path cites that section as the evidence for \"identified\", is filed as a new structure finding."
+      }
     },
     {
       "id": "F9",
@@ -262,7 +310,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958937897.9343,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The known limits are now visible in G3's branch, through context inherited from G1. C6, \"Out of scope: what the threat model lists as out of scope\", points at docs/threat-model.md \"Out of scope\" at c08dfef, which lists values returned as text, the unbounded xmi::write, long values, chosen ids and clones (LIB-SEC-015), wasm32 hash seeds and side channels. A3, \"The calling application escapes the text it shows from untrusted files...\", states the part left to the application. Under the case's high-level rule, the detail lives in the linked work product."
+      }
     },
     {
       "id": "F10",
@@ -290,7 +344,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959035020.96,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "A1 no longer assumes anything about dependencies. It now reads only \"The Rust toolchain and standard library behave as documented.\" The dependency condition F10 raised is now explicit and split:\n- A2 covers the dependencies on the input path.\n- A3 says the calling application manages its own dependencies, which covers what a dependent crate resolves.\n- docs/threat-model.md at c08dfef, Supply chain, \"Your dependencies\", says Cargo.lock is not published, tells users to run cargo-deny or cargo-audit, and to install the CLI with --locked."
+      }
     },
     {
       "id": "F11",
@@ -318,7 +378,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959035033.206,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The bundled assumption has been split into four:\n- A1: the toolchain and standard library;\n- A2: the dependencies on the input path;\n- A3: the calling application, worded as its duties (escaping, its own dependencies), not as \"behaves as documented\";\n- A4: GitHub, crates.io, Sigstore and the recorded settings.\nA1 now holds a single dependency."
+      }
     },
     {
       "id": "F12",
@@ -347,7 +413,12 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "stillApplies": {
+        "at": 1796959063579.2483,
+        "by": null,
+        "client": "Claude Code"
+      }
     },
     {
       "id": "F13",
@@ -376,7 +447,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959046032.0625,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "S3 no longer limits itself to five principles without saying why. Justification J2 (claim_32), attached to S3, now names the other three: separation of privilege, least common mechanism and psychological acceptability. It gives a reason for each: G26 and G9 for the first, no shared mutable state for the second, safe defaults (G10) for the third. The decision is visible, and a second reviewer would derive the same five goals plus J2. Whether J2's reasons are true is reviewed on J2 itself: its least-common-mechanism reason is filed there in R2."
+      }
     },
     {
       "id": "F14",
@@ -404,7 +481,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959046060.0232,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Each child goal now states how its principle is read, as \"Principle: reading\". G10 reads fail-safe defaults as the library being strict and its limits on by default. G11 reads economy of mechanism as one XML parser and a small dependency tree. G12 reads least privilege as no I/O in the library, the CLI opening only its given files, and CI tokens. G13 reads complete mediation as every change checked first and a refused change leaving the document unchanged. G14 reads open design as no reliance on secrecy. So the decomposition rule (one goal per principle, read for libSACM, the other three in J2) is visible in the argument and no longer has to be inferred. Doubts about individual readings are reviewed on the goals."
+      }
     },
     {
       "id": "F15",
@@ -434,7 +517,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959059927.1377,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G6 has been narrowed to the input-bytes boundary: \"Untrusted XMI input is refused or read within bounded resources, and never resolves an external entity.\" The no-panic, bounded-validation and bounded-edit properties are no longer claimed here (no-panic is argued at G16, resources at G18). The ambiguous \"beyond its configured limits\", with no time limit, is gone. The threat model at c08dfef (\"Memory and time exhaustion by a read\") gives what bounds a read, and the external-entity part is one consequence of refusing any DOCTYPE."
+      }
     },
     {
       "id": "F16",
@@ -463,7 +552,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959059973.9597,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Most of what F16 found missing is now on G6's path. Sn24 (\"Resource budget tests\", crates/sacm/tests at c08dfef) holds the LIB-SEC-022 and 023 budget tests, including the *_memory.rs peaks, and the read-time tests of LIB-SEC-007, 011 and 027 (attribute_limit.rs, proxy_chain_time.rs, preserved_bindings_time.rs). G6 no longer claims anything about validation or edits. The fuzzing caps and run lengths (-max_len=65536 and 16384; 60 s and 30 s smoke runs, a required check; 20 minutes weekly) are recorded in fuzz/README.md at c08dfef, which Sn4 links. What remains is that Sn24's location is a 170-file directory and does not say which files bear on read time and budget. That is filed on Sn24 (EV.4)."
+      }
     },
     {
       "id": "F17",
@@ -492,7 +587,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959059988.3906,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G6 no longer says input \"cannot\" make libSACM panic, and no longer says edits of a hostile document stay bounded. Both generalisations F17 found are gone from the claim; no-panic is argued at G16, with the clippy lints (LIB-QA-026). G6 now claims refusal or a bounded read, and no external-entity resolution, which the limit, refusal and DOCTYPE tests address directly rather than by absence of failures."
+      }
     },
     {
       "id": "F18",
@@ -521,7 +622,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959063481.3557,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G10 now reads \"by default the library is strict and its resource limits are on\". DOCTYPE refusal is gone from it (it is argued under G6/G17), and so are the universal \"every read\" and the ambiguous \"reads and writes\". Its subject is now named: the library. \"By default\" bounds both parts, so a caller who raises the limits or asks for tolerant is outside the claim by its own wording. The two remaining parts are one property, the library's defaults, and each has its own Solution: Sn12, load_and_save_modes.rs (lib_api_020_read_options_default_to_strict_as_write_options_do, lib_compat_007_write_options_default_to_strict_and_with_mode_sets_the_mode), and Sn3, limits.rs (lib_sec_003_limits_have_the_stated_defaults_and_setters asserts ReadOptions::default().limits() == Limits::default()). JSON input is argued separately, under G25."
+      }
     },
     {
       "id": "F19",
@@ -549,7 +656,12 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "stillApplies": {
+        "at": 1796959063511.681,
+        "by": null,
+        "client": "Claude Code"
+      }
     },
     {
       "id": "F20",
@@ -577,7 +689,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959063555.217,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G10 now has a second Solution, Sn3, at crates/sacm/tests/limits.rs pinned to c08dfef. Its lib_sec_003_limits_have_the_stated_defaults_and_setters asserts both the default limits (32 MiB, depth 256, 1,000,000 nodes, 256 bindings) and ReadOptions::default().limits() == Limits::default(). That covers \"its resource limits are on\" by default. DOCTYPE refusal is no longer part of G10. Sn12's file covers the strict read and write defaults (lib_api_020_*, lib_compat_007_write_options_default_to_strict_and_with_mode_sets_the_mode). No part of the claim is left without evidence."
+      }
     },
     {
       "id": "F21",
@@ -605,7 +723,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958810893.4763,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G2 no longer claims what the document describes. It now claims a fact about libSACM's security analysis: the threats are identified and the model is kept current. Naming the threat model as where they are identified is the work product reference the case's high-level rule asks for; renaming the file would not change the claim."
+      }
     },
     {
       "id": "F22",
@@ -633,7 +757,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958810908.9656,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The completeness doubt is now raised and answered where G2 is read. C7 says how the threats were identified and tested (OWASP guidance, C5, and security reviews). docs/security/owasp.md at c08dfef maps 114 OWASP items to dispositions. docs/security/review-2026-12-10.md reviews the 0.5.3 to 0.7.0 range, so 0.6.0 and 0.7.0 are now covered, including DiscardPreservedContent (E1, LIB-SEC-029). The threat model at c08dfef cites that review's fixes. One part is still open: the re-review trigger exists only after c08dfef. It is filed as a separate, narrower sufficiency finding (SU.4) on G2."
+      }
     },
     {
       "id": "F23",
@@ -662,7 +792,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958851145.573,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn1 now cites a fixed state: https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/docs/threat-model.md. That is a commit permalink, the commit G1 names. Its revision is the commit id, and its date is the commit's (2026-12-10), so what a reader retrieves is what the case argues about. One separate problem remains: the re-review trigger that G2's \"kept current\" needs was added to the file after c08dfef. It is filed on G2 (sufficiency), with re-pinning Sn1 as its repair."
+      }
     },
     {
       "id": "F24",
@@ -691,7 +827,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958871585.1216,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn2 now cites a fixed state: https://github.com/lasrod/libSACM/tree/c08dfefbae1c558cf0018adfb02f065ac34c2e89/docs/security. That is a commit permalink, not main. Later edits to the dispositions table, which docs/security/README.md allows, no longer change what the case cites."
+      }
     },
     {
       "id": "F25",
@@ -719,7 +861,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958871604.506,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G2 now claims that the threats are identified and the model is kept current, not what the document describes, and the review records bear on exactly that. Both records at c08dfef (review-2026-12-07.md and review-2026-12-10.md) review against OWASP guidance and find threats the model then takes in. Their dispositions say which findings were fixed under rows the threat model now cites, or accepted in the model, so they show the model being tested and brought up to date. The 2026-12-10 review covers 0.5.3 to 0.7.0."
+      }
     },
     {
       "id": "F26",
@@ -747,7 +895,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958871620.025,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The cited records now include docs/security/review-2026-12-10.md. It reviews the 0.5.3 (0ad6c32) to after-0.7.0 (3125817) range, including DiscardPreservedContent (its E1) and validation (R2). From 3125817 to c08dfef only that review's own fixes (slice 0125, verified) and docs changed, so the evidence now covers the version G1 names. docs/security/README.md lists both records with their scope."
+      }
     },
     {
       "id": "F27",
@@ -776,7 +930,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959079672.7307,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn12's location is no longer the live ADR on main. It is https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/load_and_save_modes.rs, a fixed commit that matches the top claim's \"libSACM at commit c08dfef\". A later reviewer retrieves exactly the content that was reviewed, and the ADR is no longer cited."
+      }
     },
     {
       "id": "F28",
@@ -804,7 +964,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959079693.972,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn12 now cites the test file itself, pinned at c08dfef, not ADR 0022, so the ADR's superseded main Decision can no longer mislead. The file's header names the rows and defaults: LIB-COMPAT-001 and LIB-API-020 for \"ReadOptions ... strict by default\", and LIB-COMPAT-007 for \"WriteOptions carries a mode, strict by default\". It holds the tests G10 needs by row-named identifier: lib_api_020_read_options_default_to_strict_as_write_options_do, lib_api_020_a_default_read_refuses_what_only_a_tolerant_read_opens and lib_compat_007_write_options_default_to_strict_and_with_mode_sets_the_mode. Under the case's authoring rule, that detail lives in the linked work product."
+      }
     },
     {
       "id": "F29",
@@ -833,7 +999,12 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "stillApplies": {
+        "at": 1796959098031.8318,
+        "by": null,
+        "client": "Claude Code"
+      }
     },
     {
       "id": "F30",
@@ -863,7 +1034,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959098056.055,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn4 now links the whole fuzz/ directory at commit c08dfef, not a live blob of one file. Its fuzz/README.md is the work product F30 asked for. It names both targets and their oracles, the regression replay test (crates/sacm/tests/fuzz_regressions.rs), and the run lengths and input caps (60 s xmi_read and 30 s serde_records on each pull request, -max_len=65536 and 16384, -timeout=10, -rss_limit_mb=2048). It says the smoke run is a required check, so no pull request merges while it fails, and gives the weekly 20-minute run. What fuzzing cannot reach (inputs above 64 KiB) can be read from those caps, and the limits themselves are tested directly by Sn3 and Sn24."
+      }
     },
     {
       "id": "F31",
@@ -892,7 +1069,12 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "stillApplies": {
+        "at": 1796959079713.1196,
+        "by": null,
+        "client": "Claude Code"
+      }
     },
     {
       "id": "F32",
@@ -920,7 +1102,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959079767.8127,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G11 no longer rests on cargo-deny alone. A second Solution, Sn35, links Cargo.lock at c08dfef. The resolved tree there has roxmltree as its only XML parser; the other parsers in the lock are pulldown-cmark (Markdown) and the toml crates, which only xtask uses. Sn13, deny.toml at c08dfef, shows [sources] with crates.io as the only allowed registry and unknown git denied, which is the \"from crates.io only\" part. One remaining gap is that the lockfile alone cannot separate the library's tree from dev and tool dependencies. That is a precision gap in Sn35, filed on Sn35 in R2, not missing support for the claim."
+      }
     },
     {
       "id": "F33",
@@ -950,7 +1138,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959098072.062,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn5 no longer summarises the suite as \"every not-well-formed case is refused\". It names the work product, \"W3C XML conformance test results\", and the selection and named exclusions are pinned in the linked file itself (lib_sec_006_the_selection_and_the_named_exclusions_have_their_pinned_counts in crates/sacm/tests/w3c_xml_conformance.rs at c08dfef). Its link to G6 is now direct: G6 claims untrusted input \"is refused or read within bounded resources\", and the suite's not-well-formed cases are hostile inputs that must be refused. The location is pinned to commit c08dfef."
+      }
     },
     {
       "id": "F34",
@@ -980,7 +1174,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959098091.14,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The overbroad summary of LIB-SEC-013 (\"an edit's time grows with what it changes\") is gone: Sn6 now says only \"Validation and edit cost tests\". The live blob/main URL has been replaced by a commit permalink at c08dfef. The location problem has changed shape: it now names validation_limit.rs and no longer edit_time.rs. That is filed as a new finding on Sn6."
+      }
     },
     {
       "id": "F35",
@@ -1009,7 +1209,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959096170.6768,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn13 is no longer put forward for \"one XML parser and few dependencies\", and it no longer claims a daily run. Its text is now \"Dependency policy (cargo-deny)\", linked to deny.toml at c08dfef. The file shows what it bears on in G11: [sources] allows only the crates.io index and denies unknown registries and git sources, which is G11's \"from crates.io only\" part. The dependency tree is now evidenced separately by Sn35 (Cargo.lock). G20 uses Sn13 too, and the [advisories] section with yanked = \"deny\" supports it there. That economy of mechanism and source control are mixed in one goal is a wording point on G11 (F31, cited), not a problem with this evidence."
+      }
     },
     {
       "id": "F36",
@@ -1037,7 +1243,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959096197.051,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn13's location is now https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/deny.toml, pinned to the commit the top claim names, not blob/main. The cited content can no longer change without the case."
+      }
     },
     {
       "id": "F37",
@@ -1066,7 +1278,12 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "stillApplies": {
+        "at": 1796959108464.5828,
+        "by": null,
+        "client": "Claude Code"
+      }
     },
     {
       "id": "F38",
@@ -1094,7 +1311,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959108554.24,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G12 now argues least privilege for the CLI as well: \"the CLI opens only the files it is given\". It is supported by Sn9 (CLI hardening tests), which is now connected to G12 beside Sn14 and Sn15. So the doubt about whether the tool touches only the files it is given is raised in G12 and addressed there. It is also argued at the trust boundary under G8 (\"The CLI touches only the files it is given, and replaces an output safely\")."
+      }
     },
     {
       "id": "F39",
@@ -1124,7 +1347,12 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "stillApplies": {
+        "at": 1796958983939.859,
+        "by": null,
+        "client": "Claude Code"
+      }
     },
     {
       "id": "F40",
@@ -1152,7 +1380,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958983993.3647,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The limitation is now visible where G7 is read: G1's assumption A3 (claim_24), inherited by G7, says \"The calling application escapes the text it shows from untrusted files\", and C6 brings in the threat model's Out of scope list (\"Values returned as text\"). Sn7's file at c08dfef (crates/sacm/tests/display_escaping.rs, lib_sec_026_the_raw_displays_say_the_caller_escapes) also pins the rustdoc of the ElementId, Href and ArgumentValue Displays that tells the caller to escape. What remains is G7's wording (F39), not a hidden limitation."
+      }
     },
     {
       "id": "F41",
@@ -1180,7 +1414,12 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "stillApplies": {
+        "at": 1796958984022.871,
+        "by": null,
+        "client": "Claude Code"
+      }
     },
     {
       "id": "F42",
@@ -1209,7 +1448,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959121735.556,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn14 no longer cites the wasm32 build. Its text is now \"Deny-list of I/O APIs for the library's code\", linked to clippy.toml at c08dfef, which holds the disallowed-methods and disallowed-types lists themselves (LIB-QA-017, LIB-QA-027, LIB-SEC-025). Only the lint is put forward, and that is the part that bears on G12."
+      }
     },
     {
       "id": "F43",
@@ -1237,7 +1482,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959121755.0527,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The gaps named are closed in the work product. clippy.toml at c08dfef now denies std::os::unix::net::{UnixStream, UnixListener, UnixDatagram} and the Unix and Windows symlink calls, under LIB-SEC-025, with allow-invalid so the entries hold on every platform. The other std::os process and file extensions need a denied type to reach (std::process::Command, std::fs::File, std::fs::OpenOptions), or need unsafe code, which the workspace forbids. The file's comment states the scope (\"`sacm` denies these lints in its non-test code\"), and Sn14's text now says \"for the library's code\". The dependencies' behaviour rests on the inherited assumption on dependencies (claim_23), not on this lint."
+      }
     },
     {
       "id": "F44",
@@ -1265,7 +1516,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959121771.8965,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn14's location is now https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/clippy.toml. It is pinned to the commit the top claim names, and it is the file that holds the deny-list itself, not the live repo_checks.rs on main. The file's comment points to the deny attribute in crates/sacm/src/lib.rs."
+      }
     },
     {
       "id": "F45",
@@ -1293,7 +1550,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959121786.4304,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn15's location is now https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/xtask/tests/supply_chain.rs, pinned to the commit the top claim names. The workflows it checks are read from the same commit, so the reviewed content is fixed."
+      }
     },
     {
       "id": "F46",
@@ -1321,7 +1584,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958995649.2815,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn7's location is now pinned to commit c08dfef (https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/display_escaping.rs), the commit G1 argues about, so the reviewed content is fixed and retrievable."
+      }
     },
     {
       "id": "F47",
@@ -1350,7 +1619,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959041316.1184,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The location is pinned to c08dfef. Under the case's rule, a Solution names its work product and need not list test names. The linked file says, in its module header (crates/sacm/tests/serde.rs lines 28-30 at c08dfef), which property bears on the parent: \"A deserialized operation is `==` to its constructed twin, and `check` and `apply` answer it exactly as the twin\". The parent is now G25 (JSON input), not G7. The file does not hold the evidence for G25's \"cannot create a document\" part; that is filed at G25 in this review."
+      }
     },
     {
       "id": "F48",
@@ -1378,7 +1653,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959135392.7146,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The test-support bypass is now stated as out of scope, and G13 inherits that scope. docs/threat-model.md at c08dfef, under \"## Out of scope\", says: \"The `test-support` feature. It lets a caller change a document without `edit`'s checks. It is for `sacm`'s own tests only, and is outside the security claim: do not enable it in an application.\" crates/sacm/Cargo.toml says the same on the feature. G13 inherits C6 (artifact_reference_27, \"Out of scope: what the threat model lists as out of scope\"). With the feature off, no public &mut Document path exists at c08dfef besides edit::apply, apply_preview, batch and apply_all: every `&mut self` method on Document is either pub(crate) or behind test-support. That matches LIB-EDIT-002's \"the only public mutations\"."
+      }
     },
     {
       "id": "F49",
@@ -1406,7 +1687,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959119043.2444,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G5's only child, S4, now names the catalogue that bounds \"common\": the CWE Top 25 (2024), with J3 for the classes held not to apply. A reviewer can now tell what would make G5 false: a Top 25 class that applies to libSACM and is not countered. What remains, that no work product maps the 25 entries to the children, is a problem of S4 and J3 and is filed there."
+      }
     },
     {
       "id": "F50",
@@ -1434,7 +1721,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959119116.7617,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G5's scope is now the Top 25 classes (S4). Each class that applies has its own goal (G15 memory safety, G16 CWE-20, G18 CWE-400, G27 CWE-190, G25 deserialization, G24 and G8 for references and files), and J3 excludes the rest. So \"countered\" no longer rests on G21's search for unnamed weaknesses. G21 is additional. Two gaps F50 named are also closed at c08dfef. codeql.yml now sets `threat-models: local`, so the CLI's arguments and file reads are taint sources (LIB-QA-041; docs/verification/0125-af-review-fixes.md records a run with 0 results). docs/security/review-2026-12-10.md records the \"main code scanning\" ruleset, which blocks a merge on a high or higher CodeQL alert."
+      }
     },
     {
       "id": "F51",
@@ -1464,7 +1757,12 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "stillApplies": {
+        "at": 1796958995682.3418,
+        "by": null,
+        "client": "Claude Code"
+      }
     },
     {
       "id": "F52",
@@ -1492,7 +1790,12 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "stillApplies": {
+        "at": 1796958995729.5325,
+        "by": null,
+        "client": "Claude Code"
+      }
     },
     {
       "id": "F53",
@@ -1520,7 +1823,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959132779.1555,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "S4 now names its source list, \"the CWE Top 25 (2024) weakness classes that apply to libSACM\". J3 states the rule for leaving classes out: they need a server, a database, accounts or running code. That answers \"names no source list\" and \"does not state the rule\". What remains is the missing entry-by-entry mapping, children that are not Top 25 entries, and C5 still pointing at the OWASP mapping. That is filed as a new finding on S4."
+      }
     },
     {
       "id": "F54",
@@ -1548,7 +1857,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959132801.1904,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Each class F54 listed is now argued under S4. (1) Integer overflow: G27 (CWE-190). (2) Deserialization: G25 (JSON input), joined from the trust-boundary branch. (3) External resources beyond the DTD: G24 (references kept as text, never followed; LIB-SEC-021, ADR 0040). (4) CLI file handling: G8, joined. (5) Chosen-id complexity: G18, with the threat model's \"Chosen ids and clones\" and wasm hash seeds excluded through C6 (docs/threat-model.md at c08dfef, Out of scope)."
+      }
     },
     {
       "id": "F55",
@@ -1577,7 +1892,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796958995771.111,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The location is now pinned to c08dfef. Under the case's rule that a Solution names its work product and the work product holds the detail, the linked file does: the module header of crates/sacm-cli/tests/hardening.rs at c08dfef lists what its tests show per row (LIB-CLI-007 read limit, LIB-CLI-008 whole-or-nothing replacement, LIB-CLI-009 escaping, LIB-CLI-010, LIB-CLI-012 no setuid/setgid) and what it does not check (a part-way failed write; the node-limit wording). The one gap F55 named that bears on a claim, no test of \"only the given paths\", is a gap of G8's support and stays open there as F52."
+      }
     },
     {
       "id": "F56",
@@ -1605,7 +1926,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959135424.8462,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn16's location is now https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/edit_atomic.rs, pinned to the commit the top claim names. The test set (every Operation variant, accepted and refused, over the starting documents) is fixed at the reviewed state."
+      }
     },
     {
       "id": "F57",
@@ -1633,7 +1960,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959135440.0093,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn17's location is now https://github.com/lasrod/libSACM/blob/c08dfefbae1c558cf0018adfb02f065ac34c2e89/crates/sacm/tests/properties.rs, pinned to the commit the top claim names, not the live file on main."
+      }
     },
     {
       "id": "F58",
@@ -1662,7 +1995,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959149595.19,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Sn18's location is now the repository tree pinned at c08dfef (https://github.com/lasrod/libSACM/tree/c08dfefbae1c558cf0018adfb02f065ac34c2e89), no longer the live GOVERNANCE.md on main. For a claim that the whole design is open, the whole public tree is proportionate evidence. Its retrievability shows that the repository is public. At its root it holds LICENSE (MIT), the code, docs/threat-model.md, docs/adr/, docs/sacm/decisions.md and docs/verification/, which are the things G14 rests on. Under the case's authoring rule, those paths need not be copied into the node."
+      }
     },
     {
       "id": "F59",
@@ -1690,7 +2029,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959154670.437,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The assumption F59 asked for is now stated where it constrains the argument: A2, \"The dependencies on the input path are sound\", is in context of G15 (as well as G1). Its basis is in the threat model at c08dfef. The \"What libSACM trusts\" table says dependencies are trusted because they are \"Few, and policed by cargo-deny\". Its Supply chain row gives the monitoring: cargo-deny advisories on every PR and daily on both lockfiles (LIB-QA-003, LIB-QA-032). It also says \"Dependencies may use [unsafe]\", so the limit is explicit."
+      }
     },
     {
       "id": "F60",
@@ -1719,7 +2064,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959154697.1167,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The location is now pinned at commit c08dfef (blob/c08dfefb.../xtask/tests/repo_checks.rs), the commit G1 now claims, not live main. At that commit the file holds the LIB-QA-035 tests that carry the evidence: lib_qa_035_the_workspace_forbids_unsafe_and_every_member_inherits_the_lints at line 9969 and its companions from line 9886. They read the root Cargo.toml's [workspace.lints.rust] unsafe_code = \"forbid\" and check that every member inherits it, so the manifest line is checked by the cited test. Under the case's rule that the Solution names its work product and the detail lives there, this is precise enough. A #L9886 anchor would be a convenience, not a gap."
+      }
     },
     {
       "id": "F61",
@@ -1748,7 +2099,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959014955.4092,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G9 no longer says \"a crate on crates.io\": it is bounded to \"every release from 0.5.3 on\", so 0.1.0 to 0.5.2 are excluded. The break-glass path (docs/releasing.md, \"Without the workflow\") needs Trusted Publishing only turned off, and G1's assumption A4 (claim_25) now assumes the repository settings recorded on 2026-12-10 stay in place; docs/security/review-2026-12-10.md, Settings checked, records Trusted Publishing only on for both crates. The open upper end of \"from 0.5.3 on\" is a separate problem, filed anew in this review."
+      }
     },
     {
       "id": "F62",
@@ -1776,7 +2133,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959015014.234,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The conditions F62 named are now stated and recorded. G1's assumption A4 (claim_25), inherited by G9, assumes \"GitHub, crates.io and Sigstore behave as documented, and the repository settings recorded on 2026-12-10 stay in place\". docs/security/review-2026-12-10.md at c08dfef, Settings checked, records each one: (1) the release environment requires the maintainer as reviewer, limited to v* tags, and run 48301559662 (0.7.0) was approved by him; (2) Trusted Publishing only is on for sacm and sacm-cli; (3) a tag ruleset lets only the administrator role, held only by the maintainer, create, move or delete v* tags, which answers the point that \"signed\" was any GitHub-verified key."
+      }
     },
     {
       "id": "F63",
@@ -1805,7 +2168,12 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "stillApplies": {
+        "at": 1796959165919.7417,
+        "by": null,
+        "client": "Claude Code"
+      }
     },
     {
       "id": "F64",
@@ -1833,7 +2201,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959165964.577,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The claim now says only that panics are \"searched for by fuzzing\", so it no longer reads as a gate. The limits F64 listed are in the linked work product, Sn4's fuzz/ at c08dfef. fuzz/README.md gives the 60 s / 30 s pull-request runs, the 20-minute weekly runs and the -max_len values, and says \"`fuzz (smoke)` is a required check: a pull request that changes code cannot merge while it fails\" (LIB-QA-040, also in fuzz.yml's header and the threat model's \"Code reaching main\"). So F64's first point, that fuzzing is advisory, is no longer true."
+      }
     },
     {
       "id": "F65",
@@ -1862,7 +2236,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959165981.52,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G16 no longer claims \"Input cannot make the library panic\". It now says panics are \"searched for by fuzzing\", which is exactly what Sn4 shows, so the step from \"fuzzing found none\" to \"none exist\" is gone. What remains, that \"prevented by lints\" claims more than eight clippy lints in sacm's own code can prevent, is the problem of F63 and is cited there."
+      }
     },
     {
       "id": "F66",
@@ -1890,7 +2270,12 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "stillApplies": {
+        "at": 1796959165997.0046,
+        "by": null,
+        "client": "Claude Code"
+      }
     },
     {
       "id": "F67",
@@ -1918,7 +2303,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959166013.6035,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The location is now pinned at commit c08dfef (blob/c08dfefb.../crates/sacm/src/lib.rs), the commit G1 claims. The deny block is at lines 246-258 there. The Solution's text no longer cites xtask/tests/repo_checks.rs, so it no longer cites a file it does not link."
+      }
     },
     {
       "id": "F68",
@@ -1948,7 +2339,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959027296.8484,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The location is pinned to c08dfef. The linked file now holds what G9 needs from it. Its module header says it checks \"the repository's own files\", so it is a static check of release.yml. It includes lib_qa_021_the_release_workflow_publishes_by_trusted_publishing (trusted publishing from a v* tag in the release environment, no secret), as well as LIB-QA-022 (signed tag on main), LIB-QA-033, LIB-QA-034 and LIB-QA-042. G9 no longer claims the scan, so the LIB-QA-036 tests in release.rs are not needed under it. The settings outside the repository that F68 said were not covered are now G1's assumption A4, recorded in docs/security/review-2026-12-10.md, Settings checked."
+      }
     },
     {
       "id": "F69",
@@ -1978,7 +2375,12 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "stillApplies": {
+        "at": 1796959027313.6765,
+        "by": null,
+        "client": "Claude Code"
+      }
     },
     {
       "id": "F70",
@@ -2007,7 +2409,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959187099.3562,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G18 now reads \"Resource consumption is bounded (CWE-400)\". (1) The misstated \"edits ... grow with what they change\" is gone. (2) and (3), whether \"bounded\" covers writing and chosen ids, are now settled by the scope context C6 on G1 (\"what the threat model lists as out of scope\"). docs/threat-model.md at c08dfef, Out of scope, excludes \"Writing. xmi::write has no limit\", \"Chosen ids and clones\" (LIB-SEC-015) and \"Hash seeds on wasm32-unknown-unknown\". The bounds themselves are in the threat model's \"Defences against hostile input\" table."
+      }
     },
     {
       "id": "F71",
@@ -2035,7 +2443,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959187132.421,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Each limit F71 listed is now reached from G18 through C6 on G1 (\"Out of scope: what the threat model lists as out of scope\"). docs/threat-model.md at c08dfef, Out of scope, lists: \"Writing. xmi::write has no limit\"; \"Long values. No single name, text or attribute value has a length limit of its own ... the input size limit (32 MiB by default) bounds it (the maintainer, 2026-12-08)\"; \"Chosen ids and clones\" (LIB-SEC-015); and \"Hash seeds on wasm32-unknown-unknown\". Under the case's high-level rule, the detail lives in that linked section."
+      }
     },
     {
       "id": "F72",
@@ -2063,7 +2477,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959187157.455,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G18 now has a third Solution, Sn24 \"Resource budget tests\". It links crates/sacm/tests at c08dfef, which holds the rows F72 said were uncited: attribute_limit.rs (LIB-SEC-007), proxy_chain_time.rs (LIB-SEC-011), diagnostic_budget*.rs and preserved_budget*.rs (LIB-SEC-022, LIB-SEC-023) and delete_memory.rs (LIB-SEC-017). The threat model's input-bytes boundary names these rows, together with LIB-SEC-028 and LIB-SEC-029 for validating and editing. Whether a whole-directory location is precise enough is a question for Sn24, not G18."
+      }
     },
     {
       "id": "F73",
@@ -2091,7 +2511,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959203416.7043,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G19 no longer says \"what libSACM ... prints\". It reads \"Control characters cannot be injected into output (CWE-150)\", and A3 is now in context of G19 itself: \"The calling application escapes the text it shows from untrusted files\". That rules out the false reading F73 described, that every text the library returns is safe to print. What libSACM outputs and escapes (Display of diagnostics, refusals and differences; the CLI's output) is in the threat model and the linked tests."
+      }
     },
     {
       "id": "F74",
@@ -2119,7 +2545,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959203453.6426,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The limitation is now visible at G19: A3 (\"The calling application escapes the text it shows from untrusted files ...\") is in context of G19 directly. docs/threat-model.md at c08dfef, Out of scope, \"Values returned as text\", states the detail: ids, names, message() and argument values are returned as written."
+      }
     },
     {
       "id": "F75",
@@ -2147,7 +2579,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959203469.894,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The compare::Difference path is now covered by the evidence G19 cites. Sn7 links crates/sacm/tests/display_escaping.rs at c08dfef, which now holds lib_sec_026_every_difference_displays_its_values_escaped (line 1052). That test builds all 53 Difference variants with a hostile value in every id and string, checks each Display is escaped, and fails if a variant is added without being tested. Changing the formatting to plain `{}` would now fail a cited test."
+      }
     },
     {
       "id": "F76",
@@ -2176,7 +2614,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959219861.932,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Both readings F76 raised are now settled outside the claim text. (1) Builds that re-resolve versions: at c08dfef, README.md and crates/sacm-cli/README.md install with `cargo install sacm-cli --locked` (LIB-DOC-020). The threat model's Supply chain row \"Your dependencies\" says Cargo.lock is not published with the library, so a dependent resolves and checks its own versions. A3, inherited from G1, puts that on the calling application. (2) Advisories after a release: Sn23 (SECURITY.md) under G20 gives the 14-day handling and the daily scan, and G23 carries post-release handling. So \"not shipped\" reads as: no release goes out with a known-vulnerable locked dependency. The release SBOM scan (Sn10, Sn11) and deny.toml (no ignored advisories at c08dfef) support that."
+      }
     },
     {
       "id": "F77",
@@ -2205,7 +2649,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959219901.087,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Both conditions are now stated. (1) That users build with the checked versions: A3 (\"The calling application ... manages its own dependencies\") is inherited from G1. The threat model's \"Your dependencies\" row at c08dfef says the same and tells CLI users to install with --locked, which both READMEs now do (LIB-DOC-020). (2) Post-release monitoring: Sn23, SECURITY.md at c08dfef, is now a Solution of G20. Its \"Dependency updates\" section gives the 14-day window and the daily scan (LIB-QA-032)."
+      }
     },
     {
       "id": "F78",
@@ -2233,7 +2683,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959219919.1963,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "Both gaps are now closed under G20. (1) Daily: Sn23, \"Security policy and daily advisory scan\", cites SECURITY.md, which names the daily scan (LIB-QA-032). (2) The release SBOM scan actually run: Sn11, the release 0.7.0 evidence record (docs/verification/0124-release-070-evidence.md: run 48301559662, clean SBOM scans), is now a child of G20. The lockfiles at c08dfef, the commit G1 claims, are identical to v0.7.0's (git diff v0.7.0 c08dfef -- Cargo.lock fuzz/Cargo.lock is empty), so that scan applies to the claimed commit. Whether Sn23 should also link advisories.yml is filed on Sn23."
+      }
     },
     {
       "id": "F79",
@@ -2261,7 +2717,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959233756.9058,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G21 no longer claims anything about \"weaknesses the rules above do not name\" as such. It now claims an activity: other weaknesses \"are searched for by static analysis on every pull request\". That is falsifiable (does the analysis run on every pull request?). The linked work product, codeql.yml at c08dfef, bounds the search: CodeQL on actions, python and rust, on every pull_request with no path filter, with the security-extended queries and `threat-models: local` (LIB-QA-028, LIB-QA-041)."
+      }
     },
     {
       "id": "F80",
@@ -2289,7 +2751,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959233806.1997,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The cause F80 named is fixed in the linked work product. codeql.yml at c08dfef sets `config: threat-models: local` with the comment \"LIB-QA-041: command-line arguments and the files read are taint sources too\". So the CLI's file reads, which flow into the library's XML and JSON parsing, are now sources of CodeQL's taint queries. docs/verification/0125-af-review-fixes.md records a CodeQL run with that configuration and 0 results. The claim is only that the search runs, and the evidence shows that."
+      }
     },
     {
       "id": "F81",
@@ -2317,7 +2785,13 @@
       "status": {
         "state": "open"
       },
-      "client": "Claude Code"
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959233822.3528,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "G21 now claims only that other weaknesses \"are searched for by static analysis on every pull request\", and the configuration shows that. codeql.yml at c08dfef states its own scope: languages actions, python and rust, build-mode none, security-extended queries, `threat-models: local` (LIB-QA-041), and the pull_request trigger with no filter. Whether an alert blocks a merge is recorded in docs/security/review-2026-12-10.md (\"Code scanning ruleset on main | Blocks a merge with a CodeQL security alert of high or higher, or any alert of error level\"), which A4 (\"the repository settings recorded on 2026-12-10 stay in place\") brings into the case. The alert count is recorded in docs/verification/0125-af-review-fixes.md (0 results)."
+      }
     },
     {
       "id": "F82",
@@ -2345,6 +2819,1092 @@
       "status": {
         "state": "open"
       },
+      "client": "Claude Code",
+      "noLongerApplies": {
+        "at": 1796959233835.2642,
+        "by": null,
+        "client": "Claude Code",
+        "reason": "The location is now pinned at commit c08dfef (blob/c08dfefb.../.github/workflows/codeql.yml), the commit G1 claims. The Solution's text no longer relies on zizmor, and G21 claims only the static analysis this file configures. The required-check and ruleset settings are now captured in docs/security/review-2026-12-10.md and covered by A4."
+      }
+    },
+    {
+      "id": "F83",
+      "node": "claim_3",
+      "guidelines": [
+        "SU.4"
+      ],
+      "pass": "sufficiency",
+      "problem": "The second half of G2, \"the model is kept current\", rests on a re-review trigger that the pinned evidence does not hold. C7 states it: \"the model is reviewed again before each minor release and for each new input path\". But Sn1 and Sn2 are pinned to c08dfef, and at c08dfef neither docs/threat-model.md nor docs/releasing.md (nor anything under docs/security/) says so. The trigger was added after c08dfef: `git diff c08dfef HEAD` shows the sentence \"The model is reviewed again before each minor release and whenever a new public input path is added\" added to docs/threat-model.md, and the \"A minor release (X.Y.0) needs a security review first\" paragraph added to docs/releasing.md. G1 claims libSACM \"at commit c08dfef\", so at the commit the case argues about, the monitoring that \"kept current\" depends on is not documented anywhere a reader can follow. What c08dfef does show is currency up to now: review-2026-12-10 covers 0.5.3 to 0.7.0 and the threat model cites its fixes (LIB-SEC-027 to 030, LIB-CLI-012, LIB-QA-042).",
+      "repair": "Re-pin Sn1 (and Sn2 if needed) to a commit that holds the re-review sentence in docs/threat-model.md, and move G1's \"at commit\" to that commit too, or link docs/releasing.md \"Steps\" at that commit as the evidence for the trigger. Otherwise narrow G2 to what c08dfef shows (\"... and the model was brought up to date by the 2026-12-10 review of 0.5.3 to 0.7.0\").",
+      "reviewer": null,
+      "filedAt": 1796958810868.66,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G2",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "The threats to libSACM are identified in its threat model, and the model is kept current."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F84",
+      "node": "artifact_reference_30",
+      "guidelines": [
+        "AR.5"
+      ],
+      "pass": null,
+      "problem": "C7 says the threats \"were derived from OWASP guidance (C5)\". C2, higher in the branch, says the threat model is \"mapped to OWASP guidance (C5)\". Those are different relationships, and the repository supports only the second:\n- docs/threat-model.md was first published in f77e374 (2026-12-06). docs/security/owasp.md, the OWASP mapping, was added in d4ad082 (2026-12-08). So the model existed before the mapping and was not derived from it.\n- At c08dfef the threat model does not mention OWASP and does not say how its threats were identified.\n- What OWASP did contribute is the yardstick for the 2026-12-07 and 2026-12-10 reviews (\"Against what\": the XML Security and XXE cheat sheets, Top 10 CI/CD, SCVS, ASVS 5.0). Their findings were then added to the model.\nSo \"derived from\" overstates the method C7 gives G2 as its context, and it redefines C2's \"mapped to\".",
+      "repair": "Word C7 as the evidence shows, for example: \"The threats were checked against OWASP guidance (C5) by the security reviews, which added what they found; ...\". Or have docs/threat-model.md state how its threats are identified (the initial analysis, then OWASP-guided reviews) and link docs/security/owasp.md, so that the method C7 names is recorded in the work product.",
+      "reviewer": null,
+      "filedAt": 1796958831626.7942,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "context",
+        "identifier": "C7",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "The threats were derived from OWASP guidance (C5) and tested by security reviews; the model is reviewed again before each minor release and for each new input path."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F85",
+      "node": "claim_4",
+      "guidelines": [
+        "EV.1"
+      ],
+      "pass": "structure",
+      "problem": "The \"identified\" half of G3 has no path to evidence. G3's only child is S2, \"Argument over the trust boundaries the threat model names\". S2 has no context or solution, and every goal under it (G6 to G26) evidences a defence. The work product that identifies the boundaries is the \"Trust boundaries\" section of docs/threat-model.md at c08dfef (\"Six places where something crosses into libSACM or into a release, and what holds each\"). It is cited only as Sn1 under G2, which claims the threats are identified, not the boundaries. A reader following G3 down finds tests and records for each defence, and nothing that shows the list of boundaries exists or how it was arrived at.",
+      "repair": "Give S2 (or G3) a context that cites docs/threat-model.md, section \"Trust boundaries\", at the pinned commit, as the list S2 argues over. Or put Sn1 under G3 as well, so \"identified\" has its evidence.",
+      "reviewer": null,
+      "filedAt": 1796958937881.111,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G3",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Each trust boundary is identified and defended."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F86",
+      "node": "argument_reasoning_2",
+      "guidelines": [
+        "AR.2"
+      ],
+      "pass": null,
+      "problem": "S2's stated rule, \"Argument over the trust boundaries the threat model names\", gives six children. docs/threat-model.md at c08dfef names six boundaries (input bytes, references to other files, JSON records, the CLI's files, code reaching main, the release chain), but S2 has seven goals. G6, G24, G25, G8, G26 and G9 each match one boundary. G7, \"What the library displays cannot carry control characters from a document\", matches none. In the threat model the Display escaping it argues (LIB-SEC-014) is one of the defences at the JSON records boundary, and of document text read at the input-bytes boundary. So a reviewer applying S2's rule would not derive G7 as a child, and cannot tell which boundary it belongs to.",
+      "repair": "Say where G7 belongs. Either word it as part of a boundary's defence, for example by putting it under the input-bytes and JSON-records goals or noting the boundary in its text (\"At the input and JSON boundaries, what the library displays...\"). Or widen S2's rule: \"... the trust boundaries the threat model names, and what the library shows of what crosses them\".",
+      "reviewer": null,
+      "filedAt": 1796958966936.3777,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "strategy",
+        "identifier": "S2",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Argument over the trust boundaries the threat model names."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F87",
+      "node": "claim_10",
+      "guidelines": [
+        "CL.4",
+        "CL.5"
+      ],
+      "pass": "wording",
+      "problem": "\"Every release from 0.5.3 on\" has no upper bound, while G1 argues libSACM at commit c08dfef. At c08dfef the releases are 0.5.3, 0.6.0 and 0.7.0. The wording also takes in every later release, and one already exists: tag v0.7.1 was made on 2026-12-10 at 15:45 JST, after c08dfef (04:52 JST), and no evidence under G9 covers it. A claim about releases not yet made cannot be shown true by records at c08dfef. Separately, \"the approved release workflow\" reads two ways: a workflow that was approved (reviewed), or a run of release.yml that the maintainer approved in the release environment. The threat model and releasing.md mean the second.",
+      "repair": "Bound it to the case's commit and name the approval, e.g. \"Each release from 0.5.3 to 0.7.0 was built by release.yml, in a run the maintainer approved, from a signed tag on main.\" Leave future releases to G23 or the release process.",
+      "reviewer": null,
+      "filedAt": 1796959014982.0437,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G9",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Every release from 0.5.3 on is built by the approved release workflow from a signed tag on main."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F88",
+      "node": "claim_10",
+      "guidelines": [
+        "LF.5"
+      ],
+      "pass": "reasoning",
+      "problem": "G9 claims three releases (0.5.3, 0.6.0, 0.7.0 at c08dfef), but its evidence covers one. Sn10 (xtask/tests/supply_chain.rs) checks release.yml as written at c08dfef, not as it ran for earlier tags. Sn11 records only 0.7.0, and docs/verification/0124-release-070-evidence.md does not show the approval, the tag being on main, or that the crates.io files are the ones the workflow built (F69). Records that show all of these for the other releases exist at c08dfef and are not cited. docs/verification/0107-first-ci-release.md, for 0.5.3: run 47635883405, the maintainer's approval, the verified tag signature on the head of main, trustpub_data, and the assets byte-identical to static.crates.io. docs/verification/0119-release-060-evidence.md does the same for 0.6.0 (run 48133986624).",
+      "repair": "Cite one release-evidence record per release in scope: 0107 (0.5.3), 0119 (0.6.0), and for 0.7.0 a record that holds the same facts. That could be 0124 extended, or 0124 with the Settings checked table of docs/security/review-2026-12-10.md. Or narrow G9 to the releases its evidence shows.",
+      "reviewer": null,
+      "filedAt": 1796959015028.4294,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G9",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Every release from 0.5.3 on is built by the approved release workflow from a signed tag on main."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F89",
+      "node": "artifact_reference_1",
+      "guidelines": [
+        "AR.5"
+      ],
+      "pass": null,
+      "problem": "C1 limits the intended use to SACM 2.3 files (\"read and edit SACM 2.3 files that other people wrote\"). The case argues a wider input below it. G25, under S2 and S4, argues \"JSON input cannot create a document or bypass the checks on edits\". docs/threat-model.md at c08dfef lists \"every JSON value given to the serde implementations\" under \"What it does not trust\", and names \"JSON records\" as one of the six trust boundaries. Read against C1, that use, an application deserializing edit operations or diagnostics it did not write, falls outside G1. So G25 would argue a scope G1 does not claim, and a reader of C1 cannot tell whether the serde path is covered.",
+      "repair": "Widen C1 by a few words so that it matches the threat model. For example: \"Intended use: applications and the sacm CLI read and edit SACM 2.3 files, and applications read JSON edit records, that other people wrote.\" Alternatively, link C1 to the threat model's \"What it does not trust\" section.",
+      "reviewer": null,
+      "filedAt": 1796959023934.173,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "context",
+        "identifier": "C1",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Intended use: applications and the sacm CLI read and edit SACM 2.3 files that other people wrote."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F90",
+      "node": "claim_29",
+      "guidelines": [
+        "LF.5"
+      ],
+      "pass": "reasoning",
+      "problem": "G24 covers every kind of reference to another file. The threat model's boundary names three: \"an href, a schemaLocation or an XInclude element\". The evidence shows \"kept as text\" for only one. Sn25 (crates/sacm/tests/xinclude.rs) tests xi:include only. Sn14, the clippy deny-list, supports \"never followed\" for all three, because the library's own code cannot open a file. But it shows nothing about how an href or a schemaLocation is kept. Tests that do show it exist at c08dfef and are not cited. crates/sacm/tests/cross_document_references.rs and cross_document_links.rs cover hrefs held and never resolved (ADR 0040). xmi_metadata.rs covers schemaLocation.",
+      "repair": "Add a Solution citing the cross-document reference tests (cross_document_references.rs, ADR 0040) and the schemaLocation tests (xmi_metadata.rs) at c08dfef. Or reword G24 to the property all its evidence shows, e.g. \"The library follows no reference to another file.\"",
+      "reviewer": null,
+      "filedAt": 1796959027402.786,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G24",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "References to other files are kept as text and never followed."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F91",
+      "node": "artifact_reference_2",
+      "guidelines": [
+        "CL.5",
+        "AR.6"
+      ],
+      "pass": null,
+      "problem": "C2 defines G1's key term, \"its security requirements\", as \"the threat model, mapped to OWASP guidance (C5)\". It does not say whether the OWASP items are part of the requirements. That decides whether G1 can be true. docs/security/owasp.md at c08dfef records 5 gaps against that guidance, one of them Medium (CICD-SEC-1, no second person reviews a merge or approves a release). If the mapped OWASP items are requirements, G1 (\"meets its security requirements\") is false by the case's own evidence (Sn22). If they are only a cross-check, and the gaps are accepted residual risk (G22), C2 does not say so.\nTwo further points:\n- C2 has no link to either work product. Its \"(C5)\" points to a context node attached to S4, three levels down, not in G1's context.\n- docs/threat-model.md never uses the word \"requirement\". A reader has to infer that the requirements are its defence and supply-chain rows, each with its matrix row.",
+      "repair": "Say what the requirements are, and what the OWASP mapping is to them. For example: \"Security requirements: the defences and controls in the threat model, each with its matrix row; the OWASP mapping checks them, and its gaps are accepted residual risk (G22).\" Link C2 to docs/threat-model.md and docs/security/owasp.md at c08dfef, and do not point to C5 from G1's level.",
+      "reviewer": null,
+      "filedAt": 1796959035001.549,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "context",
+        "identifier": "C2",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Security requirements: the threat model, mapped to OWASP guidance (C5)."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F92",
+      "node": "claim_30",
+      "guidelines": [
+        "LF.5"
+      ],
+      "pass": "reasoning",
+      "problem": "G25's first half, \"JSON input cannot create a document\", has no support in its only evidence. Sn8 cites crates/sacm/tests/serde.rs, which shows the second half: a deserialized operation equals its constructed twin, and check and apply answer it exactly as the twin. But the file says in its own header, under \"Not checked here\": \"That `Document` implements neither trait, and that `Preview` does not implement `Deserialize`: `compile_fail` doctests in the crate\". Those doctests are at crates/sacm/src/model/document.rs:146 and crates/sacm/src/edit/preview.rs:63 at c08dfef. Neither is cited.",
+      "repair": "Add the compile_fail doctests (crates/sacm/src/model/document.rs and crates/sacm/src/edit/preview.rs at c08dfef) as evidence under G25, either as a second location of Sn8 or as their own Solution. Preview matters too: a previewed edit cannot be forged from JSON.",
+      "reviewer": null,
+      "filedAt": 1796959041279.958,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G25",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "JSON input cannot create a document or bypass the checks on edits."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F93",
+      "node": "claim_32",
+      "guidelines": [
+        "AR.8",
+        "SU.3"
+      ],
+      "pass": null,
+      "problem": "J2 is the only thing in the case that says three of the eight principles are met, so it carries evidential weight rather than only explaining a choice. Its least-common-mechanism reason, \"the library shares no mutable state\", cites no work product, and at c08dfef it is false as worded.\n\n- crates/sacm/src/model/revision.rs:42 has a process-wide `static NEXT: AtomicU64`. Every `Document::new`, read and successful edit of every caller in the process advances it (`Revision::fresh`).\n- The type's own docs say revision values \"depend on how many documents the process has made\". So one caller can observe another caller's activity through it.\n- crates/sacm/src/model/document.rs:5801 has a `thread_local!` `WALKS_STARTED` counter, under the test-support feature only.\n\nThe judgement may well hold in substance: the counter carries no document content and only makes revisions unique. But that is an unstated expert judgement, resting on no documented basis, and the plain statement is contradicted by the code.",
+      "repair": "Reword the least-common-mechanism reason to what holds. For example: \"the library shares no document state between callers; its one process-wide counter only makes revisions unique\". Then give it a basis a reviewer can check: a section in docs/threat-model.md (or docs/architecture.md) that names the shared statics (the revision counter, the constant diagnostic templates, and the thread-local counter that exists only with test-support) and says why none of them is a channel between callers that matters. Optionally pin it with a repo check that lists sacm's non-const statics. Link that work product from J2's reason.",
+      "reviewer": null,
+      "filedAt": 1796959052832.433,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "justification",
+        "identifier": "J2",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Separation of privilege, least common mechanism and psychological acceptability need no goals of their own: G26 and G9 cover the first, the library shares no mutable state, and its defaults are safe (G10)."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F94",
+      "node": "artifact_reference_4",
+      "guidelines": [
+        "RD.3"
+      ],
+      "pass": null,
+      "problem": "G1 claims the code at c08dfef. The last security review (docs/security/review-2026-12-10.md) covered 0ad6c32 to 3125817 only. Between 3125817 and c08dfef, the slice 0125 fixes (dba02b4, cbef826) changed about 900 lines of library and CLI source in 22 files. Among them are reading (xmi.rs, xmi/preserve.rs, a new 384-line xmi/output.rs), validation.rs and edit/delete.rs. They were checked by tests and the verifier agent (docs/verification/0125-af-review-fixes.md), not by a security review. C4 names who reviewed but not what the reviews left out, so a reader of G1 takes the whole commit to have been security-reviewed.",
+      "repair": "Add the coverage limit to C4 in a few words. For example: \"Limits: the security reviews (to 3125817) and this case were made by AI agents; the later fixes at c08dfef were verified, not security-reviewed; no independent human has reviewed the code.\" Alternatively, record a short review of the slice 0125 diff in docs/security/ and cite it under G2.",
+      "reviewer": null,
+      "filedAt": 1796959053608.283,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "context",
+        "identifier": "C4",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Limits: the security reviews and this case were made by AI agents; no independent human has reviewed the code."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F95",
+      "node": "claim_23",
+      "guidelines": [
+        "SU.2",
+        "SU.10"
+      ],
+      "pass": null,
+      "problem": "A2, \"The dependencies on the input path are sound\", cannot be checked or monitored as worded:\n- It does not say which dependencies are on the input path. At c08dfef these are roxmltree 0.21.2 with memchr, which it pulls in; serde with the serde feature; and clap for the CLI's arguments, which the threat model also treats as untrusted.\n- \"Sound\" could mean Rust soundness (no undefined behaviour from safe code), which is how G15 uses it. It could also mean correct and free of vulnerabilities, which G6 and G1 need.\n- A2 gives no reason why the assumption is reasonable and no way it would be noticed if false. docs/threat-model.md \"What libSACM trusts\" gives the reason (\"Few, and policed by cargo-deny\"), and LIB-QA-032 is the daily advisory scan, but A2 points to neither.",
+      "repair": "Bound A2 through the threat model rather than in the node. For example: \"The dependencies the threat model trusts have no undefined behaviour or unreported vulnerability at the versions resolved; their advisories are scanned daily (G20).\" Make sure the threat model's trusted row names which dependencies are on the input path.",
+      "reviewer": null,
+      "filedAt": 1796959053636.7854,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "assumption",
+        "identifier": "A2",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "The dependencies on the input path are sound."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F96",
+      "node": "claim_24",
+      "guidelines": [
+        "SU.10"
+      ],
+      "pass": null,
+      "problem": "A3 bundles two unrelated duties of the calling application: it escapes the text it shows, and it manages its own dependencies. They fail in different ways and constrain different claims. A3 is attached to G1 and to G19 (control characters, CWE-150), where only the escaping duty bears. The dependency duty bears on G20 (dependencies with known vulnerabilities, CWE-1395), because a crate that depends on sacm resolves its own versions, outside libSACM's lockfile checks. A3 is not attached there. So the assumption that G20 needs is not at G20, and G19 carries one it does not need.",
+      "repair": "Split A3 into two:\n- \"The calling application escapes the text it shows from untrusted files\", on G1 and G19;\n- \"The calling application checks the dependency versions it resolves\", on G1 and G20.",
+      "reviewer": null,
+      "filedAt": 1796959053654.07,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "assumption",
+        "identifier": "A3",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "The calling application escapes the text it shows from untrusted files and manages its own dependencies."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F97",
+      "node": "claim_31",
+      "guidelines": [
+        "SU.1",
+        "RD.3"
+      ],
+      "pass": "sufficiency",
+      "problem": "G26 is undated, but its control is recent, and the case argues the code at commit c08dfef. docs/threat-model.md at c08dfef (OpenSSF Scorecard table) says main \"requires a pull request (since 2026-12-09) and 17 CI checks (16 until 2026-12-10)\". Sn27's record, docs/security/review-2026-12-10.md, gives only the state on 2026-12-10. Most of the code at c08dfef reached main before 2026-12-09, when no rule enforced this, so G26 reads as covering more of that code than the evidence shows. A plausible doubt is also not raised: the same record says \"a branch need not be up to date to merge\". The checks pass on the pull request, not on the merged commit that lands on main. For releases after 0.7.0, LIB-QA-042 checks the tagged commit itself, but G26 does not say so.",
+      "repair": "Date the claim, e.g. \"Since 2026-12-09, changes reach main only through pull requests that pass the required checks\". Either say why earlier changes are acceptable (CI ran on them; G9 covers what was released) or accept it as a residual gap under G22. Note that the merged commit is not itself checked before it lands, and point to LIB-QA-042 as the control for releases.",
+      "reviewer": null,
+      "filedAt": 1796959056004.482,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G26",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Changes reach main only through pull requests that pass the required checks."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F98",
+      "node": "claim_7",
+      "guidelines": [
+        "LF.2"
+      ],
+      "pass": "reasoning",
+      "problem": "Sn6, \"Validation and edit cost tests\" (crates/sacm/tests/validation_limit.rs at c08dfef, LIB-SEC-012 and 028), supports a property G6 does not claim. G6 is about reading: \"Untrusted XMI input is refused or read within bounded resources, and never resolves an external entity.\" Validation output and edit cost happen after a read and are not part of it. The threat model does put them at the same boundary (\"Input bytes ... Validating and editing what was read stay bounded (LIB-SEC-012, LIB-SEC-028, LIB-SEC-029)\"), so either G6 is narrower than the boundary it stands for, or Sn6 is attached to the wrong claim. Sn6 is also under G18 (\"Resource consumption is bounded\"), where it fits.",
+      "repair": "Either widen G6 to match the threat model's input-bytes boundary, for example \"...read within bounded resources, what is read is validated and edited within bounded resources, and no external entity is ever resolved\", or remove Sn6 from under G6 and leave it under G18.",
+      "reviewer": null,
+      "filedAt": 1796959060018.5332,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G6",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Untrusted XMI input is refused or read within bounded resources, and never resolves an external entity."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F99",
+      "node": "argument_reasoning_1",
+      "guidelines": [
+        "AR.2",
+        "SU.1"
+      ],
+      "pass": null,
+      "problem": "S1 decomposes over the four parts an OpenSSF assurance case must contain, not over the requirements G1 claims are met (C2, the threat model). Nothing checks that every requirement lands under some goal, and at least one does not. docs/threat-model.md at c08dfef, \"Defences against hostile input\", lists: \"A document changed silently on load or save | Conforming content is kept or refused, never dropped | D-PRESERVE\". SECURITY.md names the same thing as in scope: \"any ways a document could be silently altered on load or save\". No goal in the case argues it:\n- G13 covers checked, atomic edits, not load and save;\n- G6 covers refusal and bounds, not preservation;\n- Sn17's round-trip properties sit under G13 as evidence of atomicity.\nSo G1's \"meets its security requirements\" has an unargued requirement beneath it.",
+      "repair": "Add a goal for integrity on load and save, for example \"Conforming content is kept or refused on read and write, never dropped silently (D-PRESERVE)\", under G3 or G5, with the round-trip and preservation tests as its evidence. Then state, in J1 or a new justification, how the children cover every requirement row the threat model lists. For example, keep a table in the threat model that maps each defence row to the goal that argues it, and cite it.",
+      "reviewer": null,
+      "filedAt": 1796959063613.976,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "strategy",
+        "identifier": "S1",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Argument over the four parts of a security assurance case (C3), then over the residual risk and the response to new vulnerabilities."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F100",
+      "node": "claim_26",
+      "guidelines": [
+        "AR.9",
+        "LF.4"
+      ],
+      "pass": null,
+      "problem": "J1 justifies S1's split by a distinction: \"The four parts argue the code as it is; what they leave is argued separately.\" The children do not match it. The four parts argue more than the code as it is:\n- G2 claims the threat model \"is kept current\", an ongoing process;\n- G9 claims \"every release from 0.5.3 on\" comes from the approved workflow;\n- G26 claims changes reach main only through checked pull requests.\nThese are process and release-chain claims, like G23's. So the line J1 draws between the four parts and G22/G23 is not the line the decomposition follows. J1 also does not address the inference S1 needs: why the six children together establish G1. It explains only why two of them stand apart.",
+      "repair": "Reword J1 to state the actual basis. For example: \"OpenSSF names four parts a security case must contain; they do not by themselves cover the risk the requirements leave, or the response to vulnerabilities found later, so those are argued as G22 and G23.\" Alternatively, drop the \"code as it is\" distinction.",
+      "reviewer": null,
+      "filedAt": 1796959081218.6975,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "justification",
+        "identifier": "J1",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "The four parts argue the code as it is; what they leave is argued separately."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F101",
+      "node": "claim_27",
+      "guidelines": [
+        "CL.5",
+        "RD.2"
+      ],
+      "pass": "wording",
+      "problem": "\"The residual risk is known and stated\" claims more than any evidence could show, and leaves its terms unbounded:\n- \"Known\" asserts that no unknown risk remains. The case can show only that the risks it has identified and accepted are written down.\n- \"The residual risk\" does not say residual after what: the requirements, the reviews' fixes, the OWASP mapping.\n- \"Stated\" does not say where, or to whom.\nA reader cannot tell what finding would make G22 false.",
+      "repair": "Bound it to what the evidence can show, for example: \"The risks libSACM accepts are stated, each with its reason, where a user reads them.\" Name where in a new context node linked to the work product (the threat model's Out of scope and the OWASP gaps). Keep the list itself in the work product.",
+      "reviewer": null,
+      "filedAt": 1796959081233.3765,
+      "editedAt": 1796959089390.6428,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G22",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "The residual risk is known and stated."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code",
+      "amended": [
+        {
+          "at": 1796959089390.6428,
+          "client": "Claude Code",
+          "guidelines": [
+            "CL.5",
+            "RD.2"
+          ],
+          "pass": "wording",
+          "problem": "\"The residual risk is known and stated\" claims more than any evidence could show, and leaves its terms unbounded:\n- \"Known\" asserts that no unknown risk remains. The case can show only that the risks it has identified and accepted are written down.\n- \"The residual risk\" does not say residual after what: the requirements, the reviews' fixes, the OWASP mapping.\n- \"Stated\" does not say where, or to whom.\nA reader cannot tell what finding would make G22 false.",
+          "repair": "Bound it to what the evidence can show, for example: \"The risks libSACM accepts are stated, each with its reason, where a user reads them (C10: the threat model's Out of scope and the OWASP gaps).\" Keep the list itself in the work product."
+        }
+      ]
+    },
+    {
+      "id": "F102",
+      "node": "claim_27",
+      "guidelines": [
+        "LF.5",
+        "LF.7"
+      ],
+      "pass": "reasoning",
+      "problem": "G22's only support, Sn22, is docs/security/owasp.md at c08dfef, which holds the 5 OWASP gaps. At c08dfef the accepted or open risks are spread over at least four places, and owasp.md holds one of them:\n- docs/threat-model.md \"Out of scope\" holds the accepted costs (chosen ids and clones, wasm32 hash seeds, long values). Its \"OpenSSF Scorecard\" table holds the accepted Code-Review 0, Contributors 0 and Branch-Protection 3.\n- docs/security/review-2026-12-10.md, dispositions \"Documented, not changed\": E3 (a freed id named only in preserved content resolves to a later element, LIB-DOC-023) and C1 (a replaced output takes a new file's ACL, owner and group, LIB-CLI-012).\n- docs/follow-ups.md holds an open release-chain weakness: \"The release gate matches required checks by name only: a check run of the same name from another GitHub App would count\" (LIB-QA-042).\nNone of these is in owasp.md. The last is unfavourable and unanswered anywhere in the case. So the evidence is narrower than \"the residual risk ... stated\".",
+      "repair": "Give the residual risk one home: a short \"Residual risk\" section in the threat model, or owasp.md's Gaps section widened. Each accepted or open item gets one line and a link to where it is argued (out of scope, Scorecard, review dispositions, open follow-ups such as the release-gate name match). Point Sn22 at that section. Alternatively, narrow G22 to the OWASP gaps.",
+      "reviewer": null,
+      "filedAt": 1796959081247.7878,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G22",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "The residual risk is known and stated."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F103",
+      "node": "artifact_reference_28",
+      "guidelines": [
+        "EV.4",
+        "EV.6",
+        "LF.7"
+      ],
+      "pass": null,
+      "problem": "Sn22 says \"Accepted gaps and open follow-ups\", but its one location, docs/security/owasp.md at c08dfef, holds no list of follow-ups. It holds the 5 OWASP gaps in its \"Gaps\" section, of which only one (CICD-SEC-8) has a \"Later\" plan. The open follow-ups are in docs/follow-ups.md, which Sn22 does not cite. That file has a security-relevant open item at c08dfef: \"The release gate matches required checks by name only: a check run of the same name from another GitHub App would count, while branch protection binds app 15368\" (slice 0125, LIB-QA-042). So the solution's text promises evidence its location does not hold, and leaves out an unfavourable item that bears on G22 and on G9. The link is also to the whole page, while only the \"Gaps\" section supports G22.",
+      "repair": "Either cite both work products at c08dfef: owasp.md#gaps, and docs/follow-ups.md or a security subset of it. Or reword Sn22 to \"OWASP mapping, accepted gaps\" and carry the open security follow-ups, such as the release-gate name match, into that gaps table or the threat model.",
+      "reviewer": null,
+      "filedAt": 1796959089414.1711,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "evidence",
+        "identifier": "Sn22",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Accepted gaps and open follow-ups."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F104",
+      "node": "artifact_reference_47",
+      "guidelines": [
+        "EV.4",
+        "EV.6"
+      ],
+      "pass": null,
+      "problem": "Sn35 is named \"Manifests and lockfile\", but its only location is Cargo.lock at c08dfef. That file does not show what G11's \"a small dependency tree\" needs.\n\n- The lock resolves the whole workspace: 72 packages. That includes the library's and the CLI's dev-dependencies (proptest, rand*, cap, serde_json) and xtask's tools (pulldown-cmark, toml*, sha2 and others).\n- A lockfile does not say which of these the published sacm crate depends on. A reader cannot tell the library's normal tree from it without the manifests and `cargo tree`.\n- The manifests that do show this are not linked: crates/sacm/Cargo.toml (roxmltree as \"the private XML parser\", serde optional) and crates/sacm-cli/Cargo.toml (sacm and clap).\n\nSo a reviewer who follows the link sees 72 crates and has no basis for \"small\".",
+      "repair": "Give Sn35 the manifests as locations too, pinned at c08dfef: crates/sacm/Cargo.toml and crates/sacm-cli/Cargo.toml. Better, record the normal dependency tree of each published crate (`cargo tree -e normal --all-features` for sacm and sacm-cli at c08dfef) in a work product, such as a section of docs/threat-model.md or a docs/security/ record, and link that. \"Small\" is then judged against the crate counts it shows. Leave the counts out of the node.",
+      "reviewer": null,
+      "filedAt": 1796959096214.5945,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "evidence",
+        "identifier": "Sn35",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Manifests and lockfile."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F105",
+      "node": "artifact_reference_10",
+      "guidelines": [
+        "EV.4"
+      ],
+      "pass": null,
+      "problem": "Sn6 names \"Validation and edit cost tests\", but its only location is crates/sacm/tests/validation_limit.rs at c08dfef, which holds the validation-output tests (LIB-SEC-012, LIB-SEC-028). None of the edit cost tests is at the cited location. At c08dfef they are in crates/sacm/tests/edit_time.rs (LIB-SEC-013), freed_ids_time.rs (LIB-SEC-029, the E1 fix of the 2026-12-10 review) and delete_memory.rs (LIB-SEC-017). A reviewer following Sn6 finds evidence for half of what it names.",
+      "repair": "Add edit_time.rs, freed_ids_time.rs and delete_memory.rs at c08dfef as further locations of Sn6, or point Sn6 at a work product that lists them (for example the functionality-matrix rows LIB-SEC-012, 013, 017, 028 and 029, which name their tests). Or narrow Sn6 to \"Validation output limit tests\".",
+      "reviewer": null,
+      "filedAt": 1796959098117.1926,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "evidence",
+        "identifier": "Sn6",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Validation and edit cost tests."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F106",
+      "node": "artifact_reference_32",
+      "guidelines": [
+        "EV.4"
+      ],
+      "pass": null,
+      "problem": "Sn24, \"Resource budget tests\", links the whole crates/sacm/tests directory at c08dfef: 170 entries, almost all of which test other things. The directory does not say which files are the resource budget tests, so the location gives a reviewer no way to find the evidence short of searching. The tests that bear on G6's \"read within bounded resources\" are in a handful of files. The read budget is in diagnostic_budget.rs and diagnostic_budget_memory.rs (LIB-SEC-022), and preserved_budget.rs and preserved_budget_memory.rs (LIB-SEC-023). Read time is in attribute_limit.rs (LIB-SEC-007), proxy_chain_time.rs (LIB-SEC-011) and preserved_bindings_time.rs (LIB-SEC-027). Under the case's own rule the node may stay short, but the linked work product has to show what the claim needs, and a bare test directory does not.",
+      "repair": "Point Sn24 at the files, or at a work product that names them, for example the functionality-matrix rows LIB-SEC-007, 011, 022, 023 and 027 at c08dfef, or their verification records. If the read-time tests are meant to be included, say so in Sn24's name (\"Read budget and read time tests\").",
+      "reviewer": null,
+      "filedAt": 1796959098136.8652,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "evidence",
+        "identifier": "Sn24",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Resource budget tests."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F107",
+      "node": "claim_28",
+      "guidelines": [
+        "CL.5",
+        "RD.2"
+      ],
+      "pass": "wording",
+      "problem": "\"Vulnerabilities found after a release are handled\" leaves \"handled\" unbounded and states a future outcome as a settled fact. SECURITY.md at c08dfef, its only support, commits to less, and to different things for different vulnerabilities:\n- a report gets an acknowledgement within a week and, once confirmed, \"a fix timeline\", with no deadline for the fix;\n- a RustSec advisory for a dependency is handled within 14 days, by update or by an ignore with the reason;\n- only the latest released minor version receives security fixes.\nA reader cannot tell whether, say, a vulnerability left unfixed in 0.6.x, or a fix after three months, would make G23 false.",
+      "repair": "Bound \"handled\" by the policy rather than copying it. For example: \"Vulnerabilities found after a release are handled as the security policy sets out\", with a context node that links SECURITY.md at c08dfef. Or: \"... are reported privately and answered under the security policy\".",
+      "reviewer": null,
+      "filedAt": 1796959101784.059,
+      "editedAt": 1796959104031.3494,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G23",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Vulnerabilities found after a release are handled."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code",
+      "amended": [
+        {
+          "at": 1796959104031.3494,
+          "client": "Claude Code",
+          "guidelines": [
+            "CL.5",
+            "RD.2"
+          ],
+          "pass": "wording",
+          "problem": "\"Vulnerabilities found after a release are handled\" leaves \"handled\" unbounded and states a future outcome as a settled fact. SECURITY.md at c08dfef, its only support, commits to less, and to different things for different vulnerabilities:\n- a report gets an acknowledgement within a week and, once confirmed, \"a fix timeline\", with no deadline for the fix;\n- a RustSec advisory for a dependency is handled within 14 days, by update or by an ignore with the reason;\n- only the latest released minor version receives security fixes.\nA reader cannot tell whether, say, a vulnerability left unfixed in 0.6.x, or a fix after three months, would make G23 false.",
+          "repair": "Bound \"handled\" by the policy rather than copying it. For example: \"Vulnerabilities found after a release are handled as the security policy sets out (C?: SECURITY.md at c08dfef)\", or \"... are reported privately and answered under the security policy\"."
+        }
+      ]
+    },
+    {
+      "id": "F108",
+      "node": "claim_28",
+      "guidelines": [
+        "SU.4",
+        "RD.3"
+      ],
+      "pass": "sufficiency",
+      "problem": "G23 is about behaviour over the life of each release, which only operation can confirm. Its support is design-time: a policy and a scheduled scan (Sn23: SECURITY.md, the daily advisory scan). Three limits are not visible where G23 is read:\n1. Only vulnerabilities in dependencies are found automatically (the daily cargo-deny advisory scan, LIB-QA-032). Vulnerabilities in libSACM's own code are found only if someone reports them, through GitHub private vulnerability reporting. That setting is not among the settings recorded on 2026-12-10 (review-2026-12-10.md, \"Settings checked\"), which A4 relies on, so nothing in the case shows the report path is open.\n2. Fixes go only to the latest minor version (SECURITY.md, \"Supported versions\"). A user of an older release is not covered.\n3. No record or trigger shows the policy being followed. The one past instance, the two serde_json advisories handled in #152 (review-2026-12-07.md, \"Also found while fixing\"), is not cited.",
+      "repair": "In the work products, not the node:\n- add private vulnerability reporting to the settings checked in the next review record;\n- state in SECURITY.md or the threat model that older minors get no fixes, and what to do instead (upgrade);\n- record each handled advisory or report, for example as a line in the review records or the changelog, and cite that record under G23 beside Sn23 as monitoring evidence.",
+      "reviewer": null,
+      "filedAt": 1796959101808.3037,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G23",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Vulnerabilities found after a release are handled."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F109",
+      "node": "claim_13",
+      "guidelines": [
+        "CL.5",
+        "RD.2"
+      ],
+      "pass": "wording",
+      "problem": "\"CI tokens are read-only\" is unbounded and, read as written, false at c08dfef. Every workflow's top-level token is read-only (`contents: read`, or `{}` in scorecard.yml), but several jobs are granted write scopes:\n\n- release.yml: `id-token: write` (line 188), and `contents: write`, `id-token: write`, `attestations: write` and `artifact-metadata: write` (lines 234-237);\n- codeql.yml: `security-events: write` (line 28);\n- scorecard.yml: `security-events: write` and `id-token: write` (lines 30-31).\n\nThe cited evidence, Sn15 (xtask/tests/supply_chain.rs, LIB-QA-020), checks only that \"every workflow's top-level token is read-only\". It does not check job-level grants. So the claim says more than both the workflows and the evidence support. An earlier accepted wording (P8) said \"read-only by default\", and that qualifier was lost.",
+      "repair": "Bound the claim to what holds. For example: \"CI tokens are read-only by default, and only the jobs that need it get a write scope\". If that second half is kept, extend Sn15's work product (LIB-QA-020) to check that write scopes appear only in a named list of jobs (release, codeql analyse, scorecard) and to say why each needs its scope.",
+      "reviewer": null,
+      "filedAt": 1796959108491.8708,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G12",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Least privilege: the library does no I/O, the CLI opens only the files it is given, and CI tokens are read-only."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F110",
+      "node": "argument_reasoning_4",
+      "guidelines": [
+        "AR.2",
+        "EV.9"
+      ],
+      "pass": null,
+      "problem": "S4 says it argues over the CWE Top 25 (2024), but nothing records how its eleven children follow from that list.\n- **No work product holds the mapping.** Neither docs/threat-model.md nor docs/security/owasp.md lists the 25 entries at c08dfef, nor any other document (git grep finds \"Top 25\" only in the case file and, at HEAD, in the AF review record). C5 points at the OWASP mapping, which covers XML cheat sheets, CI/CD risks, SCVS and ASVS, not CWE entries, and C5 has no link at all. So the decomposition rests on knowledge that is not written down: which child answers CWE-787/125/416/119/476 (presumably G15), CWE-22 (G8? G24?), CWE-918 (G24), CWE-502 (G25), CWE-79 (G19?), and which entries J3 drops.\n- **Four children are not Top 25 (2024) entries.** G17 (XXE, CWE-611), G19 (CWE-150), G20 (CWE-1395) and G21 (\"other weaknesses\") are not on that list. They may well belong under G5, but the strategy does not say it argues more than the Top 25. As written, a reviewer cannot tell whether they stand in for a Top 25 entry, and if so which, or are extra.\nAnother reviewer could not rebuild the same set of children from S4, C5 and J3.",
+      "repair": "Add a short table to a work product, for example a \"CWE Top 25 (2024)\" section in docs/security/owasp.md or the threat model. Give each of the 25 entries the goal that answers it, or the reason it does not apply (J3's reason per entry). Then point C5 (or a new context) at that section at the pinned commit. Word S4 so that it also covers the extra classes, for example \"...the CWE Top 25 (2024) classes that apply, and the XML- and supply-chain-specific weaknesses in the OWASP mapping (C5)\".",
+      "reviewer": null,
+      "filedAt": 1796959132824.8298,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "strategy",
+        "identifier": "S4",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Argument over the CWE Top 25 (2024) weakness classes that apply to libSACM."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F111",
+      "node": "artifact_reference_23",
+      "guidelines": [
+        "AR.6"
+      ],
+      "pass": null,
+      "problem": "C5 does not give S4 the context S4 needs, and does not link what it names.\n- **Wrong context for the strategy.** S4 argues over \"the CWE Top 25 (2024) weakness classes that apply to libSACM\". To read it, a reviewer needs that list and which entries apply. C5 offers \"OWASP mapping.\" docs/security/owasp.md at c08dfef holds the XML Security and XXE Prevention cheat sheets, the CI/CD Top 10, SCVS and ASVS, and no CWE entry. So the catalogue S4 names is defined nowhere in the branch.\n- **No link.** C5 is an ArtifactReference with no referencedArtifactElement (docs/security/assurance.sacm: artifact_reference_23 has no resource). Every Solution links its work product at the pinned commit, but C5 only names one. C2 on G1 also points at C5 (\"mapped to OWASP guidance (C5)\"), so the requirements context of the whole case rests on this unlinked node.",
+      "repair": "Link C5 to docs/security/owasp.md at c08dfef. Give S4 a context for the catalogue it argues over: the Top 25 (2024) list with each entry's disposition (see the finding on S4), in owasp.md or the threat model, linked at the pinned commit. Or reword C5 to name that section.",
+      "reviewer": null,
+      "filedAt": 1796959144980.4863,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "context",
+        "identifier": "C5",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "OWASP mapping."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F112",
+      "node": "claim_33",
+      "guidelines": [
+        "SU.3",
+        "LF.4"
+      ],
+      "pass": null,
+      "problem": "J3 is what lets S4 cover the whole Top 25 with eleven children, but it is a bare judgment with no recorded basis.\n- **Uncorroborated.** J3 does not say which \"other\" classes it means, and no work product at c08dfef lists them or the reason per entry (git grep finds no \"Top 25\" or CWE list outside the case file). A reviewer cannot check the judgment, only accept it.\n- **The distinction is not shown to match each class.** \"Need a server, a database, accounts or running code\" fits SQL injection, CSRF, upload, and the authentication and authorization entries. It is less clear for others. CWE-200 (exposure of sensitive information) needs none of the four: diagnostics, refusals and the CLI's operating-system error text carry document content and paths. CWE-269 (improper privilege management) is in fact answered by the CLI's dropping of setuid/setgid on a replaced output (LIB-CLI-012). CWE-22 (path traversal) applies to the CLI and to references. \"Running code\" is ambiguous, since libSACM is running code; it presumably means executing commands or evaluating code (CWE-77/78/94). Without the per-entry list, a reader cannot tell whether such entries were placed under a child or dropped by J3.",
+      "repair": "Back J3 with the per-entry table (see the finding on S4). For each Top 25 (2024) entry J3 drops, say which of the four conditions it needs. Name in J3 or the table where CWE-200, CWE-269 and CWE-22 are answered. Reword \"running code\" to \"running commands or evaluating code\".",
+      "reviewer": null,
+      "filedAt": 1796959144992.8118,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "justification",
+        "identifier": "J3",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "The other Top 25 classes need a server, a database, accounts or running code, and libSACM has none of these."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F113",
+      "node": "claim_15",
+      "guidelines": [
+        "CL.5"
+      ],
+      "pass": "wording",
+      "problem": "\"Security does not rest on secrecy\" leaves \"secrecy\" unbounded. Read literally, it is false for the case's own argument:\n\n- the release chain argued under G9 rests on secrets: the maintainer's tag-signing key, the GitHub account that approves the release environment, and the short-lived crates.io token;\n- SECURITY.md's private vulnerability reporting relies on temporary secrecy during an embargo.\n\nSaltzer and Schroeder's principle is narrower. The design should not depend on attackers' ignorance of it; it may depend on the possession of keys and passwords. G14 does not say which secrecy it excludes, so a reader who does not bring C9's definition reads the claim as \"no secrets\", which the case itself contradicts.",
+      "repair": "Bound the claim to the design. For example: \"Open design: the design, code and defences are public; security rests only on keys and credentials, never on keeping the design secret.\" Alternatively, keep the claim short and say in C9 that open design is taken in Saltzer and Schroeder's sense, which allows keys.",
+      "reviewer": null,
+      "filedAt": 1796959149532.3523,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G14",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Open design: security does not rest on secrecy."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F114",
+      "node": "claim_18",
+      "guidelines": [
+        "LF.2"
+      ],
+      "pass": "reasoning",
+      "problem": "G17's only evidence, Sn3 (\"Input refusal and read limit tests\"), links crates/sacm/tests/limits.rs at c08dfef. That file holds only the read-limit tests (lib_sec_003_*: size, depth, nodes, bindings, kept-content budgets). It has no test of the DOCTYPE refusal or of entity expansion. The tests that bear on G17 are the LIB-SEC-001 tests in crates/sacm/tests/xmi_read.rs at c08dfef: lib_sec_001_xxe_naming_an_existing_file_is_not_resolved (line 563), lib_sec_001_billion_laughs_is_refused_without_expansion (line 607), lib_sec_001_external_dtd_is_refused_at_its_location (line 481) and their companions from line 449. No node under G17 reaches them. The evidence attached to G17 supports its neighbour G18, not G17.",
+      "repair": "Give G17 a Solution that links crates/sacm/tests/xmi_read.rs at c08dfef, for example \"DOCTYPE refusal tests (LIB-SEC-001)\", in place of or beside Sn3. Or make Sn3's location cover both files, for example the tests directory with LIB-SEC-001 named. Sn3's own location is F29's subject, but here the problem is that G17 has no evidence of its claim.",
+      "reviewer": null,
+      "filedAt": 1796959175951.0957,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G17",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "XML external entities and entity expansion are impossible."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F115",
+      "node": "claim_20",
+      "guidelines": [
+        "LF.5"
+      ],
+      "pass": "reasoning",
+      "problem": "One output path G19 covers is not reached by its evidence. The CLI prints operating-system error text (for example a missing or unreadable file), and the threat model at c08dfef lists that as its own defence: \"Operating-system error text that forges terminal lines | sacm escapes control and format characters in it, in its human and JSON output | LIB-CLI-011\". The test for it, lib_cli_011_operating_system_error_text_is_escaped, is in crates/sacm-cli/tests/os_errors.rs. G19's Solutions link crates/sacm/tests/display_escaping.rs (Sn7) and crates/sacm-cli/tests/hardening.rs (Sn9). hardening.rs at c08dfef has tests for LIB-CLI-007, 008, 009, 010 and 012 but none for LIB-CLI-011. So \"cannot be injected into output\" rests, for this path, on a test no node cites.",
+      "repair": "Make the CLI evidence under G19 reach crates/sacm-cli/tests/os_errors.rs at c08dfef. Either link the sacm-cli tests directory from Sn9, or add a Solution \"Operating-system error escaping test (LIB-CLI-011)\".",
+      "reviewer": null,
+      "filedAt": 1796959203488.8518,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G19",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Control characters cannot be injected into output (CWE-150)."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F116",
+      "node": "artifact_reference_29",
+      "guidelines": [
+        "EV.6"
+      ],
+      "pass": null,
+      "problem": "Sn23 names two things, \"Security policy and daily advisory scan\", but links only the policy: SECURITY.md at c08dfef. For the scan, that file has one sentence: \"A daily scan finds new advisories (LIB-QA-032)\". It does not show what the scan checks (cargo-deny advisories on the workspace's and fuzz/'s lockfiles), how often, or what happens on a hit. Those are in .github/workflows/advisories.yml (\"daily ... cargo-deny checks the workspace's lockfile and the fuzz crate's ... A failed run notifies the maintainer\"), which no node links. G20 (dependencies) and G23 (vulnerabilities found after a release) both lean on the scan through this Solution. As linked, the evidence shows a promise in the policy, not the mechanism that keeps it.",
+      "repair": "Link .github/workflows/advisories.yml at c08dfef as well, as a second resource of Sn23 or as its own Solution \"Daily advisory scan (LIB-QA-032)\". Or narrow Sn23's text to \"Security policy\" and add the scan separately.",
+      "reviewer": null,
+      "filedAt": 1796959219937.7517,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "evidence",
+        "identifier": "Sn23",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Security policy and daily advisory scan."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F117",
+      "node": "claim_34",
+      "guidelines": [
+        "RD.3"
+      ],
+      "pass": "sufficiency",
+      "problem": "G27 claims detection in test and fuzz builds. It stands under G5 as the answer to CWE-190 (\"countered\"), but two known limits of that answer are visible neither at G27 nor in any linked work product.\n- **Shipped builds wrap.** The workspace's [profile.release] at c08dfef sets only lto = \"thin\", so overflow checks are off in release builds. An application that builds sacm in release, and `cargo install sacm-cli`, gets wrapping arithmetic. An overflow that tests and fuzzing do not reach passes silently there.\n- **What tests and fuzzing reach.** Fuzzing caps inputs at -max_len=65536 (xmi_read) and 16384 (serde_records) (fuzz/README.md, ci.yml, fuzz.yml). So counters that grow with input size, node count or kept-content budgets are never driven near the 32 MiB / 1,000,000-node limits. Yet that is where an overflow would most plausibly occur.\nA reader of G27 and G5 would not learn that CWE-190 is answered by detection during development only, not by any guard in the shipped build.",
+      "repair": "State the limit where G27 is read, or in the work product its Solution links: release builds have overflow checks off, and detection covers what tests and fuzzing reach. Or strengthen the answer and the claim. Argue that the limits keep every input-derived count far below its integer type (with the checked/saturating arithmetic in xmi/limits.rs and the 2026-12-07 review's \"Arithmetic\" item), or set overflow-checks = true in [profile.release].",
+      "reviewer": null,
+      "filedAt": 1796959254777.8313,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G27",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Integer overflow on input fails tests and fuzzing instead of passing silently (CWE-190)."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F118",
+      "node": "claim_34",
+      "guidelines": [
+        "LF.2"
+      ],
+      "pass": "reasoning",
+      "problem": "Sn3 (\"Input refusal and read limit tests\", crates/sacm/tests/limits.rs at c08dfef) does not bear on what G27 claims. G27 claims that an overflow makes tests and fuzzing fail instead of passing silently, which is a property of the build settings. limits.rs tests that the size, depth, node, binding and budget limits are enforced at their edges (lib_sec_003_*); it has no test of arithmetic overflow. Sn3 would support a different proposition: that the read limits keep input-derived counts small enough not to overflow. G27 does not make that claim, and no node argues it. So Sn3 sits under G27 as a neighbouring premise, and the one Solution that does bear on G27, Sn28, has problems of its own (filed there).",
+      "repair": "Either drop Sn3 from G27, or make G27 (or a sibling goal) claim what Sn3 can support, for example \"Input-derived counts are bounded by the read limits and computed with checked arithmetic\". Support it with the limits tests, the checked/saturating arithmetic in crates/sacm/src/xmi/limits.rs, and the 2026-12-07 review's \"Arithmetic\" finding.",
+      "reviewer": null,
+      "filedAt": 1796959254792.4956,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G27",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Integer overflow on input fails tests and fuzzing instead of passing silently (CWE-190)."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
+      "client": "Claude Code"
+    },
+    {
+      "id": "F119",
+      "node": "artifact_reference_37",
+      "guidelines": [
+        "EV.6",
+        "LF.7"
+      ],
+      "pass": null,
+      "problem": "Sn28, \"Test and fuzz build profiles\", links .github/workflows/fuzz.yml at c08dfef, and that file does not show what G27 needs. It also holds a counter-example.\n- **The settings are not in the linked file.** fuzz.yml sets no build profile, debug-assertions or overflow-checks. Overflow checks in fuzzing come from cargo-fuzz's default build (debug assertions on, which imply overflow checks unless -O is given). Overflow checks in the CI tests come from Cargo's default dev/test profile (ci.yml `cargo test --workspace`; the workspace Cargo.toml overrides no dev or test profile). Neither is stated in fuzz.yml, fuzz/README.md or Cargo.toml. The only statement found is in docs/security/openssf-best-practices.md (dynamic_analysis_enable_assertions: \"The tests run in Cargo's development profile, with debug assertions and overflow checks on\"), which no node links.\n- **Counter-evidence in the same file.** fuzz.yml's `properties` job runs `cargo test -p sacm --all-features --release --test properties --test fuzz_regressions`. In the release profile ([profile.release] lto = \"thin\" only) overflow checks are off. So the weekly 4096-case property run and the fuzz regressions in that job pass silently on overflow, the opposite of G27, and the Solution does not say so.",
+      "repair": "Make the settings explicit in a work product and link it. For example, add `[profile.test]`/`[profile.release]` notes or `overflow-checks = true` for the property job (or drop --release there), and state in fuzz/README.md that cargo-fuzz builds with debug assertions and overflow checks. Then point Sn28 at the files that hold those settings at the pinned commit (Cargo.toml, ci.yml, fuzz/README.md). Name the release-mode property job as an exception, or fix it.",
+      "reviewer": null,
+      "filedAt": 1796959254807.3762,
+      "editedAt": null,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "evidence",
+        "identifier": "Sn28",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Test and fuzz build profiles."
+          }
+        ]
+      },
+      "status": {
+        "state": "open"
+      },
       "client": "Claude Code"
     }
   ],
@@ -2353,7 +3913,7 @@
       "node": "claim_1",
       "pass": "reasoning",
       "by": null,
-      "at": 1796831399775.862,
+      "at": 1796959016269.3274,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2361,43 +3921,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "libSACM 0.7 (the sacm library and the sacm command-line tool) is adequately secure for its intended use: reading, validating, editing and writing SACM 2.3 assurance cases that come from untrusted sources."
-          }
-        ]
-      },
-      "client": "Claude Code"
-    },
-    {
-      "node": "artifact_reference_2",
-      "pass": null,
-      "by": null,
-      "at": 1796831407926.3125,
-      "sccgVersion": "0.11.0",
-      "filedAgainst": {
-        "role": "context",
-        "identifier": "C2",
-        "statement": [
-          {
-            "lang": "en",
-            "text": "Security requirements: the defences, supply-chain controls and limits in docs/threat-model.md, mapped to OWASP guidance in docs/security/owasp.md."
-          }
-        ]
-      },
-      "client": "Claude Code"
-    },
-    {
-      "node": "artifact_reference_4",
-      "pass": null,
-      "by": null,
-      "at": 1796831407944.9656,
-      "sccgVersion": "0.11.0",
-      "filedAgainst": {
-        "role": "context",
-        "identifier": "C4",
-        "statement": [
-          {
-            "lang": "en",
-            "text": "Limits of this case: the security review of 2026-12-07 was carried out by AI agents; no independent human has reviewed the code for security (docs/security/review-2026-12-07.md)."
+            "text": "libSACM at commit c08dfef meets its security requirements (C2) for its intended use (C1), within the scope in C6."
           }
         ]
       },
@@ -2407,7 +3931,7 @@
       "node": "artifact_reference_3",
       "pass": null,
       "by": null,
-      "at": 1796831407961.3762,
+      "at": 1796959081196.0542,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "context",
@@ -2415,7 +3939,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "OpenSSF Best Practices, silver criterion assurance_case: a description of the threat model, clear identification of trust boundaries, an argument that secure design principles have been applied, and an argument that common implementation security weaknesses have been countered."
+            "text": "OpenSSF Best Practices, silver criterion assurance_case."
           }
         ]
       },
@@ -2425,7 +3949,7 @@
       "node": "claim_4",
       "pass": "reasoning",
       "by": null,
-      "at": 1796831412421.3733,
+      "at": 1796958937923.8943,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2433,7 +3957,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Every trust boundary is identified, and what crosses it is defended."
+            "text": "Each trust boundary is identified and defended."
           }
         ]
       },
@@ -2443,7 +3967,7 @@
       "node": "claim_5",
       "pass": "wording",
       "by": null,
-      "at": 1796831421868.588,
+      "at": 1796959039029.3538,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2461,7 +3985,7 @@
       "node": "claim_5",
       "pass": "structure",
       "by": null,
-      "at": 1796831421900.391,
+      "at": 1796959039045.4578,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2479,7 +4003,7 @@
       "node": "claim_5",
       "pass": "sufficiency",
       "by": null,
-      "at": 1796831421926.412,
+      "at": 1796959039061.7727,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2497,7 +4021,7 @@
       "node": "claim_5",
       "pass": "reasoning",
       "by": null,
-      "at": 1796831421952.6882,
+      "at": 1796959039080.246,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2515,7 +4039,7 @@
       "node": "claim_7",
       "pass": "structure",
       "by": null,
-      "at": 1796831447671.7532,
+      "at": 1796959059945.5105,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2523,7 +4047,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Bytes given to xmi::read, in either mode, cannot make libSACM resolve external entities, panic, or use memory or time beyond its configured limits; validation and edits of a hostile document stay bounded too."
+            "text": "Untrusted XMI input is refused or read within bounded resources, and never resolves an external entity."
           }
         ]
       },
@@ -2533,7 +4057,7 @@
       "node": "claim_11",
       "pass": "sufficiency",
       "by": null,
-      "at": 1796831447888.4878,
+      "at": 1796959063539.1794,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2541,7 +4065,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Fail-safe defaults: reads and writes are strict unless the caller asks for tolerant, any DOCTYPE is refused, and every read runs with resource limits on."
+            "text": "Fail-safe defaults: by default the library is strict and its resource limits are on."
           }
         ]
       },
@@ -2551,7 +4075,7 @@
       "node": "claim_3",
       "pass": "wording",
       "by": null,
-      "at": 1796831449988.8354,
+      "at": 1796958810931.6094,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2559,7 +4083,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "The threat model describes what libSACM trusts, what it does not trust, and the threats it defends against."
+            "text": "The threats to libSACM are identified in its threat model, and the model is kept current."
           }
         ]
       },
@@ -2569,7 +4093,7 @@
       "node": "claim_3",
       "pass": "reasoning",
       "by": null,
-      "at": 1796831450049.7644,
+      "at": 1796958810947.2048,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2577,7 +4101,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "The threat model describes what libSACM trusts, what it does not trust, and the threats it defends against."
+            "text": "The threats to libSACM are identified in its threat model, and the model is kept current."
           }
         ]
       },
@@ -2587,7 +4111,7 @@
       "node": "claim_12",
       "pass": "structure",
       "by": null,
-      "at": 1796831470519.525,
+      "at": 1796959079736.2004,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2595,7 +4119,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Economy of mechanism: one XML parser and few dependencies (roxmltree; serde behind a feature; clap in the CLI only), from crates.io only."
+            "text": "Economy of mechanism: one XML parser and a small dependency tree, from crates.io only."
           }
         ]
       },
@@ -2605,7 +4129,7 @@
       "node": "claim_12",
       "pass": "sufficiency",
       "by": null,
-      "at": 1796831470554.173,
+      "at": 1796959079752.7307,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2613,7 +4137,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Economy of mechanism: one XML parser and few dependencies (roxmltree; serde behind a feature; clap in the CLI only), from crates.io only."
+            "text": "Economy of mechanism: one XML parser and a small dependency tree, from crates.io only."
           }
         ]
       },
@@ -2623,7 +4147,7 @@
       "node": "claim_13",
       "pass": "structure",
       "by": null,
-      "at": 1796831497664.974,
+      "at": 1796959108522.7825,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2631,7 +4155,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Least privilege: the library touches no file, network, process, thread, clock or environment, and CI workflows run with read-only tokens by default."
+            "text": "Least privilege: the library does no I/O, the CLI opens only the files it is given, and CI tokens are read-only."
           }
         ]
       },
@@ -2641,7 +4165,7 @@
       "node": "claim_13",
       "pass": "reasoning",
       "by": null,
-      "at": 1796831497699.7144,
+      "at": 1796959108575.0166,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2649,7 +4173,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Least privilege: the library touches no file, network, process, thread, clock or environment, and CI workflows run with read-only tokens by default."
+            "text": "Least privilege: the library does no I/O, the CLI opens only the files it is given, and CI tokens are read-only."
           }
         ]
       },
@@ -2659,7 +4183,7 @@
       "node": "claim_8",
       "pass": "structure",
       "by": null,
-      "at": 1796831507603.2102,
+      "at": 1796958983966.4497,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2667,7 +4191,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Document content and deserialized JSON values cannot forge what libSACM displays, and a deserialized edit operation is checked exactly as a constructed one."
+            "text": "What the library displays cannot carry control characters from a document."
           }
         ]
       },
@@ -2677,7 +4201,7 @@
       "node": "claim_14",
       "pass": "wording",
       "by": null,
-      "at": 1796831529579.5745,
+      "at": 1796959135354.2595,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2685,7 +4209,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Complete mediation: every edit operation is checked before it changes anything, and a refused operation changes nothing."
+            "text": "Complete mediation: every change to a document is checked first, and a refused change leaves it unchanged."
           }
         ]
       },
@@ -2695,7 +4219,7 @@
       "node": "claim_14",
       "pass": "structure",
       "by": null,
-      "at": 1796831529601.753,
+      "at": 1796959135373.7778,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2703,7 +4227,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Complete mediation: every edit operation is checked before it changes anything, and a refused operation changes nothing."
+            "text": "Complete mediation: every change to a document is checked first, and a refused change leaves it unchanged."
           }
         ]
       },
@@ -2713,7 +4237,7 @@
       "node": "claim_14",
       "pass": "reasoning",
       "by": null,
-      "at": 1796831529645.3137,
+      "at": 1796959135410.6765,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2721,7 +4245,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Complete mediation: every edit operation is checked before it changes anything, and a refused operation changes nothing."
+            "text": "Complete mediation: every change to a document is checked first, and a refused change leaves it unchanged."
           }
         ]
       },
@@ -2731,7 +4255,7 @@
       "node": "claim_6",
       "pass": "structure",
       "by": null,
-      "at": 1796831535099.6755,
+      "at": 1796959119069.1846,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2749,7 +4273,7 @@
       "node": "claim_6",
       "pass": "sufficiency",
       "by": null,
-      "at": 1796831535121.579,
+      "at": 1796959119087.4568,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2767,7 +4291,7 @@
       "node": "claim_9",
       "pass": "structure",
       "by": null,
-      "at": 1796831540902.5122,
+      "at": 1796958995713.8665,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2775,7 +4299,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "The sacm CLI reads and writes only the paths it is given, reads at most one byte past the size limit, replaces an output whole or not at all, and escapes what it prints."
+            "text": "The CLI touches only the files it is given, and replaces an output safely."
           }
         ]
       },
@@ -2785,7 +4309,7 @@
       "node": "claim_9",
       "pass": "reasoning",
       "by": null,
-      "at": 1796831540944.5784,
+      "at": 1796958995742.518,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2793,43 +4317,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "The sacm CLI reads and writes only the paths it is given, reads at most one byte past the size limit, replaces an output whole or not at all, and escapes what it prints."
-          }
-        ]
-      },
-      "client": "Claude Code"
-    },
-    {
-      "node": "artifact_reference_23",
-      "pass": null,
-      "by": null,
-      "at": 1796831547056.1042,
-      "sccgVersion": "0.11.0",
-      "filedAgainst": {
-        "role": "context",
-        "identifier": "C5",
-        "statement": [
-          {
-            "lang": "en",
-            "text": "Mapping of libSACM's defences to the OWASP XML Security and XXE Prevention cheat sheets, the Top 10 CI/CD Security Risks, SCVS and the applicable ASVS 5.0 chapters (docs/security/owasp.md)."
-          }
-        ]
-      },
-      "client": "Claude Code"
-    },
-    {
-      "node": "claim_15",
-      "pass": "wording",
-      "by": null,
-      "at": 1796831550921.7993,
-      "sccgVersion": "0.11.0",
-      "filedAgainst": {
-        "role": "claim",
-        "identifier": "G14",
-        "statement": [
-          {
-            "lang": "en",
-            "text": "Open design: security does not rest on secrecy; the code, threat model, decisions and verification records are public under the MIT licence."
+            "text": "The CLI touches only the files it is given, and replaces an output safely."
           }
         ]
       },
@@ -2839,7 +4327,7 @@
       "node": "claim_15",
       "pass": "structure",
       "by": null,
-      "at": 1796831550942.351,
+      "at": 1796959149547.1729,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2847,7 +4335,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Open design: security does not rest on secrecy; the code, threat model, decisions and verification records are public under the MIT licence."
+            "text": "Open design: security does not rest on secrecy."
           }
         ]
       },
@@ -2857,7 +4345,7 @@
       "node": "claim_15",
       "pass": "sufficiency",
       "by": null,
-      "at": 1796831550960.773,
+      "at": 1796959149560.6233,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2865,7 +4353,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Open design: security does not rest on secrecy; the code, threat model, decisions and verification records are public under the MIT licence."
+            "text": "Open design: security does not rest on secrecy."
           }
         ]
       },
@@ -2875,7 +4363,7 @@
       "node": "claim_15",
       "pass": "reasoning",
       "by": null,
-      "at": 1796831550979.588,
+      "at": 1796959149576.8503,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2883,7 +4371,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Open design: security does not rest on secrecy; the code, threat model, decisions and verification records are public under the MIT licence."
+            "text": "Open design: security does not rest on secrecy."
           }
         ]
       },
@@ -2893,7 +4381,7 @@
       "node": "claim_16",
       "pass": "wording",
       "by": null,
-      "at": 1796831560492.178,
+      "at": 1796959154631.2432,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2901,7 +4389,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Memory-safety weaknesses (out-of-bounds access, use after free) are excluded from libSACM's own code: it has no unsafe code."
+            "text": "Memory-safety weaknesses are excluded: libSACM has no unsafe code."
           }
         ]
       },
@@ -2911,7 +4399,7 @@
       "node": "claim_16",
       "pass": "structure",
       "by": null,
-      "at": 1796831560512.4604,
+      "at": 1796959154649.6826,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2919,7 +4407,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Memory-safety weaknesses (out-of-bounds access, use after free) are excluded from libSACM's own code: it has no unsafe code."
+            "text": "Memory-safety weaknesses are excluded: libSACM has no unsafe code."
           }
         ]
       },
@@ -2929,7 +4417,7 @@
       "node": "claim_16",
       "pass": "reasoning",
       "by": null,
-      "at": 1796831560558.0864,
+      "at": 1796959154683.5315,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2937,7 +4425,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Memory-safety weaknesses (out-of-bounds access, use after free) are excluded from libSACM's own code: it has no unsafe code."
+            "text": "Memory-safety weaknesses are excluded: libSACM has no unsafe code."
           }
         ]
       },
@@ -2947,7 +4435,7 @@
       "node": "claim_10",
       "pass": "structure",
       "by": null,
-      "at": 1796831572695.1753,
+      "at": 1796959014998.3882,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2955,25 +4443,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "A crate on crates.io is the one the release workflow built from a signed tag on main, after the maintainer approved the release."
-          }
-        ]
-      },
-      "client": "Claude Code"
-    },
-    {
-      "node": "claim_10",
-      "pass": "reasoning",
-      "by": null,
-      "at": 1796831572867.0125,
-      "sccgVersion": "0.11.0",
-      "filedAgainst": {
-        "role": "claim",
-        "identifier": "G9",
-        "statement": [
-          {
-            "lang": "en",
-            "text": "A crate on crates.io is the one the release workflow built from a signed tag on main, after the maintainer approved the release."
+            "text": "Every release from 0.5.3 on is built by the approved release workflow from a signed tag on main."
           }
         ]
       },
@@ -2983,7 +4453,7 @@
       "node": "claim_17",
       "pass": "structure",
       "by": null,
-      "at": 1796831584005.3445,
+      "at": 1796959165942.435,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -2991,7 +4461,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Input cannot make the library panic: panicking constructs are denied, and inputs no test foresaw are fuzzed."
+            "text": "Panics on input are prevented by lints and searched for by fuzzing (CWE-20)."
           }
         ]
       },
@@ -3001,7 +4471,7 @@
       "node": "claim_18",
       "pass": "wording",
       "by": null,
-      "at": 1796831590055.6753,
+      "at": 1796959175869.0544,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -3009,7 +4479,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "XML external entities and entity expansion are not possible: any DOCTYPE is refused before anything in it is resolved or expanded."
+            "text": "XML external entities and entity expansion are impossible."
           }
         ]
       },
@@ -3019,7 +4489,7 @@
       "node": "claim_18",
       "pass": "structure",
       "by": null,
-      "at": 1796831590096.568,
+      "at": 1796959175892.8245,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -3027,7 +4497,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "XML external entities and entity expansion are not possible: any DOCTYPE is refused before anything in it is resolved or expanded."
+            "text": "XML external entities and entity expansion are impossible."
           }
         ]
       },
@@ -3037,7 +4507,7 @@
       "node": "claim_18",
       "pass": "sufficiency",
       "by": null,
-      "at": 1796831590156.287,
+      "at": 1796959175910.275,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -3045,25 +4515,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "XML external entities and entity expansion are not possible: any DOCTYPE is refused before anything in it is resolved or expanded."
-          }
-        ]
-      },
-      "client": "Claude Code"
-    },
-    {
-      "node": "claim_18",
-      "pass": "reasoning",
-      "by": null,
-      "at": 1796831590212.2449,
-      "sccgVersion": "0.11.0",
-      "filedAgainst": {
-        "role": "claim",
-        "identifier": "G17",
-        "statement": [
-          {
-            "lang": "en",
-            "text": "XML external entities and entity expansion are not possible: any DOCTYPE is refused before anything in it is resolved or expanded."
+            "text": "XML external entities and entity expansion are impossible."
           }
         ]
       },
@@ -3073,7 +4525,7 @@
       "node": "claim_19",
       "pass": "structure",
       "by": null,
-      "at": 1796831607200.078,
+      "at": 1796959187118.5286,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -3081,7 +4533,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Uncontrolled resource consumption is bounded: reads, validation and edits have limits or costs that grow with what they change."
+            "text": "Resource consumption is bounded (CWE-400)."
           }
         ]
       },
@@ -3091,7 +4543,7 @@
       "node": "claim_20",
       "pass": "structure",
       "by": null,
-      "at": 1796831620062.3633,
+      "at": 1796959203437.786,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -3099,7 +4551,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Text from a document cannot inject control or format characters into what libSACM or its CLI prints."
+            "text": "Control characters cannot be injected into output (CWE-150)."
           }
         ]
       },
@@ -3109,7 +4561,7 @@
       "node": "claim_21",
       "pass": "structure",
       "by": null,
-      "at": 1796831636394.161,
+      "at": 1796959219883.7305,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -3117,7 +4569,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Dependencies with known vulnerabilities are not shipped: advisories are checked on every pull request, daily, and on each release's SBOMs."
+            "text": "Dependencies with known vulnerabilities are not shipped (CWE-1395)."
           }
         ]
       },
@@ -3127,7 +4579,7 @@
       "node": "claim_22",
       "pass": "structure",
       "by": null,
-      "at": 1796831658074.4578,
+      "at": 1796959233777.226,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -3135,7 +4587,7 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Weaknesses the rules above do not name are searched for by static analysis on every pull request."
+            "text": "Other weaknesses are searched for by static analysis on every pull request."
           }
         ]
       },
@@ -3145,7 +4597,7 @@
       "node": "claim_22",
       "pass": "sufficiency",
       "by": null,
-      "at": 1796831658102.7134,
+      "at": 1796959233790.165,
       "sccgVersion": "0.11.0",
       "filedAgainst": {
         "role": "claim",
@@ -3153,7 +4605,403 @@
         "statement": [
           {
             "lang": "en",
-            "text": "Weaknesses the rules above do not name are searched for by static analysis on every pull request."
+            "text": "Other weaknesses are searched for by static analysis on every pull request."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "artifact_reference_31",
+      "pass": null,
+      "by": null,
+      "at": 1796958947804.4944,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "context",
+        "identifier": "C8",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Trust boundary: where data or code from a less trusted party enters libSACM or a release."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "artifact_reference_34",
+      "pass": null,
+      "by": null,
+      "at": 1796959014935.4478,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "evidence",
+        "identifier": "Sn26",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Security review of the CLI's file handling."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_29",
+      "pass": "wording",
+      "by": null,
+      "at": 1796959027343.465,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G24",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "References to other files are kept as text and never followed."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_29",
+      "pass": "structure",
+      "by": null,
+      "at": 1796959027360.775,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G24",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "References to other files are kept as text and never followed."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_29",
+      "pass": "sufficiency",
+      "by": null,
+      "at": 1796959027375.4976,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G24",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "References to other files are kept as text and never followed."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "artifact_reference_33",
+      "pass": null,
+      "by": null,
+      "at": 1796959041213.2,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "evidence",
+        "identifier": "Sn25",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "XInclude tests."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_30",
+      "pass": "wording",
+      "by": null,
+      "at": 1796959041226.079,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G25",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "JSON input cannot create a document or bypass the checks on edits."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_30",
+      "pass": "structure",
+      "by": null,
+      "at": 1796959041239.6233,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G25",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "JSON input cannot create a document or bypass the checks on edits."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_30",
+      "pass": "sufficiency",
+      "by": null,
+      "at": 1796959041253.639,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G25",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "JSON input cannot create a document or bypass the checks on edits."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "artifact_reference_27",
+      "pass": null,
+      "by": null,
+      "at": 1796959053623.6167,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "context",
+        "identifier": "C6",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Out of scope: what the threat model lists as out of scope."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_25",
+      "pass": null,
+      "by": null,
+      "at": 1796959053670.5352,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "assumption",
+        "identifier": "A4",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "GitHub, crates.io and Sigstore behave as documented, and the repository settings recorded on 2026-12-10 stay in place."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_31",
+      "pass": "wording",
+      "by": null,
+      "at": 1796959055957.584,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G26",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Changes reach main only through pull requests that pass the required checks."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_31",
+      "pass": "structure",
+      "by": null,
+      "at": 1796959055971.5334,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G26",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Changes reach main only through pull requests that pass the required checks."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_31",
+      "pass": "reasoning",
+      "by": null,
+      "at": 1796959056026.951,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G26",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Changes reach main only through pull requests that pass the required checks."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "artifact_reference_35",
+      "pass": null,
+      "by": null,
+      "at": 1796959056042.988,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "evidence",
+        "identifier": "Sn27",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Branch protection settings."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "artifact_reference_36",
+      "pass": null,
+      "by": null,
+      "at": 1796959063463.8972,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "context",
+        "identifier": "C9",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Saltzer and Schroeder, The Protection of Information in Computer Systems (1975)."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_27",
+      "pass": "structure",
+      "by": null,
+      "at": 1796959081274.2542,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G22",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "The residual risk is known and stated."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_27",
+      "pass": "sufficiency",
+      "by": null,
+      "at": 1796959081292.0588,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G22",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "The residual risk is known and stated."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_28",
+      "pass": "structure",
+      "by": null,
+      "at": 1796959101830.7178,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G23",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Vulnerabilities found after a release are handled."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_28",
+      "pass": "reasoning",
+      "by": null,
+      "at": 1796959101845.956,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G23",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Vulnerabilities found after a release are handled."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_34",
+      "pass": "wording",
+      "by": null,
+      "at": 1796959254741.2844,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G27",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Integer overflow on input fails tests and fuzzing instead of passing silently (CWE-190)."
+          }
+        ]
+      },
+      "client": "Claude Code"
+    },
+    {
+      "node": "claim_34",
+      "pass": "structure",
+      "by": null,
+      "at": 1796959254758.3716,
+      "sccgVersion": "0.11.0",
+      "filedAgainst": {
+        "role": "claim",
+        "identifier": "G27",
+        "statement": [
+          {
+            "lang": "en",
+            "text": "Integer overflow on input fails tests and fuzzing instead of passing silently (CWE-190)."
           }
         ]
       },
@@ -4621,7 +6469,7 @@
         "at": 1796903972577.0,
         "by": null
       },
-      "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
+      "against": null,
       "commands": [
         {
           "command": "setText",
@@ -4873,7 +6721,7 @@
         "at": 1796903972577.0,
         "by": null
       },
-      "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
+      "against": null,
       "commands": [
         {
           "command": "setText",
@@ -5219,7 +7067,7 @@
         "at": 1796903972577.0,
         "by": null
       },
-      "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
+      "against": null,
       "commands": [
         {
           "command": "add",
@@ -5367,7 +7215,7 @@
         "at": 1796903972577.0,
         "by": null
       },
-      "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
+      "against": null,
       "commands": [
         {
           "command": "setText",
@@ -5577,7 +7425,7 @@
         "at": 1796903972577.0,
         "by": null
       },
-      "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
+      "against": null,
       "commands": [
         {
           "command": "setEvidenceLocation",
@@ -5861,7 +7709,7 @@
         "at": 1796903981267.0,
         "by": null
       },
-      "against": "sha256:24f4cc6025a9831746e67aa0d35399bc78d0a5d7fa3dd865cc0a11c2b2369ac5",
+      "against": null,
       "commands": [
         {
           "command": "add",
@@ -6065,7 +7913,7 @@
         "at": 1796903985855.0,
         "by": null
       },
-      "against": "sha256:d6a63609eaddd514c8f5932d884728106c184ab6234cf1e5e49e8d0dd711eebd",
+      "against": null,
       "commands": [
         {
           "command": "add",
@@ -6283,7 +8131,7 @@
         "by": null,
         "note": null
       },
-      "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
+      "against": null,
       "commands": [
         {
           "command": "add",
@@ -6432,7 +8280,7 @@
         "by": null,
         "note": null
       },
-      "against": "sha256:50e62143d1467189511dd4a33868eb5b4f094514c9d47c8475d91aff9f80f4b1",
+      "against": null,
       "commands": [
         {
           "command": "setText",
@@ -6642,7 +8490,7 @@
         "at": 1796904972775.0,
         "by": null
       },
-      "against": "sha256:643adac978ac14927c5aaf9d3e62170c93b2cd814cf51494766978b26c49089f",
+      "against": null,
       "commands": [
         {
           "command": "setText",
@@ -6763,7 +8611,7 @@
         "at": 1796904978358.0,
         "by": null
       },
-      "against": "sha256:2779e42157092706ad91cdd1c1a4b696e06365602ce772fb3ab671364a1d2962",
+      "against": null,
       "commands": [
         {
           "command": "move",
@@ -6884,7 +8732,7 @@
         "by": null,
         "note": null
       },
-      "against": "sha256:643adac978ac14927c5aaf9d3e62170c93b2cd814cf51494766978b26c49089f",
+      "against": null,
       "commands": [
         {
           "command": "setText",
@@ -7518,7 +9366,7 @@
         "at": 1796905059248.0,
         "by": null
       },
-      "against": "sha256:7a6a72d4c7cb31eda39c79d203a440bea155a95f56cc8ddb16989db6682043fa",
+      "against": null,
       "commands": [
         {
           "command": "setText",
@@ -8173,11 +10021,98 @@
         "state": "dismissed",
         "at": 1796836793892.0
       }
+    },
+    {
+      "id": "R2",
+      "scope": "case",
+      "nodes": [
+        "claim_1",
+        "artifact_reference_1",
+        "artifact_reference_2",
+        "claim_2",
+        "artifact_reference_4",
+        "artifact_reference_27",
+        "claim_23",
+        "claim_24",
+        "claim_25",
+        "argument_reasoning_1",
+        "artifact_reference_3",
+        "claim_26",
+        "claim_3",
+        "artifact_reference_30",
+        "artifact_reference_5",
+        "artifact_reference_6",
+        "claim_4",
+        "artifact_reference_31",
+        "argument_reasoning_2",
+        "claim_7",
+        "artifact_reference_7",
+        "artifact_reference_8",
+        "artifact_reference_9",
+        "artifact_reference_10",
+        "artifact_reference_32",
+        "claim_8",
+        "artifact_reference_11",
+        "claim_9",
+        "artifact_reference_13",
+        "artifact_reference_34",
+        "claim_10",
+        "artifact_reference_14",
+        "artifact_reference_15",
+        "claim_29",
+        "artifact_reference_33",
+        "claim_30",
+        "artifact_reference_12",
+        "claim_31",
+        "artifact_reference_35",
+        "claim_5",
+        "argument_reasoning_3",
+        "claim_32",
+        "artifact_reference_36",
+        "claim_11",
+        "artifact_reference_16",
+        "claim_12",
+        "artifact_reference_17",
+        "artifact_reference_47",
+        "claim_13",
+        "artifact_reference_18",
+        "artifact_reference_19",
+        "claim_14",
+        "artifact_reference_20",
+        "artifact_reference_21",
+        "claim_15",
+        "artifact_reference_22",
+        "claim_6",
+        "argument_reasoning_4",
+        "artifact_reference_23",
+        "claim_33",
+        "claim_16",
+        "artifact_reference_24",
+        "claim_17",
+        "artifact_reference_25",
+        "claim_18",
+        "claim_19",
+        "claim_20",
+        "claim_21",
+        "artifact_reference_29",
+        "claim_22",
+        "artifact_reference_26",
+        "claim_34",
+        "artifact_reference_37",
+        "claim_27",
+        "artifact_reference_28",
+        "claim_28"
+      ],
+      "by": null,
+      "at": 1796958437677.0,
+      "status": {
+        "state": "active"
+      }
     }
   ],
   "next": {
-    "finding": 83,
+    "finding": 120,
     "proposal": 19,
-    "request": 2
+    "request": 3
   }
 }
