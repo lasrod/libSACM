@@ -6,10 +6,15 @@ library, the CLI, CI or the docs, and each is fixed under a matrix row. The othe
 about the argument, and a revised case is proposed in answer. This page records what was
 reviewed, the findings, and where each is fixed or answered.
 
+A second review, request R2, ran on 2026-12-11 on the revised case. It gave 37 new findings
+and cited 12 of the first 82 again. What it found, and how each finding was fixed, is under
+[Review R2](#review-r2-2026-12-11).
+
 The case is [`assurance.sacm`](assurance.sacm): a GSN argument held as a SACM 2.3 file, made
 for the OpenSSF Best Practices silver criterion `assurance_case` (LIB-SEC-024). The saved
-review is [`assurance.review.json`](assurance.review.json); finding ids (F1 to F82) and node
-identifiers (G1, S2, Sn14) on this page are the ones in those two files.
+review is [`assurance.review.json`](assurance.review.json); finding ids (F1 to F82 for R1,
+F83 to F119 for R2) and node identifiers (G1, S2, Sn14) on this page are the ones in those
+two files.
 
 ## Method and limits
 
@@ -34,10 +39,11 @@ identifiers (G1, S2, Sn14) on this page are the ones in those two files.
   claim. The code reviews are the records of [2026-12-07](review-2026-12-07.md) and
   [2026-12-10](review-2026-12-10.md).
 - **Triage.** The findings are the reviewers'. The lead agent sorted them into gaps and
-  argument findings and wrote the answers; the maintainer has not yet accepted the revised
-  case.
+  argument findings and wrote the answers; the maintainer accepted the revised case on
+  2026-12-10.
 - **Slips in the findings.** A reviewer could not correct a finding after filing it (see
-  "Assurance Forge issues"). Three slips the reviewers reported are still in the saved text:
+  [Assurance Forge issues](#assurance-forge-issues)). Three slips the reviewers reported are
+  still in the saved text:
   - F37, F42, F43 and F44 give the deny-list's file as `crates/sacm/clippy.toml`; it is
     `clippy.toml` at the repository root.
   - F78 calls the release-evidence solution "Sn15"; it is Sn11. The SACM id it gives
@@ -141,8 +147,10 @@ case's 21 solutions. Ten of them also say something else and are counted there.
 ## How the revised case answers them
 
 The revision proposed in answer to R1 is filed in Assurance Forge as five chained
-proposals, P6 to P10, each built on the one before. They are open: the maintainer has not
-yet accepted them. Alongside, the threat model gained a
+proposals, P6 to P10, each built on the one before. The maintainer accepted them on
+2026-12-10, and two more after them: P15, for points listed under "Not yet answered", and
+P18, which shortened every node to the level of the argument and left the detail to the
+work products the Solutions link. Alongside, the threat model gained a
 [Trust boundaries](../threat-model.md#trust-boundaries) section that names six boundaries
 (commit `c08dfef`), which answers F1, F2 and F8 at their source.
 
@@ -161,31 +169,23 @@ answered outside the case: the 2026-12-10 security review covers the changes fro
 
 ### Not yet answered
 
-Points where the revised text does not do what the finding asked, and no source gives a
-reason. They are for the lead to settle: change the case, or say why it stays.
+Points where P6 to P10 did not do what the finding asked. Each now has its answer, from the
+later proposals, from review R2 or from the fixes R2 led to. "No longer applies" is the R2
+reviewer's mark, with its reason in the saved review.
 
-- **F33.** Sn5 still says every not-well-formed case is refused. Only its location changed.
-- **F30, and the fuzzing part of F16 and F64.** Sn4's text is unchanged: it gives no run
-  lengths, no input-size cap (64 KiB) and no dated run. That the smoke run was advisory is
-  fixed (LIB-QA-040).
-- **F63, F65.** G16 still says input "cannot" make the library panic, on lints and fuzzing.
-- **F6, F15, F18, F37.** G3, G6, G10 and G12 are bounded but each still joins several
-  properties; the findings proposed splitting them. Only G7 is split.
-- **F14.** S3's new context says the principles are read for a library and its tool. It
-  does not quote each principle beside the reading adopted, as the finding asked.
-- **F22.** How the threats were found is stated. No trigger for a new review is set.
-- **F32.** G11 states its counts from `cargo tree`, but no solution holds them, and no
-  check fails when a dependency is added.
-- **F61.** G9 is bounded to versions from 0.5.3. The by-hand publishing path in
-  `docs/releasing.md` is not mentioned.
-- **F66.** Sn20 names the eight lints and the one exception. It does not cite the CI
-  clippy job that enforces them.
-- **F78.** Sn13 still gives LIB-QA-003 for the daily run; the daily scan is LIB-QA-032,
-  which G20 and its new solution do name. Sn11, the 0.7.0 release run, is not connected
-  under G20.
-- **F28, F29, F44, F60, F67.** Each asked for a second location or for line anchors. P10
-  gives one link per solution, to its main file; other files are named in the solution's
-  text. Sn19's text is unchanged.
+| Findings | Open after P6 to P10 | What answered it |
+|---|---|---|
+| F33 | Sn5 still said every not-well-formed case is refused | Sn5 names only its work product. A test pins the 1,017 selected cases and the 484 excluded by name, and [evidence.md](evidence.md#xml-conformance) lists them. R2: no longer applies |
+| F30, and the fuzzing part of F16 and F64 | Sn4 gave no run lengths, no input-size cap and no dated run | `fuzz/README.md` gives the run lengths and caps, and [evidence.md](evidence.md#fuzzing) adds the dated weekly run. R2: no longer applies |
+| F63, F65 | G16 said input "cannot" make the library panic | G16 says panics are guarded against: lints deny the main panicking constructs and fuzzing searches for the rest. R2: F65 no longer applies; F63 cited again, and answered by that wording (P19) |
+| F6, F15, F18, F37 | G3, G6, G10 and G12 each joined several properties | R2: F6, F15 and F18 no longer apply (G3 is bounded by C8 and S2, G6 was narrowed to reading, G10 to the library's defaults). F37 cited again: P19 splits G12 into G31, G8 and G32 |
+| F14 | S3 did not quote each principle beside its reading | Each goal under S3 opens with its principle and gives the reading, as in "Fail-safe defaults: ...". R2: no longer applies |
+| F22 | No trigger for a new review | Set: before each minor release and for each new public input path (`docs/threat-model.md`, `docs/releasing.md`). R2 found the rule missing at the commit the case then cited (F83); the case now cites `1f839f9`, which holds it |
+| F32 | No Solution held G11's dependency counts | Sn35 links [evidence.md](evidence.md#dependency-trees), which holds the counts and the command that gives them. Still open: no check fails when a dependency is added |
+| F61 | The by-hand publishing path was not mentioned | G9 is bounded to the releases 0.5.3 to 0.7.1, and publishing by hand is refused while *Trusted Publishing only* is on ([evidence.md](evidence.md#releases), A4). R2: no longer applies |
+| F66 | Sn20 did not cite the CI job that enforces the lints | R2 cited it again. Sn20 is now "Panic lints and their CI check", and [evidence.md](evidence.md#panic-lints) names the `clippy` job, a required check |
+| F78 | Sn13 gave the wrong row for the daily scan; Sn11 was not under G20 | Sn23 names the daily scan (LIB-QA-032) and Sn11 supports G20. R2: no longer applies |
+| F28, F29, F44, F60, F67 | One link per Solution, where the finding asked for more | R2: F28, F44, F60 and F67 no longer apply, since each link reached the file that holds the evidence. F29 cited again: each Solution now links its section of [evidence.md](evidence.md), which lists every file and test |
 
 ## Settings read as evidence
 
@@ -204,19 +204,7 @@ relied on, and what the fixes changed.
 The dated readings are in the 2026-12-10 security review, under
 [Settings checked](review-2026-12-10.md#settings-checked).
 
-## Assurance Forge issues
-
-The review also tested Assurance Forge on a real case. Four issues were filed on
-`lasrod/assurance-forge`; all are closed.
-
-| Issue | Title | From |
-|---|---|---|
-| [#996](https://github.com/lasrod/assurance-forge/issues/996) | Arrows to same solution makes the diagram unreadable | The maintainer, reading the case's diagram |
-| [#997](https://github.com/lasrod/assurance-forge/issues/997) | MCP review: a reviewer cannot correct or withdraw a finding it filed in the review under way | The slips listed under "Method and limits" |
-| [#998](https://github.com/lasrod/assurance-forge/issues/998) | SCCG pre-check: flag evidence locations on a moving branch (blob/main) instead of a tag or commit | The 21 near-identical EV.8 findings, which a check could raise before review |
-| [#999](https://github.com/lasrod/assurance-forge/issues/999) | propose: building a subtree in one proposal needs a preview per level to learn the new ids | Building the case and its revision through proposals |
-
-## What the review shows
+## What review R1 shows
 
 - **It found real faults.** Nine of 82 findings led to a change outside the case: three in
   code or its tests (F41, F51, F75), three in CI and lint configuration (F43, F64, F80) and
@@ -227,3 +215,250 @@ The review also tested Assurance Forge on a real case. Four issues were filed on
 - **Most findings are about the argument.** 73 of 82 changed only the case. They made it
   narrower and more exact; they did not show the library less secure than its threat model
   says.
+
+## Review R2, 2026-12-11
+
+The second review, of the case as revised after R1. It gave **37 new findings**, F83 to
+F119, and cited 12 of R1's findings again. All 49 are answered: by a change to the case, to
+a work product or to the repository, or by a reason in this record. Three of the new
+findings showed a statement of the case to be false as written (F93, F109, F119), and one
+of those led to a change in CI (F119, LIB-QA-044).
+
+### What was reviewed, and how
+
+- **What.** The whole case (request R2, scope: case): 76 nodes, every pass. It was the case
+  after proposal P18, short by design: a node states its claim in a line, and each Solution
+  links one work product at commit `c08dfef`.
+- **Who.** Five AI reviewer agents (Claude Code) in parallel, one per branch of the
+  argument, under the maintainer's direction. Guidelines as for R1: SCCG 0.11.0.
+- **R1's findings.** Each of the 82 was read again against the revised case. 70 were marked
+  "no longer applies", each with a reason, for the maintainer to resolve in Assurance
+  Forge. 12 still applied and were cited again: F12, F19, F29, F31, F37, F39, F41, F51, F52,
+  F63, F66 and F69.
+- **New findings.** 37, on 33 nodes: 18 on goals, 6 on Solutions, 5 on contexts, 3 on
+  strategies, 3 on justifications and 2 on assumptions. The guidelines cited most were CL.5
+  (6 findings), LF.5 (5), and EV.4, EV.6 and RD.3 (4 each).
+- **Nothing found.** 61 passes on 35 nodes were marked as having found nothing.
+- **Limits.** As for R1: AI agents wrote the case and AI agents reviewed it, and no
+  independent human has reviewed the case or the code. The verdicts below are a planner
+  agent's. In the saved review all 119 findings are still open: the
+  maintainer resolves them in Assurance Forge. The case as now revised has not been reviewed
+  again; that is the next request.
+
+### The new findings
+
+"Real" means the planner confirmed the finding in the repository. The disposition says what
+changed: the **case** (proposal P19), a **work product** (a section of
+[evidence.md](evidence.md), the evidence index), the **repository** (under a matrix row,
+with a failing test first), or nothing, with the reason given in this **record**.
+
+| Finding | Node | What it found | Verdict | Disposition |
+|---|---|---|---|---|
+| F83 | G2 | The rule for reviewing the threat model again was not in the files at `c08dfef`, the commit the case cited | Real at `c08dfef` | Case: G1 and every link cite `1f839f9`, where `docs/threat-model.md` and `docs/releasing.md` hold the rule |
+| F84 | C7 | C7 said the threats were "derived from" OWASP guidance; the threat model is older than the OWASP mapping and did not say how its threats were found | Real | Repository: the threat model states its method (LIB-SEC-031). Case: C7 reworded to match |
+| F85 | G3 | Nothing under G3 showed that the trust boundaries are identified | Real | Case: new context C10 on S2 names the threat model's "Trust boundaries" section |
+| F86 | S2 | S2 argued over six boundaries and had seven goals; G7 matched no boundary | Real | Case: G7 removed; its bounded claim is G19 |
+| F87 | G9 | "Every release from 0.5.3 on" had no upper end, and 0.7.1 was already out | Real | Case: G9 claims the releases 0.5.3 to 0.7.1 |
+| F88 | G9 | The evidence covered one release of three | Real | Work product: [Releases](evidence.md#releases) gives the run, approval, signed tag and published bytes of each of the four releases |
+| F89 | C1 | The intended use named SACM files only, while G25 argues JSON input | Real | Case: C1 adds JSON edit records |
+| F90 | G24 | "Kept as text" was tested for XInclude only, not for `href` or `schemaLocation` | Real | Work product: [References](evidence.md#references) lists the tests for all three. Case: Sn25 is "Reference handling tests" |
+| F91 | C2 | The "security requirements" were not defined, nor was the standing of the five OWASP gaps | Real | Case: C2 defines them as the defences and controls the threat model lists; the gaps are accepted risk (G22) |
+| F92 | G25 | Nothing cited showed that JSON cannot create a document | Real | Work product: [Serde records](evidence.md#serde-records) names the compile-fail checks on `Document` and `Preview`. Case: Sn8 renamed |
+| F93 | J2 | "The library shares no mutable state" was false: a process-wide revision counter exists | Real | Repository: the threat model lists the shared state (LIB-SEC-031). Work product: [Shared state](evidence.md#shared-state). Case: J2 says "no document state", with new context C12 |
+| F94 | C4 | The code after `3125817` was verified but not security-reviewed, and C4 did not say so | Real | Case: C4 says so. Record: no review was due, since 0.7.1 is a patch release and no input path was added |
+| F95 | A2 | A2 did not say which dependencies it trusts, what "sound" means or why the trust is reasonable | Real | Repository: the threat model names the dependencies on the input path (LIB-SEC-031). Case: A2 reworded |
+| F96 | A3 | A3 joined two duties of the calling application | Real | Case: A3 keeps escaping; new A5 holds the dependency duty, on G1 and G20 |
+| F97 | G26 | G26 was undated though the rule dates from 2026-12-09, and a merged commit is not itself checked | Real | Case: G26 opens "Since 2026-12-09". Work product: [Repository settings](evidence.md#repository-settings). The unchecked merge commit is an accepted risk |
+| F98 | G6 | Sn6 shows the cost of validation and edits, which G6 did not claim | Real | Case: G6 is split into G29 (bounded reading) and G28; Sn6 supports G18 only |
+| F99 | S1 | The threat model requires that no document is changed silently on load or save; no goal argued it | Real | Case: new G28 and Sn36, and context C11 for coverage. Repository: the threat model cites the rows behind the rule (LIB-SEC-031). Work product: [Preservation](evidence.md#preservation), [Coverage](evidence.md#coverage) |
+| F100 | J1 | J1's "the code as it is" did not match the goals it justified | Real | Case: J1 reworded |
+| F101 | G22 | "The residual risk is known" claims more than can be shown | Real | Case: G22 claims that the accepted risks are stated, each with its reason |
+| F102 | G22 | The accepted risks were spread over four files, and the evidence held one of them | Real | Repository: one `## Residual risk` section in the threat model (LIB-SEC-031). Case: Sn22 links [Residual risk](evidence.md#residual-risk) |
+| F103 | Sn22 | Sn22 promised open follow-ups its file did not hold, among them the release gate that matches checks by name | Real | As F102: the release gate is a line of both lists |
+| F104 | Sn35 | Sn35 linked `Cargo.lock`, 72 packages, which cannot show a small dependency tree | Real | Work product: [Dependency trees](evidence.md#dependency-trees) |
+| F105 | Sn6 | Sn6's one file held the validation tests, not the edit cost tests | Real | Work product: [Validation and edit cost](evidence.md#validation-and-edit-cost) |
+| F106 | Sn24 | Sn24 linked a directory of 170 files | Real | Work product: [Read budget and time](evidence.md#read-budget-and-time). Case: Sn24 renamed |
+| F107 | G23 | "Handled" had no bound | Real | Case: G23 says "handled as the security policy sets out" |
+| F108 | G23 | Nothing showed the private report path is open, that older versions get no fixes, or that the policy has been followed | Real | Work product: [Vulnerability response](evidence.md#vulnerability-response) holds the setting, read 2026-12-11, and the one advisory handled. The latest-minor rule is a stated risk |
+| F109 | G12 | "CI tokens are read-only" was false: jobs in three workflows have write scopes | Real | Case: new G32 says read-only by default. Work product: [Workflow permissions](evidence.md#workflow-permissions) lists each write scope and why. No test checks that list |
+| F110 | S4 | Nothing recorded how the goals follow from the CWE Top 25, and four goals are not on that list | Real | Work product: [CWE Top 25](evidence.md#cwe-top-25), one line per entry. Case: S4 reworded |
+| F111 | C5 | C5 named the OWASP mapping, not the catalogue S4 argues over, and had no link | Real | Case: C5 names the CWE Top 25 section of the evidence index |
+| F112 | J3 | J3 dropped entries without naming them; CWE-22, CWE-200 and CWE-269 were not placed | Real | Case: J3 reworded. Work product: the CWE Top 25 table places each |
+| F113 | G14 | "Security does not rest on secrecy" is false for signing keys and tokens | Real | Case: G14 says security rests on keys and credentials, not on a secret design |
+| F114 | G17 | G17's one Solution linked `limits.rs`, which has no DOCTYPE or entity test | Real | Work product: [Input refusal and read limits](evidence.md#input-refusal-and-read-limits) names the LIB-SEC-001 tests in `xmi_read.rs` |
+| F115 | G19 | The test of operating-system error text is in `os_errors.rs`, which no node reached | Real | Work product: [CLI hardening](evidence.md#cli-hardening). Case: Sn9 renamed |
+| F116 | Sn23 | Sn23 linked the policy, not the workflow that runs the daily scan | Real | Work product: Vulnerability response names `advisories.yml` |
+| F117 | G27 | Release builds wrap on overflow, and fuzz inputs stay far below the read limits; neither was stated | Real | Repository: stated as residual risk in the threat model (LIB-SEC-031). Work product: [Overflow checks](evidence.md#overflow-checks). Record: `[profile.release]` is not changed, since it does not reach an application that depends on `sacm` |
+| F118 | G27 | Sn3 tests the read limits, not overflow | Real | Case: Sn3 no longer supports G27 |
+| F119 | Sn28 | The linked workflow set no overflow checks, and its weekly property-test job ran in release mode, where an overflow wraps | Real | Repository: overflow checks in that job and in every fuzz run, with a test (LIB-QA-044). Case: Sn28 renamed |
+
+F90 has no entry in the planner's list; it was fixed with the others.
+
+### The R1 findings cited again
+
+| Finding | Node | What still applied | Verdict | Disposition |
+|---|---|---|---|---|
+| F12 | S1 | Nothing said why S1's goals together are enough for G1 | Partly real: G22 and G23 had been added | Case: J1 reworded, new context C11. Work product: Coverage maps each threat-model requirement to its goal |
+| F19 | G10 | The CLI's tolerant defaults were unstated | Partly real: G10 already named the library | Case: G10 adds that the CLI writes only output a strict reload confirms. Work product: [Load and save modes](evidence.md#load-and-save-modes) |
+| F29 | Sn3 | Sn3 linked `limits.rs` only; the tests of two of its three rows are in `xmi_read.rs` | Real | Work product: Input refusal and read limits. Record: the link is pinned to the case's commit, not to tag v0.7.0, because G1 argues the commit |
+| F31 | G11 | "Few dependencies" had no number, and "from crates.io only" is a different property | Real | Case: G11 reworded; Sn13 no longer supports it. Work product: Dependency trees gives the counts |
+| F37 | G12 | G12 joined the library's access and the CI tokens | Real | Case: G12 is supported by G31 (library), G8 (CLI) and G32 (CI) |
+| F39 | G7 | G7 joined two properties, and "what the library displays" had no bound | Real | Case: G7 removed; G19 names the types that are escaped |
+| F41 | G7 | G7 claimed more than the four tested types | Partly real: the displays that write a value unchanged were documented and tested after R1 (LIB-SEC-026) | Case: as F39. Work product: [Display escaping](evidence.md#display-escaping) lists the escaped types and those left to the caller |
+| F51 | G8 | G8 was wider than the code: a temporary file, links, and outputs written in place | Real | Case: G8 reworded. Work product: [CLI file handling](evidence.md#cli-file-handling). The in-place writes and a leftover temporary file are accepted risks |
+| F52 | G8 | Nothing showed that `sacm` opens only the paths it is given | Real | Case: Sn26 is "Review of the CLI's file handling". Work product: CLI file handling, a dated reading of `main.rs`; no test can show it |
+| F63 | G16 | "Cannot panic" was absolute | Real | Case: G16 says panics are guarded against |
+| F66 | Sn20 | The lints' limits and the CI job that enforces them were not cited | Real | Work product: [Panic lints](evidence.md#panic-lints). Case: Sn20 renamed |
+| F69 | Sn11 | The record Sn11 cited did not hold the approval, the trusted publishing or the comparison of the published files | Partly real: the facts were true but unrecorded | Work product: Releases records them, read 2026-12-11 |
+
+### How the findings were worked
+
+The reviewers did not only read the nodes. For each Solution they opened the linked file at
+the pinned commit and asked whether it shows what the goal above it claims. Where it did
+not, they filed a finding with the file, the line and a repair.
+
+A planner agent then confirmed each open finding in the repository and sorted it into one
+of four kinds:
+
+| Kind | What changes | Example |
+|---|---|---|
+| Case | A node's text, or the argument's structure | F87: G9 names its last release |
+| Work product | A section of the evidence index | F105: the section lists the edit cost tests |
+| Repository | A file outside `docs/security/`, under a matrix row, with a failing test first | F119: overflow checks in CI |
+| Record | Nothing; this page gives the reason | F29: why the link names a commit, not a tag |
+
+Many findings needed two kinds, as the tables above show. The fixes landed in this order,
+all on 2026-12-11:
+
+| Commit | What |
+|---|---|
+| `e7dff80` | The rows LIB-SEC-031, LIB-QA-044 and LIB-DOC-026, their failing tests, and the evidence index |
+| `744931a` | The fixes: the threat model, and overflow checks in CI |
+| `1f839f9` | The evidence index brought up to date. The case cites this commit |
+| `af2cc16` | The case, revised once by proposal P19 (111 changes), which the maintainer accepted |
+
+The revised case has 84 nodes: 30 goals, 30 Solutions, 12 contexts, 5 assumptions,
+4 strategies and 3 justifications. It stays at the level of the argument; the detail is in
+the work products.
+
+Three examples follow.
+
+#### A false claim, found in its own evidence (F119, LIB-QA-044)
+
+- **Claim.** G27 said an integer overflow on input fails tests and fuzzing.
+- **Check.** The reviewer opened Sn28's link, `.github/workflows/fuzz.yml`. The file set no
+  overflow checks. Its weekly `properties` job ran `cargo test --release`, and a release
+  build wraps on overflow without a word. So the claim was false for that build.
+- **Fix.** `744931a` sets `CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"` in that job and
+  adds `--debug-assertions` to every `cargo fuzz run`, in CI and in `fuzz/README.md`.
+- **Test.** `lib_qa_044_every_test_and_fuzz_build_checks_overflow` reports any test or fuzz
+  build without the checks; `lib_qa_044_the_check_reports_each_build_without_overflow_checks`
+  shows it would.
+- **What stays.** Release builds still wrap (F117). The maintainer accepted that; it is in
+  the threat model's "Residual risk".
+
+#### What the threat model did not say (F84, F93, F95, F99, F102, LIB-SEC-031)
+
+Five findings traced a weakness of the case to the threat model, the work product under it.
+
+| Finding | The reviewer found | The threat model now |
+|---|---|---|
+| F84 | It did not say how its threats were found | States its method: a first analysis, then the security reviews, checked against OWASP guidance |
+| F93 | J2 said the library shares no mutable state; `crates/sacm/src/model/revision.rs` has a process-wide `static NEXT: AtomicU64` | Lists the shared state and what it holds |
+| F95 | A2 trusted dependencies it did not name | Names them: `roxmltree` with `memchr`, `serde`, and `clap` in the CLI |
+| F99 | It requires that no document is changed silently on load or save; no goal argued that | Cites the rows behind the rule; the case gained G28 |
+| F102 | The accepted risks were spread over four files | Has one `## Residual risk` section, which also takes in F103, F108 and F117 |
+
+The threat model changed in `744931a`, held by the test
+`lib_sec_031_the_threat_model_says_how_threats_were_found_and_what_risk_remains`. The case
+gained G28 and context C12 in `af2cc16`.
+
+#### One link, the wrong file (ten findings, LIB-SEC-024)
+
+- **Pattern.** Ten findings had one shape: a Solution's single link reached the wrong file,
+  or too little of the evidence. They are F29, F90, F92, F103, F104, F105, F106, F114, F115
+  and F116. Sn3 linked `limits.rs`, while the DOCTYPE and entity tests G17 rests on are in
+  `xmi_read.rs` (F29, F114). Sn24 linked a directory of 170 files (F106).
+- **Cause.** Once the nodes were short, nothing named the exact tests.
+- **Fix.** [evidence.md](evidence.md), the evidence index: one section per Solution, with
+  its tests, rows and dated facts. Each of the 30 Solutions links its own section at
+  `1f839f9` (`e7dff80`, `1f839f9`, `af2cc16`).
+- **Test.** `lib_sec_024_each_solution_links_one_evidence_section` fails if a Solution links
+  anything else.
+- **Limit.** Assurance Forge lets only a Solution carry a link. The contexts C5, C10, C11
+  and C12 name their section in their text.
+
+#### Not done
+
+The planner proposed two more checks, and the lead left them out as out of proportion:
+
+- a test that lists the library's process-wide state (F93);
+- a test that lists the jobs with a write scope (F109).
+
+Both lists are dated readings in the evidence index, and the index says no test checks
+them.
+
+### Residual risks accepted
+
+On 2026-12-11 the maintainer accepted five risks the findings brought out. Each is in the
+threat model's [Residual risk](../threat-model.md#residual-risk) section with its reason.
+
+| Risk | Findings |
+|---|---|
+| A merged commit is not itself checked before it lands on `main` | F97 |
+| `sacm` writes in place when the output is not a regular file | F51 |
+| A killed `sacm` can leave a `.sacm-*.tmp` file | F51 |
+| The revision counter is shared by the whole process | F93 |
+| Release builds wrap on integer overflow | F117 |
+
+### Settings read on 2026-12-11
+
+| Setting | Reading | Used by |
+|---|---|---|
+| Private vulnerability reporting | On (GitHub API) | F108, G23 |
+| Open CodeQL alerts on `main` | 243: 195 path injection, 41 unsafe deserialization, 5 log injection, 2 command-line injection. None is in the non-test code of `sacm` or `sacm-cli`. Tracked by LIB-QA-043 | G21 |
+| Branch protection of `main` | 17 required checks; a branch need not be up to date to merge | F97, G26 |
+| Releases 0.5.3 to 0.7.1 | For each: the run, one approval of the `release` environment, a verified tag on `main`, trusted publishing, and crates.io checksums equal to the release assets | F69, F88, G9 |
+| Daily advisory scan | The runs of 2026-12-09 and 2026-12-10 succeeded | F116, G20, G23 |
+
+The readings are in the evidence index, under
+[Repository settings](evidence.md#repository-settings),
+[Static analysis](evidence.md#static-analysis), [Releases](evidence.md#releases) and
+[Vulnerability response](evidence.md#vulnerability-response).
+
+### What R2 shows
+
+- **A second review still finds faults.** After 82 findings and a revised case, R2 found
+  statements that were false as written (F93, F109, F119) and a requirement no goal argued
+  (F99).
+- **It finds them in the evidence.** Each came from opening the linked file and reading it
+  against the claim: a workflow (F109, F119), a source file (F93), the threat model (F99).
+- **Assurance Forge did not catch everything.** The maintainer, not the tool, saw that the
+  case had grown too detailed after R1: agents had written the work products into the
+  nodes. That led to P18 and to issue #1033 below.
+- **A short case needs an index.** Short nodes moved the detail out of the case, and R2
+  showed that one link per Solution then pointed too loosely. The evidence index is the
+  answer.
+
+## Assurance Forge issues
+
+Both reviews also tested Assurance Forge on a real case. Six issues were filed on
+`lasrod/assurance-forge`. The four from R1 are closed; the two from R2 were open on
+2026-12-11.
+
+| Issue | Title | From |
+|---|---|---|
+| [#996](https://github.com/lasrod/assurance-forge/issues/996) | Arrows to same solution makes the diagram unreadable | R1: the maintainer, reading the case's diagram |
+| [#997](https://github.com/lasrod/assurance-forge/issues/997) | MCP review: a reviewer cannot correct or withdraw a finding it filed in the review under way | R1: the slips listed under "Method and limits" |
+| [#998](https://github.com/lasrod/assurance-forge/issues/998) | SCCG pre-check: flag evidence locations on a moving branch (blob/main) instead of a tag or commit | R1: the 21 near-identical EV.8 findings, which a check could raise before review |
+| [#999](https://github.com/lasrod/assurance-forge/issues/999) | propose: building a subtree in one proposal needs a preview per level to learn the new ids | R1: building the case and its revision through proposals |
+| [#1033](https://github.com/lasrod/assurance-forge/issues/1033) | Agents write the work products into the case: add authoring guidance and a check against over-detail | After R1: the maintainer found the revised case too detailed |
+| [#1040](https://github.com/lasrod/assurance-forge/issues/1040) | Review packets of context nodes omit their prior findings (no CHANGE_HISTORY) | R2: reviewing the contexts |
+
+Also seen in R2, with no issue filed:
+
+- A finding filed by one reviewer removed the nothing-found mark another reviewer, working
+  in parallel, had set on the same pass.
+- Only a Solution can carry a link, so a context names its work product in its text.
+- Saving the review is refused over the link the agents use. The maintainer saves the case
+  and the review in the app.

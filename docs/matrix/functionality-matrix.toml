@@ -11540,8 +11540,9 @@ title = "The second Assurance Forge review of the security case is recorded"
 requirement = "The Assurance Forge review record of the security case gains a section on request R2 (2026-12-11): what was reviewed and how, the count of new findings and of R1 findings said no longer to apply or cited again, each open finding with its verdict and disposition (the case change, the work product or row that fixes it, or the reason it stays), the settings read on 2026-12-11, and the Assurance Forge issues filed. It also says how the findings were worked (reviewers checked each Solution's evidence at the pinned commit; a plan sent each finding to the case, a work product, a repository row with its test, or the record), with worked examples tied to their findings, rows and commits; and `docs/security/README.md` gains a section, `## How the security case is kept`, that gives that loop in a few steps and links the record."
 source = "LIB-SEC-024 (a second review, its findings fixed or answered in the record); the maintainer, 2026-12-10 (record each Assurance Forge review) and 2026-12-11 (document the workflow and how the tool achieved these outcomes, with examples)"
 kind = "docs"
-status = "tests-failing"
+status = "implemented"
 depends_on = ["LIB-DOC-021"]
+code = ["docs/security/assurance-forge-review-2026-12-10.md", "docs/security/README.md"]
 tests = [
   "xtask/tests/docs_style.rs::lib_doc_026_the_r2_review_is_recorded",
 ]
