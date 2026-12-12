@@ -337,6 +337,33 @@ fn lib_edit_030_a_copy_keeps_a_reserved_original_id() {
     );
 }
 
+#[test]
+fn lib_edit_030_a_copy_from_another_document_keeps_a_reserved_original_id() {
+    let mut doc = start();
+    doc.reserve_ids(["claim_5"]);
+    assert!(
+        !doc.contains("claim_5") && doc.is_id_free("claim_5"),
+        "{ROW}: setup: the target never had claim_5"
+    );
+    let copy = copy_of(
+        "claim_5 of the draft",
+        &draft(&["claim_5"]),
+        &["claim_5"],
+        "p",
+    );
+    let mutation = apply("the copy of claim_5 under p", &mut doc, copy);
+    assert_eq!(
+        mutation.created_ids(),
+        ids(&["claim_5"]),
+        "{ROW}: a copy from another document keeps a reserved original id that is free in \
+         the target"
+    );
+    assert!(
+        doc.is_id_reserved("claim_5"),
+        "{ROW}: claim_5 stays reserved after the copy"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Acceptance 4 and 5: undo, reopen, clones and comparison
 // ---------------------------------------------------------------------------

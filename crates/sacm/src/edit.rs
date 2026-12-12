@@ -199,8 +199,9 @@
 //!
 //! - **Ask first.** [`preview`](fn@preview) lists the references to deleted elements, which the
 //!   delete removes, as [`DanglingReference`]s.
-//! - **The counter is not rewound.** The next generated id is still the smallest unused
-//!   number above the per-kind counter, so generation stays deterministic.
+//! - **The counter is not rewound.** The next generated id is still the smallest number
+//!   above the per-kind counter whose id is free and not reserved, so generation stays
+//!   deterministic.
 //! - **A freed id may be used again.** A caller may give it with `with_id`, and a freed
 //!   id the caller gave may be generated later. An application that needs ids unique
 //!   across its history gives its own, or reserves the ids it has used

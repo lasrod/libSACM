@@ -187,8 +187,8 @@ pub struct Document {
     /// Given by the caller. They are not SACM content, so they are not compared, written or
     /// read. Clones share the set until one reserves a new id.
     reserved: Arc<BTreeSet<ElementId>>,
-    /// The state of the document within the process (ADR 0031): fresh for
-    /// a new document and after every successful edit, copied by `Clone`.
+    /// The state of the document within the process (ADR 0031): fresh for a new document, after
+    /// every successful edit and after a `reserve_ids` that reserves a new id, copied by `Clone`.
     revision: Revision,
     /// The preserved content outside every element (ADR 0035 D3); `None` when it holds none.
     ///
@@ -1889,8 +1889,8 @@ impl Document {
             .is_some_and(|used| used.references > 0)
     }
 
-    /// Whether `id` is free: not in use and not referenced. These are the ids a generated id
-    /// may take and a copy keeps.
+    /// Whether `id` is free: not in use and not referenced. These are the ids a copy keeps, and
+    /// those a generated id may take unless reserved ([`reserve_ids`](Self::reserve_ids)).
     ///
     /// - **Exactly** `!is_id_in_use(id) && !is_id_referenced(id)`
     ///   ([`is_id_in_use`](Self::is_id_in_use), [`is_id_referenced`](Self::is_id_referenced)).

@@ -225,7 +225,8 @@ save), applied by the lead.
 lasrod/libSACM#179. An application that names elements by id outside the document needs a
 generated id never to repeat one it recorded. Undo restores earlier counters, and a read
 starts them again (ADR 0031: freed ids may be used again). XMI 2.5.1 §7.6.1 leaves the
-algorithm to the tool.
+algorithm to the tool (said of deriving `xmi:id` from an `isId` property; the standard says
+nothing else on how ids are chosen).
 
 - **API.** `Document::reserve_ids(ids)` adds to a reserved set: cumulative, any id, no
   un-reserve. `Document::is_id_reserved(id)` answers for one id.
@@ -246,4 +247,4 @@ algorithm to the tool.
 - **Determinism (D-ID).** Generation depends on the ids held, the counter and the reserved
   set, not on the order in which ids were reserved.
 
-*Amendment 6 status: accepted (the maintainer, 2026-12-12).*
+*Amendment 6 status: accepted (the maintainer, 2026-12-12; released in 0.7.2).*
