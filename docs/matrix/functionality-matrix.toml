@@ -85,6 +85,11 @@ id = "M13"
 title = "Reserved ids"
 goal = "What Assurance Forge needs to keep a review's record of an element by its id: a caller can reserve ids the document never generates, so an id handed out once, and reserved again after an undo or a reopen, is not handed out again to an unrelated element (lasrod/libSACM#179; lasrod/assurance-forge#1092; the maintainer, 2026-12-12). Released in 0.7.2."
 
+[[milestone]]
+id = "M14"
+title = "Copies that avoid reserved ids"
+goal = "What Assurance Forge needs to use a pattern in a case whose reviews name elements by id: a copy can treat reserved ids as taken, so a copied element never takes an id the caller reserved, while cut and paste still keeps its id by default (lasrod/libSACM#183; lasrod/assurance-forge#1136; ADR 0019 amendment 7; the maintainer, 2026-12-12)."
+
 # ---------------------------------------------------------------------------
 # Areas
 # ---------------------------------------------------------------------------
@@ -12157,4 +12162,37 @@ acceptance = [
   "Revision: `reserve_ids` with at least one id not reserved before gives a fresh `revision()`, and a create preview taken before it is refused by `apply_preview` as `PreviewExpired`. Reserving no ids, or only ids already reserved, keeps the revision.",
   "Edits keep the set: after a refused create (`DuplicateId`), a refused batch, and successful creates, deletes and batches, `is_id_reserved` answers as before. A refused edit also leaves the next generated id unchanged.",
   "Determinism: two documents built by the same operations, with the same reserved ids given in any order and over any number of calls, generate the same ids.",
+]
+
+[[row]]
+id = "LIB-EDIT-031"
+area = "EDIT"
+milestone = "M14"
+title = "A copy can avoid reserved ids"
+requirement = "`CopyElements::avoiding_reserved(self) -> Self` makes a copy treat every id reserved in the target (`Document::reserve_ids`) as taken, for the copied elements' ids and their parts' ids: a copied element whose id is reserved gets a generated id, and references within the copy name it, as for an id that is not free; a name, `content`, `key`, `location` or `value` whose `xmi:id` is reserved is copied without one. Preserved content and XMI metadata keep their rule (ADR 0042 D5, D6): their ids are copied verbatim and must be free, whatever is reserved, and a reference in them that names an id the copy changes or drops, a reserved one included, refuses the copy with `DuplicateId` (SACM-CMD-004). Without the switch a copy keeps a reserved id that is free in the target, as before (ADR 0019 amendments 6 and 7). The switch is part of the operation value: `==` tells the two apart, and `check`, `preview`, `apply_preview` and batches honour it."
+source = "lasrod/libSACM#183; lasrod/assurance-forge#1136; ADR 0019 amendment 7; ADR 0042 D5, D6; the maintainer, 2026-12-12"
+kind = "editing"
+status = "implemented"
+depends_on = ["LIB-EDIT-018", "LIB-EDIT-030"]
+code = ["crates/sacm/src/edit/copy.rs", "crates/sacm/src/edit.rs", "crates/sacm/src/model/document.rs", "docs/adr/0019-edit-operations.md"]
+tests = [
+  "crates/sacm/tests/copies_avoid_reserved.rs::lib_edit_031_a_reserved_element_id_gets_a_generated_id",
+  "crates/sacm/tests/copies_avoid_reserved.rs::lib_edit_031_references_within_the_copy_follow_the_new_id",
+  "crates/sacm/tests/copies_avoid_reserved.rs::lib_edit_031_a_reserved_part_id_is_dropped",
+  "crates/sacm/tests/copies_avoid_reserved.rs::lib_edit_031_without_the_switch_a_copy_keeps_a_reserved_id",
+  "crates/sacm/tests/copies_avoid_reserved.rs::lib_edit_031_without_a_reserved_id_in_the_copy_the_switch_changes_nothing",
+  "crates/sacm/tests/copies_avoid_reserved.rs::lib_edit_031_preserved_content_naming_a_reserved_copied_element_is_refused",
+  "crates/sacm/tests/copies_avoid_reserved.rs::lib_edit_031_preserved_ids_ignore_reservations_and_may_not_name_a_dropped_part",
+  "crates/sacm/tests/copies_avoid_reserved.rs::lib_edit_031_previews_and_batches_carry_the_switch",
+  "crates/sacm/tests/copies_avoid_reserved.rs::lib_edit_031_the_ids_are_deterministic",
+]
+acceptance = [
+  "Element ids: into the root `p` reserving `h1` and `claim_1`, a copy with the switch of the draft Claims `h1`, `h2` creates `claim_2`, `h2`, paired with `source_ids` in order; `h1` stays free and reserved, and the next generated Claim id is `claim_3`.",
+  "References follow: with `h1` and `top` reserved, copying the draft `h1`, `top` and the AssertedInference `i1` (source `h1`, target `top`) creates `claim_1`, `claim_2`, `i1`, and `i1` names `claim_1` and `claim_2`. A reference to an element not copied is kept as written: into a target holding `top`, copying `h1` and `i1` gives `i1` the target `top`.",
+  "Part ids: with `k_name` and `k_d_v` reserved, a copy with the switch of the Claim `k` (name `xmi:id` `k_name`) and its Description `k_d` (content `k_d_content`, value `k_d_v`) keeps `k`, `k_d` and `k_d_content`, copies the name (content `K`) and the value without an `xmi:id`, and leaves `k_name` and `k_d_v` free; without the switch all are kept.",
+  "Default unchanged: without the switch, the copy of acceptance 1 creates `h1`, `h2`, and cut and paste of a reserved `claim_5` keeps `claim_5`; the same paste with the switch creates `claim_1`.",
+  "No effect without a reserved id in the copy: with no reservation, and with only `claim_1` and `x9` reserved, a copy of `h1`, `top`, `i1` into a target holding `h1` gives the same ids (`claim_1`, `top`, `i1`; then `claim_2`, `top`, `i1`), the same document (`==`) and the same XMI with and without the switch.",
+  "Preserved content and XMI metadata: their ids `x1` (preserved) and `x2` (`xmi:Extension`) are copied although reserved. With `k` reserved, copying `k` with an element whose preserved `xmi:idref` or whose `xmi:Add` `addition` names `k` is refused with `DuplicateId` of `k` (SACM-CMD-004); likewise a preserved reference to a reserved, dropped name id `kn`. A refusal changes nothing (document, revision, next ids) and `check` and `preview` agree. Without the switch, or copying the referencing element alone, the copy is accepted.",
+  "Previews and batches carry the switch: a copy with and without it are unequal; `check`, `preview` and `apply_preview` give `claim_1` for a reserved `h1`; `apply_all` with the copy then a CreateClaim creates `claim_1`, `claim_2`; a reservation made after the preview expires it (`PreviewExpired`).",
+  "Determinism: two targets with the same reserved ids (`h1`, `h2`, `claim_1`), given in one call or over several in another order, receive the same ids (`claim_2`, `claim_3`, `h3`), documents and XMI from the same copy with the switch.",
 ]
