@@ -1,8 +1,8 @@
 ---
 slice: 0129
 name: copies-avoid-reserved
-state: in-progress
-step: verify
+state: done
+step: close
 rows: [LIB-EDIT-031]
 mode: pr
 ---
@@ -52,3 +52,4 @@ Nine tests in `crates/sacm/tests/copies_avoid_reserved.rs`. Additive (0.7.x).
 - 2026-12-12: design applied: row analyzed, ADR 0019 amendment 7 and CHANGELOG written; builder step 1.
 - 2026-12-12: red confirmed (13 x E0599 missing `avoiding_reserved`); snapshot red-0129.tar; row tests-failing; builder step 2.
 - 2026-12-12: implemented (keeps closure + avoiding_reserved, docs); row implemented; local gate green; PR opened, verifier next.
+- 2026-12-12: verifier PASS on 3c82522 (first run cut off by a login error; re-run). Wording fixes (copy.rs summary, CHANGELOG "changes or drops") and two assertions added to the part-id test; follow-up logged; row verified; closed.

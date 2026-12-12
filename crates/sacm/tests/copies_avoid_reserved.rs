@@ -368,6 +368,15 @@ fn lib_edit_031_a_reserved_part_id_is_dropped() {
         [None],
         "{ROW}: the value whose xmi:id k_d_v is reserved is copied without one"
     );
+    assert_eq!(
+        get(&doc, "k_d").content().map(|content| content
+            .values()
+            .iter()
+            .map(|value| (value.lang(), value.content()))
+            .collect::<Vec<_>>()),
+        Some(vec![(Some("en"), Some("Why"))]),
+        "{ROW}: the value is still copied, lang en and content Why"
+    );
     assert!(
         doc.is_id_free("k_name") && doc.is_id_free("k_d_v"),
         "{ROW}: the reserved part ids k_name and k_d_v stay free"
@@ -385,6 +394,11 @@ fn lib_edit_031_a_reserved_part_id_is_dropped() {
         get(&control, "k").name_id(),
         Some(&id("k_name")),
         "{ROW}: control: without the switch the reserved name id k_name is kept"
+    );
+    assert_eq!(
+        get(&control, "k_d").content_id(),
+        Some(&id("k_d_content")),
+        "{ROW}: control: without the switch the content id k_d_content is kept"
     );
     assert_eq!(
         get(&control, "k_d").content_value_ids(),

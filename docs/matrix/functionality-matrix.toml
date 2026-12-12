@@ -12172,7 +12172,8 @@ title = "A copy can avoid reserved ids"
 requirement = "`CopyElements::avoiding_reserved(self) -> Self` makes a copy treat every id reserved in the target (`Document::reserve_ids`) as taken, for the copied elements' ids and their parts' ids: a copied element whose id is reserved gets a generated id, and references within the copy name it, as for an id that is not free; a name, `content`, `key`, `location` or `value` whose `xmi:id` is reserved is copied without one. Preserved content and XMI metadata keep their rule (ADR 0042 D5, D6): their ids are copied verbatim and must be free, whatever is reserved, and a reference in them that names an id the copy changes or drops, a reserved one included, refuses the copy with `DuplicateId` (SACM-CMD-004). Without the switch a copy keeps a reserved id that is free in the target, as before (ADR 0019 amendments 6 and 7). The switch is part of the operation value: `==` tells the two apart, and `check`, `preview`, `apply_preview` and batches honour it."
 source = "lasrod/libSACM#183; lasrod/assurance-forge#1136; ADR 0019 amendment 7; ADR 0042 D5, D6; the maintainer, 2026-12-12"
 kind = "editing"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0129-copies-avoid-reserved.md"
 depends_on = ["LIB-EDIT-018", "LIB-EDIT-030"]
 code = ["crates/sacm/src/edit/copy.rs", "crates/sacm/src/edit.rs", "crates/sacm/src/model/document.rs", "docs/adr/0019-edit-operations.md"]
 tests = [

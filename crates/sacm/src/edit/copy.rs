@@ -184,7 +184,9 @@ impl CopyElements {
     }
 
     /// Makes the copy treat each id reserved in the target ([`Document::reserve_ids`]) as
-    /// taken, so that it keeps none: for a pattern copied into a document whose ids are named.
+    /// taken, so that no copied element or part keeps one.
+    ///
+    /// It is for a pattern copied into a document whose ids an application has reserved.
     ///
     /// - **Element ids.** A copied element whose id is reserved gets a generated id, and
     ///   references within the copy name it, as for an id that is not free.
