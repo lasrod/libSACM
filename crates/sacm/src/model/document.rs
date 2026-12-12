@@ -1889,8 +1889,8 @@ impl Document {
             .is_some_and(|used| used.references > 0)
     }
 
-    /// Whether `id` is free: not in use and not referenced. These are the ids a copy keeps, and
-    /// those a generated id may take unless reserved ([`reserve_ids`](Self::reserve_ids)).
+    /// Whether `id` is free: not in use and not referenced. A copy keeps such an id by default,
+    /// and a generated id may take it unless reserved ([`reserve_ids`](Self::reserve_ids)).
     ///
     /// - **Exactly** `!is_id_in_use(id) && !is_id_referenced(id)`
     ///   ([`is_id_in_use`](Self::is_id_in_use), [`is_id_referenced`](Self::is_id_referenced)).
@@ -1934,8 +1934,8 @@ impl Document {
     ///   `NCName` is accepted. An id not of the generated form `<snake_case kind>_<n>` is
     ///   reserved too, but no generated id can equal it.
     /// - **Generation only.** [`is_id_free`](Self::is_id_free) ignores reservations. A create
-    ///   `with_id` may give a reserved id, and a copy keeps a reserved id that is free in the
-    ///   target ([`CopyElements`](crate::edit::CopyElements)).
+    ///   `with_id` may give a reserved id. A copy keeps a reserved id that is free in the
+    ///   target, unless it is [`avoiding_reserved`](crate::edit::CopyElements::avoiding_reserved).
     /// - **Part of this value, not of its SACM content.** `Clone` copies the reservations.
     ///   `==`, [`semantic_compare`](crate::compare::semantic_compare) and
     ///   [`changes`](crate::compare::changes) ignore them.
