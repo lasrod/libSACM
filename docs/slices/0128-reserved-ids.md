@@ -54,3 +54,9 @@ reservation renews the revision (a preview must apply with the id it showed). Te
 - 2026-12-12 implementation: row `implemented`; seven mutants exclusion pins in
   document.rs re-pinned (lines moved). ADR 0019 amendment 6 accepted by the maintainer, who
   added: a caller may set an id that was used before and is free now.
+- 2026-12-12 verification: FAIL, two blocking test gaps (cumulative reservations; edits add
+  no reservation: mutants M7, M11 survived). Lead approved strengthening two step-1 tests
+  as prescribed: `lib_edit_030_equal_documents_with_equal_reservations_generate_equal_ids`
+  (disjoint calls on `y`), `lib_edit_030_a_reserved_id_is_not_generated` (second call keeps
+  the first), `lib_edit_030_edits_keep_the_reservations` (edits reserve nothing). Three
+  wording fixes with the verifier's text.

@@ -1931,8 +1931,8 @@ impl Document {
     ///
     /// - **Cumulative.** Each call adds to the ids reserved before. Nothing un-reserves an id.
     /// - **Any id.** An id in use, the `xmi:id` of a name or a value, or a value that is no
-    ///   `NCName` is accepted. An id not of the generated form `<snake_case kind>_<n>` has no
-    ///   effect.
+    ///   `NCName` is accepted. An id not of the generated form `<snake_case kind>_<n>` is
+    ///   reserved too, but no generated id can equal it.
     /// - **Generation only.** [`is_id_free`](Self::is_id_free) ignores reservations. A create
     ///   `with_id` may give a reserved id, and a copy keeps a reserved id that is free in the
     ///   target ([`CopyElements`](crate::edit::CopyElements)).

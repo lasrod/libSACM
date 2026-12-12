@@ -252,7 +252,8 @@
 //! - **Captures its source elements when it is built.** An id the source lacks is
 //!   [`EditError::ElementNotFound`] from [`CopyElements::new`] or [`CopyElements::root`].
 //! - **Keeps an id** that is an `NCName` free in the target. Otherwise the copy gets a
-//!   generated id that avoids every id the copy keeps or names.
+//!   generated id that avoids every id the copy keeps or names and every reserved id
+//!   ([`Document::reserve_ids`]).
 //! - **Rewrites references to copied elements,** which name the copy. Every other
 //!   reference is kept as written, so it must resolve in the target.
 //! - **Reports** [`Mutation::created_ids`], which pair with

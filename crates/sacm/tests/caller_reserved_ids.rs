@@ -195,6 +195,11 @@ fn lib_edit_030_a_reserved_id_is_not_generated() {
         ids(&["argument_package_1"]),
         "{ROW}: a reserved Claim id does not affect another kind's ids"
     );
+    doc.reserve_ids(["claim_9"]);
+    assert!(
+        doc.is_id_reserved("claim_1") && doc.is_id_reserved("claim_9"),
+        "{ROW}: a second reserve_ids adds to the reserved ids and keeps claim_1"
+    );
 
     // Items as `ElementId`.
     let mut by_id = start();
@@ -582,6 +587,10 @@ fn lib_edit_030_edits_keep_the_reservations() {
         doc.is_id_reserved("claim_1"),
         "{ROW}: a refused create keeps the reservation"
     );
+    assert!(
+        !doc.is_id_reserved("p"),
+        "{ROW}: a refused create reserves no id"
+    );
     assert_eq!(
         next_claim("after a refused create", &doc),
         "claim_2",
@@ -619,6 +628,10 @@ fn lib_edit_030_edits_keep_the_reservations() {
         doc.is_id_reserved("claim_1"),
         "{ROW}: a successful create keeps the reservation"
     );
+    assert!(
+        !doc.is_id_reserved("claim_2"),
+        "{ROW}: a successful create reserves no id"
+    );
     apply(
         "a successful delete",
         &mut doc,
@@ -627,6 +640,10 @@ fn lib_edit_030_edits_keep_the_reservations() {
     assert!(
         doc.is_id_reserved("claim_1"),
         "{ROW}: a successful delete keeps the reservation"
+    );
+    assert!(
+        !doc.is_id_reserved("claim_2"),
+        "{ROW}: a successful delete reserves no id, not even the one it deletes"
     );
     let committed = edit::batch(&mut doc, |tx| -> Result<(), BatchError> {
         tx.apply(CreateClaim::new("p", en("Committed")))?;
@@ -644,6 +661,10 @@ fn lib_edit_030_edits_keep_the_reservations() {
         doc.is_id_reserved("claim_1"),
         "{ROW}: a successful batch keeps the reservation"
     );
+    assert!(
+        !doc.is_id_reserved("claim_3"),
+        "{ROW}: a successful batch reserves no id"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -655,8 +676,8 @@ fn lib_edit_030_equal_documents_with_equal_reservations_generate_equal_ids() {
     let mut x = start();
     x.reserve_ids(["claim_3", "claim_1"]);
     let mut y = start();
+    y.reserve_ids(["claim_3"]);
     y.reserve_ids(["claim_1"]);
-    y.reserve_ids(["claim_3", "claim_1"]);
     let expected = ["claim_2", "claim_4", "claim_5", "claim_6"];
     for (name, doc) in [("x", &mut x), ("y", &mut y)] {
         let generated: Vec<String> = (0..4)

@@ -40,3 +40,4 @@ a network. Each disposition is in
 | M12 audit (LIB-RT-007) | `crates/sacm/tests/common/preserved_views.rs` | Invariant 2's identity check does not compare `class()` or children, though `find` builds its own binding chain; compare `kept(&found) == kept(&element)`. |
 | M12 audit (LIB-EDIT-029) | `crates/sacm/tests/preserved_reads.rs` | The "under other bindings" move goes into packages built by edits, which declare no bindings; add a move into a read package that rebinds the type's prefix. |
 | Slice 0127 verification | `crates/sacm/src/model/document.rs` | `use` statements in the middle of the file, above the preserved-view methods. |
+| Slice 0128 verification | `crates/sacm/src/model/document.rs` (`IdGenerator`) | The tolerant reader's id generator calls the ids a read already holds `reserved`, which now overlaps with the caller's reserved ids (`Document::reserve_ids`); rename it to `taken`. |
