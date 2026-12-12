@@ -1,8 +1,8 @@
 ---
 slice: 0128
 name: reserved-ids
-state: in-progress
-step: verification
+state: done
+step: close
 rows: [LIB-EDIT-030]
 mode: pr
 ---
@@ -60,3 +60,5 @@ reservation renews the revision (a preview must apply with the id it showed). Te
   (disjoint calls on `y`), `lib_edit_030_a_reserved_id_is_not_generated` (second call keeps
   the first), `lib_edit_030_edits_keep_the_reservations` (edits reserve nothing). Three
   wording fixes with the verifier's text.
+- 2026-12-12 verification: PASS on 1d167c6 (M7, M11 and a new M13 killed); record
+  `docs/verification/0128-reserved-ids.md`. Row `verified`.

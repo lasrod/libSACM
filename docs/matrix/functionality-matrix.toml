@@ -12129,7 +12129,8 @@ title = "Reserved ids are never generated"
 requirement = "A caller reserves ids that the document never generates: `Document::reserve_ids(ids)` adds to the reserved set (cumulative, any id, no un-reserve), and `Document::is_id_reserved(id)` answers for one id. A create without `with_id` and a `CopyElements` that needs a new id both skip a reserved id as they skip an id that is not free. The search bound counts the reserved ids, and the counter still becomes the `n` of the id generated (ADR 0019 amendment 6). Only generation changes: `is_id_free` is unchanged, a create `with_id` may give a reserved id, and a copy keeps a reserved original id that is free in the target. The reserved set belongs to the `Document` value, not to its SACM content. `Clone` copies it; `==`, `semantic_compare` and `changes` ignore it; `xmi::write` does not write it and `xmi::read` reserves nothing. Reserving an id not reserved before renews the revision; reserving only ids already reserved keeps it. Edits never change the set. Ids that a tolerant read generates for elements without an `xmi:id` are generated before any reservation can be made; this is documented."
 source = "lasrod/libSACM#179; lasrod/assurance-forge#1092; XMI 2.5.1 \u00a77.6.1 (pp. 13-14) \"the exact algorithm to be used is not specified in this International Standard. However it is important, to be a valid XML document, that the value for xmi:id is unique across all elements within the file\"; ADR 0019 amendment 6; ADR 0020; ADR 0031; ADR 0037; the maintainer, 2026-12-12"
 kind = "editing"
-status = "implemented"
+status = "verified"
+verification = "docs/verification/0128-reserved-ids.md"
 depends_on = ["LIB-EDIT-001", "LIB-EDIT-007", "LIB-EDIT-011", "LIB-EDIT-018"]
 code = ["crates/sacm/src/model/document.rs", "crates/sacm/src/model/revision.rs", "crates/sacm/src/edit.rs", "crates/sacm/src/edit/copy.rs", "crates/sacm/src/edit/delete.rs", "docs/adr/0019-edit-operations.md"]
 tests = [
