@@ -64,7 +64,7 @@ SACM 2.3 is silent on editing, so the assurance-forge C++ library's design is th
   above the counter (ADR 0019). libSACM makes no promise that a freed id is never used again.
   A caller may give it with `with_id`, and a freed id the caller gave, if above the counter,
   may be generated later. An application that needs ids unique across its history gives its
-  own (the maintainer, 2026-11-15).
+  own (the maintainer, 2026-11-15), or reserves them again after each restore (LIB-EDIT-030).
 
 ### Preview and revision
 
