@@ -90,6 +90,7 @@ SACM 2.3 is silent on editing, so the assurance-forge C++ library's design is th
     edit, even one that changes nothing.
   - `Clone` copies the revision, and a refusal keeps it.
   - `==` ignores it (ADR 0020).
+  - A `Document::reserve_ids` that reserves a new id renews it too (ADR 0019 amendment 6).
 - **serde** (ADR 0030):
   - `DeleteElement`'s three policy keys may be omitted on input, and they default to reject.
     Policy values are their variant names.

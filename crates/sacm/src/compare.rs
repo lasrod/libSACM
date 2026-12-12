@@ -2300,7 +2300,7 @@ impl PartialEq for Document {
     /// difference.
     ///
     /// It stops at the first difference and builds no [`Difference`]. The per-kind counters
-    /// that generate ids are not compared.
+    /// that generate ids and the reserved ids ([`Document::reserve_ids`]) are not compared.
     fn eq(&self, other: &Self) -> bool {
         walk(self, other, stop_at_first).is_continue()
     }

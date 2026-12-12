@@ -33,7 +33,8 @@ use crate::model::{
 ///   `content`, `key`, `location`, `value`, preserved content or XMI metadata holds
 ///   it, and no reference names it.
 /// - **A generated id otherwise,** such as `claim_3`, that avoids every id the copy keeps
-///   or names.
+///   or names and every reserved id ([`Document::reserve_ids`]). An id the copy keeps may
+///   be reserved.
 /// - **A part's `xmi:id`** (a name, `content`, `key`, `location` or `value`), when it is
 ///   an `NCName` free in the target. Otherwise the part is copied without one.
 /// - **References.** A reference to a copied element names its copy; every other

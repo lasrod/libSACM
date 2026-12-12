@@ -203,7 +203,8 @@
 //!   number above the per-kind counter, so generation stays deterministic.
 //! - **A freed id may be used again.** A caller may give it with `with_id`, and a freed
 //!   id the caller gave may be generated later. An application that needs ids unique
-//!   across its history gives its own.
+//!   across its history gives its own, or reserves the ids it has used
+//!   ([`Document::reserve_ids`]).
 //!
 //! # Discarding preserved content
 //!
@@ -251,7 +252,8 @@
 //! - **Captures its source elements when it is built.** An id the source lacks is
 //!   [`EditError::ElementNotFound`] from [`CopyElements::new`] or [`CopyElements::root`].
 //! - **Keeps an id** that is an `NCName` free in the target. Otherwise the copy gets a
-//!   generated id that avoids every id the copy keeps or names.
+//!   generated id that avoids every id the copy keeps or names and every reserved id
+//!   ([`Document::reserve_ids`]).
 //! - **Rewrites references to copied elements,** which name the copy. Every other
 //!   reference is kept as written, so it must resolve in the target.
 //! - **Reports** [`Mutation::created_ids`], which pair with
@@ -282,8 +284,11 @@
 //! - **A restored copy is the document before the change.** It is `==` to it and writes
 //!   the same XMI, preserved content included.
 //! - **Ids may repeat.** The copy has its revision and its generated-id counters, so the
-//!   next create may generate the id an undone create had. An application that needs
-//!   ids unique across its history gives its own.
+//!   next create may generate the id an undone create had. To prevent it, give your own ids,
+//!   or reserve the ids the application has recorded ([`Document::reserve_ids`]) again after
+//!   each restore.
+//! - **Reservations.** A copy holds only the reservations made before it was taken. A
+//!   reservation renews the revision, so a preview taken before it no longer applies.
 //! - **Previews.** A preview taken before an undone change applies again after the undo.
 //! - **Cost.** A clone shares everything with the document, and an edit copies only what
 //!   it changes. So a step holds what its call changed (the elements it edits, adds or
@@ -376,11 +381,13 @@
 //!   id is not in use, given by a caller or read from a file, and that no reference
 //!   names. So a reference that names no element never comes to name the new one by
 //!   accident (ADR 0026).
+//! - **Reserved ids** ([`Document::reserve_ids`]) are skipped too, by creates and copies; a
+//!   caller id may still name one.
 //! - **The counter** advances only when an operation succeeds with a generated id; a
 //!   caller id does not move it.
 //! - **Deterministic:** the same operations, applied to documents built or read
-//!   the same way, give the same ids; a clone generates the same ids as its
-//!   original.
+//!   the same way and with the same reserved ids, give the same ids; a clone
+//!   generates the same ids as its original.
 //!
 //! Ids read from a file are kept exactly as read; only new ids are checked.
 //!

@@ -80,6 +80,11 @@ id = "M12"
 title = "Reading preserved content"
 goal = "What Assurance Forge needs to show files typed with a foreign metamodel's classes read-only: read-only access, by value, to what a read keeps as preserved content: an element's preserved attributes, and the elements kept whole with their class, id, attributes, content and holder (lasrod/libSACM#170; ADR 0044 amendment 3; the maintainer, 2026-12-09 and 2026-12-10). Released in 0.7.1."
 
+[[milestone]]
+id = "M13"
+title = "Reserved ids"
+goal = "What Assurance Forge needs to keep a review's record of an element by its id: a caller can reserve ids the document never generates, so an id handed out once is not handed out again to an unrelated element after an undo or a reopen (lasrod/libSACM#179; lasrod/assurance-forge#1092; the maintainer, 2026-12-12)."
+
 # ---------------------------------------------------------------------------
 # Areas
 # ---------------------------------------------------------------------------
@@ -12115,3 +12120,40 @@ kind = "api"
 status = "candidate"
 notes = "Found by the M12 audit (2026-12-10): an id inside an element's `xmi:Extension` is in use, `preserved_element` gives `None` for it, and no public API reads the content. Taken up when a file Assurance Forge opens carries extensions it must show."
 depends_on = ["LIB-API-033", "SACM23-XMI-019"]
+
+[[row]]
+id = "LIB-EDIT-030"
+area = "EDIT"
+milestone = "M13"
+title = "Reserved ids are never generated"
+requirement = "A caller reserves ids that the document never generates: `Document::reserve_ids(ids)` adds to the reserved set (cumulative, any id, no un-reserve), and `Document::is_id_reserved(id)` answers for one id. A create without `with_id` and a `CopyElements` that needs a new id both skip a reserved id as they skip an id that is not free. The search bound counts the reserved ids, and the counter still becomes the `n` of the id generated (ADR 0019 amendment 6). Only generation changes: `is_id_free` is unchanged, a create `with_id` may give a reserved id, and a copy keeps a reserved original id that is free in the target. The reserved set belongs to the `Document` value, not to its SACM content. `Clone` copies it; `==`, `semantic_compare` and `changes` ignore it; `xmi::write` does not write it and `xmi::read` reserves nothing. Reserving an id not reserved before renews the revision; reserving only ids already reserved keeps it. Edits never change the set. Ids that a tolerant read generates for elements without an `xmi:id` are generated before any reservation can be made; this is documented."
+source = "lasrod/libSACM#179; lasrod/assurance-forge#1092; XMI 2.5.1 \u00a77.6.1 (pp. 13-14) \"the exact algorithm to be used is not specified in this International Standard. However it is important, to be a valid XML document, that the value for xmi:id is unique across all elements within the file\"; ADR 0019 amendment 6; ADR 0020; ADR 0031; ADR 0037; the maintainer, 2026-12-12"
+kind = "editing"
+status = "verified"
+verification = "docs/verification/0128-reserved-ids.md"
+depends_on = ["LIB-EDIT-001", "LIB-EDIT-007", "LIB-EDIT-011", "LIB-EDIT-018"]
+code = ["crates/sacm/src/model/document.rs", "crates/sacm/src/model/revision.rs", "crates/sacm/src/edit.rs", "crates/sacm/src/edit/copy.rs", "crates/sacm/src/edit/delete.rs", "docs/adr/0019-edit-operations.md"]
+tests = [
+  "crates/sacm/tests/caller_reserved_ids.rs::lib_edit_030_a_reserved_id_is_not_generated",
+  "crates/sacm/tests/caller_reserved_ids.rs::lib_edit_030_a_run_of_reserved_ids_longer_than_the_document_is_skipped",
+  "crates/sacm/tests/caller_reserved_ids.rs::lib_edit_030_copies_skip_reserved_ids",
+  "crates/sacm/tests/caller_reserved_ids.rs::lib_edit_030_a_caller_id_may_name_a_reserved_id",
+  "crates/sacm/tests/caller_reserved_ids.rs::lib_edit_030_a_copy_keeps_a_reserved_original_id",
+  "crates/sacm/tests/caller_reserved_ids.rs::lib_edit_030_an_id_freed_by_an_undo_is_not_generated_again_once_reserved",
+  "crates/sacm/tests/caller_reserved_ids.rs::lib_edit_030_an_id_freed_before_a_save_is_not_generated_after_a_reopen_once_reserved",
+  "crates/sacm/tests/caller_reserved_ids.rs::lib_edit_030_a_clone_keeps_the_reservations_and_compare_ignores_them",
+  "crates/sacm/tests/caller_reserved_ids.rs::lib_edit_030_reservations_are_not_written_or_read",
+  "crates/sacm/tests/caller_reserved_ids.rs::lib_edit_030_reserving_a_new_id_renews_the_revision",
+  "crates/sacm/tests/caller_reserved_ids.rs::lib_edit_030_edits_keep_the_reservations",
+  "crates/sacm/tests/caller_reserved_ids.rs::lib_edit_030_equal_documents_with_equal_reservations_generate_equal_ids",
+]
+acceptance = [
+  "Creates: in a document with package `p`, `reserve_ids([\"claim_1\"])` followed by a `CreateClaim` without an id generates `claim_2`, and the next generates `claim_3`. With `claim_1` to `claim_1000` reserved, the first generated id is `claim_1001`. `is_id_reserved` is true for each reserved id and false otherwise, and `is_id_free` gives the same answers as before the reservation.",
+  "Copies: a `CopyElements` whose two claims clash with target ids, with `claim_1` and `claim_3` reserved, generates `claim_2` and `claim_4` in pre-order. With `claim_1` to `claim_1000` reserved, its first generated id is `claim_1001`.",
+  "Generation only: a create `with_id(\"claim_1\")` with `claim_1` reserved is accepted with that id. A copied element whose id `claim_5` is reserved and free in the target keeps `claim_5`, including after `claim_5` was deleted from the target (cut and paste).",
+  "Undo and reopen (#179): a clone taken before a reservation does not hold it; after restoring that clone and reserving again, a create skips the undone id. A document that frees `claim_2` and is written and read back reserves nothing: it generates `claim_2` again without a reservation and `claim_4` with `claim_2` reserved.",
+  "Not content: `Clone` copies the reserved set, and a later reservation on either side does not reach the other. A document with reservations is `==` to the same document without them; `semantic_compare` finds no difference and `changes` reports nothing. `xmi::write` gives identical bytes with and without reservations.",
+  "Revision: `reserve_ids` with at least one id not reserved before gives a fresh `revision()`, and a create preview taken before it is refused by `apply_preview` as `PreviewExpired`. Reserving no ids, or only ids already reserved, keeps the revision.",
+  "Edits keep the set: after a refused create (`DuplicateId`), a refused batch, and successful creates, deletes and batches, `is_id_reserved` answers as before. A refused edit also leaves the next generated id unchanged.",
+  "Determinism: two documents built by the same operations, with the same reserved ids given in any order and over any number of calls, generate the same ids.",
+]
