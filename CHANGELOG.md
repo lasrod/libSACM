@@ -20,7 +20,7 @@ All notable changes to this project are documented here. The format follows
   id, and references within the copy name it; a reserved name, `content`, `key`, `location`
   or `value` id is dropped. Preserved content and XMI metadata keep their ids; a reference in
   them to an id the copy changes or drops refuses it (`DuplicateId`). Without it, a copy
-  keeps a reserved id as before [LIB-EDIT-031].
+  keeps a reserved id that is free in the target, as before [LIB-EDIT-031].
 
 ## [0.7.2] - 2026-12-12
 
