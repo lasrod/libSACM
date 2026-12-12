@@ -13,6 +13,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `CopyElements::avoiding_reserved`: the copy treats ids reserved in the target
+  (`Document::reserve_ids`) as taken. A copied element whose id is reserved gets a generated
+  id, and references within the copy name it; a reserved name, `content`, `key`, `location`
+  or `value` id is dropped. Preserved content and XMI metadata keep their ids; a reference in
+  them to an id the copy changes refuses it (`DuplicateId`). Without it, a copy keeps a
+  reserved id as before [LIB-EDIT-031].
+
 ## [0.7.2] - 2026-12-12
 
 ### Added

@@ -33,10 +33,12 @@ use crate::model::{
 ///   `content`, `key`, `location`, `value`, preserved content or XMI metadata holds
 ///   it, and no reference names it.
 /// - **A generated id otherwise,** such as `claim_3`, that avoids every id the copy keeps
-///   or names and every reserved id ([`Document::reserve_ids`]). An id the copy keeps may
-///   be reserved.
+///   or names and every reserved id ([`Document::reserve_ids`]).
 /// - **A part's `xmi:id`** (a name, `content`, `key`, `location` or `value`), when it is
 ///   an `NCName` free in the target. Otherwise the part is copied without one.
+/// - **Reserved ids.** By default the copy keeps an element's or a part's id that is
+///   reserved but free in the target, as cut and paste needs.
+///   [`avoiding_reserved`](Self::avoiding_reserved) treats a reserved id as taken.
 /// - **References.** A reference to a copied element names its copy; every other
 ///   reference is kept as written.
 /// - **Everything else, exactly,** preserved content and the gid included. So a copy
@@ -97,6 +99,8 @@ use crate::model::{
 pub struct CopyElements {
     parent: Option<ElementId>,
     copied: Arc<Snapshot>,
+    /// Whether reserved ids of the target count as taken ([`Self::avoiding_reserved`]).
+    avoid_reserved: bool,
 }
 
 impl CopyElements {
@@ -179,6 +183,50 @@ impl CopyElements {
         Self::captured(source, elements, None)
     }
 
+    /// Makes the copy treat each id reserved in the target ([`Document::reserve_ids`]) as
+    /// taken, so that it keeps none: for a pattern copied into a document whose ids are named.
+    ///
+    /// - **Element ids.** A copied element whose id is reserved gets a generated id, and
+    ///   references within the copy name it, as for an id that is not free.
+    /// - **Part ids.** A name, `content`, `key`, `location` or `value` whose `xmi:id` is
+    ///   reserved is copied without one.
+    /// - **Preserved content and XMI metadata** keep their ids, reserved or not. A reference in
+    ///   them to a reserved id the copy changes or drops refuses it: [`EditError::DuplicateId`].
+    /// - **Default.** Without it a copy keeps a reserved id that is free in the target, so cut
+    ///   and paste keeps an element's id (ADR 0019 amendments 6 and 7).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sacm::edit::{self, CopyElements, CreateArgumentPackage, CreateClaim};
+    /// use sacm::edit::CreateAssertedInference;
+    /// use sacm::model::Document;
+    ///
+    /// let mut pattern = Document::new();
+    /// edit::apply(&mut pattern, CreateArgumentPackage::root("Pattern").with_id("d"))?;
+    /// edit::apply(&mut pattern, CreateClaim::new("d", "Hazard H is mitigated").with_id("g1"))?;
+    /// edit::apply(&mut pattern, CreateClaim::new("d", "The system is safe").with_id("g0"))?;
+    /// let inference = CreateAssertedInference::new("d", "I", ["g1"], "g0").with_id("i1");
+    /// edit::apply(&mut pattern, inference)?;
+    ///
+    /// let mut case = Document::new();
+    /// edit::apply(&mut case, CreateArgumentPackage::root("Arguments").with_id("p"))?;
+    /// case.reserve_ids(["g1"]); // a review names g1
+    ///
+    /// let copy = CopyElements::new(&pattern, ["g1", "g0", "i1"], "p")?.avoiding_reserved();
+    /// let mutation = edit::apply(&mut case, copy)?;
+    /// let created: Vec<&str> = mutation.created_ids().iter().map(|id| id.as_str()).collect();
+    /// assert_eq!(created, ["claim_1", "g0", "i1"]);
+    /// assert_eq!(case.get("i1").expect("copied").sources()[0].as_str(), "claim_1");
+    /// assert!(!case.contains("g1"));
+    /// # Ok::<(), sacm::edit::EditError>(())
+    /// ```
+    #[must_use]
+    pub fn avoiding_reserved(mut self) -> Self {
+        self.avoid_reserved = true;
+        self
+    }
+
     /// The copy of `elements` of `source` under `parent`.
     fn captured(
         source: &Document,
@@ -192,6 +240,7 @@ impl CopyElements {
         Ok(Self {
             parent,
             copied: Arc::new(snapshot),
+            avoid_reserved: false,
         })
     }
 
@@ -267,8 +316,13 @@ impl CopyElements {
             }
         }
         // The ids the copy keeps: an element's or a part's id that is an
-        // NCName and free in the target.
-        let keeps = |id: &ElementId| is_ncname(id.as_str()) && document.is_id_free(id.as_str());
+        // NCName and free in the target, and not reserved when the copy
+        // avoids reserved ids (ADR 0019 amendment 7).
+        let keeps = |id: &ElementId| {
+            is_ncname(id.as_str())
+                && document.is_id_free(id.as_str())
+                && !(self.avoid_reserved && document.is_id_reserved(id.as_str()))
+        };
         let copied: BTreeMap<&ElementId, ElementKind> = snapshot
             .elements()
             .map(|element| (element.id(), element.kind()))
@@ -409,11 +463,13 @@ impl CopyElements {
 }
 
 impl fmt::Debug for CopyElements {
-    /// Shows the parent and the source ids, not the captured elements.
+    /// Shows the parent, the source ids and whether reserved ids are avoided, not the captured
+    /// elements.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CopyElements")
             .field("parent", &self.parent)
             .field("source_ids", &self.source_ids())
+            .field("avoid_reserved", &self.avoid_reserved)
             .finish_non_exhaustive()
     }
 }

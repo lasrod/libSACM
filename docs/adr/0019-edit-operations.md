@@ -248,3 +248,32 @@ nothing else on how ids are chosen).
   set, not on the order in which ids were reserved.
 
 *Amendment 6 status: accepted (the maintainer, 2026-12-12; released in 0.7.2).*
+
+## Amendment 7 (2026-12-12): copies that avoid reserved ids (slice 0129; LIB-EDIT-031)
+
+lasrod/libSACM#183. Assurance Forge reserves the ids of counter goals a review names. Using a
+pattern copies it with `CopyElements`, and a pattern element whose id is reserved kept it
+(amendment 6), so the review read the pattern's node as its counter goal
+(lasrod/assurance-forge#1136). SACM is silent, and XMI 2.5.1 §7.6.1 requires only that an
+`xmi:id` be unique within its file.
+
+- **API.** `CopyElements::avoiding_reserved(self) -> Self`, a consuming builder. The operation
+  value carries it, so `check`, `preview`, `apply_preview` and batches honour it, and `==`
+  tells a copy with it from one without. Like the copy, it is not serialized (ADR 0030
+  amendment 2).
+- **A reserved id counts as taken.** With it, a copy keeps an element's or a part's id only
+  when it is an `NCName`, free in the target and not reserved. A copied element whose id is
+  reserved gets a generated id, and references within the copy name it. A name, `content`,
+  `key`, `location` or `value` whose `xmi:id` is reserved is copied without one.
+- **Preserved content and XMI metadata keep their rule** (ADR 0042 D5, D6). Their ids are
+  copied verbatim and must be free; a reservation does not count, since they cannot be
+  renamed and counting it would only refuse. A reference in them to an id the copy changes or
+  drops, a reserved one included, refuses the copy with `DuplicateId` (SACM-CMD-004).
+- **Default unchanged.** Without it a copy keeps a reserved id that is free in the target, so
+  cut and paste keeps an element's id. Amendment 6 holds otherwise.
+- **Determinism (D-ID).** The ids depend on the target, the copy and the reserved set, not on
+  the order in which ids were reserved.
+- **Semver.** Additive: a new method, and a private field of a struct whose fields are all
+  private.
+
+*Amendment 7 status: accepted (the maintainer, 2026-12-12).*
