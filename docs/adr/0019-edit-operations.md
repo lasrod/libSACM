@@ -219,3 +219,31 @@ save), applied by the lead.
   brings from a source a strict write refuses stays a documented limit.
 
 *Amendment 5 status: accepted (the lead, 2026-11-28, under the maintainer's direction of 2026-11-27).*
+
+## Amendment 6 (2026-12-12): reserved ids (slice 0128; LIB-EDIT-030)
+
+lasrod/libSACM#179. An application that names elements by id outside the document needs a
+generated id never to repeat one it recorded. Undo restores earlier counters, and a read
+starts them again (ADR 0031: freed ids may be used again). XMI 2.5.1 §7.6.1 leaves the
+algorithm to the tool.
+
+- **API.** `Document::reserve_ids(ids)` adds to a reserved set: cumulative, any id, no
+  un-reserve. `Document::is_id_reserved(id)` answers for one id.
+- **Generation only.** Creates and copies skip a reserved id as they skip one that is not
+  free. The search bound adds the reserved count. The counter still becomes the `n` used,
+  and reserved ids passed over do not move it. `is_id_free` is unchanged: a create
+  `with_id` may give a reserved id, and a copy keeps a reserved original id free in the
+  target. A caller may set an id that was used before and is free now (the maintainer,
+  2026-12-12).
+- **Part of the value, not of the content.** `Clone` copies the set (shared until written).
+  Compare ignores it (ADR 0020). XMI neither writes nor reads it. The caller reserves again
+  after a read or a restore.
+- **Revision (amends ADR 0031).** Reserving an id not reserved before renews the revision,
+  so a preview never applies with an id other than the one it showed. Reserving nothing
+  new keeps the revision.
+- **Not covered.** Ids a tolerant read generates for elements without an `xmi:id` come
+  before any reservation. The read is deterministic.
+- **Determinism (D-ID).** Generation depends on the ids held, the counter and the reserved
+  set, not on the order in which ids were reserved.
+
+*Amendment 6 status: accepted (the maintainer, 2026-12-12).*

@@ -182,6 +182,11 @@ pub struct Document {
     /// A kind with none generated yet is absent. Advanced only when a generated id is used,
     /// and copied by `Clone`.
     id_counters: BTreeMap<ElementKind, u64>,
+    /// The ids no create or copy generates, whatever holds them (ADR 0019 amendment 6).
+    ///
+    /// Given by the caller. They are not SACM content, so they are not compared, written or
+    /// read. Clones share the set until one reserves a new id.
+    reserved: Arc<BTreeSet<ElementId>>,
     /// The state of the document within the process (ADR 0031): fresh for
     /// a new document and after every successful edit, copied by `Clone`.
     revision: Revision,
@@ -216,6 +221,7 @@ impl Default for Document {
             index: Shards::default(),
             other_ids: Shards::default(),
             id_counters: BTreeMap::new(),
+            reserved: Arc::default(),
             revision: Revision::fresh(),
             preserved: None,
             metadata: None,
@@ -1917,6 +1923,78 @@ impl Document {
         !self.is_id_in_use(id) && !self.is_id_referenced(id)
     }
 
+    /// Reserves `ids`: from now on no create or copy generates one of them, whether or not an
+    /// element holds it (ADR 0019 amendment 6).
+    ///
+    /// It is for an application that names elements by id outside the document, so that an id
+    /// it has recorded is never generated again for another element.
+    ///
+    /// - **Cumulative.** Each call adds to the ids reserved before. Nothing un-reserves an id.
+    /// - **Any id.** An id in use, the `xmi:id` of a name or a value, or a value that is no
+    ///   `NCName` is accepted. An id not of the generated form `<snake_case kind>_<n>` has no
+    ///   effect.
+    /// - **Generation only.** [`is_id_free`](Self::is_id_free) ignores reservations. A create
+    ///   `with_id` may give a reserved id, and a copy keeps a reserved id that is free in the
+    ///   target ([`CopyElements`](crate::edit::CopyElements)).
+    /// - **Part of this value, not of its SACM content.** `Clone` copies the reservations.
+    ///   `==`, [`semantic_compare`](crate::compare::semantic_compare) and
+    ///   [`changes`](crate::compare::changes) ignore them.
+    /// - **Not in XMI.** [`xmi::write`](crate::xmi::write) does not write them, and a document
+    ///   from [`xmi::read`](crate::xmi::read) has none. Reserve again after each read, and after
+    ///   restoring a copy taken before a reservation.
+    /// - **Revision.** Reserving an id not reserved before gives the document a fresh
+    ///   [`revision`](Self::revision): a preview taken before could now generate another id.
+    ///   Reserving only ids already reserved keeps the revision.
+    /// - **Not for reads.** A tolerant read generates the ids of elements without an `xmi:id`
+    ///   before any reservation can be made. The read is deterministic, so the same file gives
+    ///   the same ids.
+    /// - **Cost.** Logarithmic in the reserved ids per id given. The first new id after a
+    ///   clone also copies the set once.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sacm::edit::{self, CreateArgumentPackage, CreateClaim};
+    /// use sacm::model::Document;
+    ///
+    /// let mut doc = Document::new();
+    /// edit::apply(&mut doc, CreateArgumentPackage::root("Arguments").with_id("p"))?;
+    /// doc.reserve_ids(["claim_1"]); // recorded outside the document
+    /// let mutation = edit::apply(&mut doc, CreateClaim::new("p", "The brake is safe"))?;
+    /// assert_eq!(mutation.created_ids()[0].as_str(), "claim_2");
+    /// assert!(doc.is_id_reserved("claim_1"));
+    /// assert!(doc.is_id_free("claim_1")); // a caller may still give it with `with_id`
+    /// # Ok::<(), sacm::edit::EditError>(())
+    /// ```
+    pub fn reserve_ids(&mut self, ids: impl IntoIterator<Item = impl Into<ElementId>>) {
+        let mut grew = false;
+        for id in ids {
+            let id = id.into();
+            if !self.reserved.contains(&id) {
+                Arc::make_mut(&mut self.reserved).insert(id);
+                grew = true;
+            }
+        }
+        if grew {
+            self.renew_revision();
+        }
+    }
+
+    /// Whether `id` is reserved ([`reserve_ids`](Self::reserve_ids)): no create or copy
+    /// generates it.
+    ///
+    /// Whether an element holds it does not matter: see [`is_id_free`](Self::is_id_free).
+    #[must_use]
+    pub fn is_id_reserved<Q: AsRef<str> + ?Sized>(&self, id: &Q) -> bool {
+        self.reserved.contains(id.as_ref())
+    }
+
+    /// Whether a create or copy may generate `id`: it is free and not reserved
+    /// (ADR 0019 amendment 6).
+    fn is_generatable(&self, id: &str) -> bool {
+        self.is_id_free(id) && !self.reserved.contains(id)
+    }
+
     /// The elements that hold an id XMI metadata names.
     ///
     /// Ask it before offering a delete or a text edit that XMI metadata could block.
@@ -2161,9 +2239,10 @@ impl Document {
 
     /// The id the next generated element of `kind` gets, with its `n`:
     /// `<snake_case kind>_<n>` for the smallest `n` above the kind's counter
-    /// whose id is not in use (ADR 0019) and that no reference holds, so
+    /// whose id is not in use (ADR 0019), that no reference holds, so
     /// that a dangling reference never resolves to a new element by accident
-    /// (ADR 0026). The counter is not advanced; see
+    /// (ADR 0026), and that is not reserved (ADR 0019 amendment 6). The
+    /// counter is not advanced; see
     /// [`commit_generated_id`](Self::commit_generated_id).
     pub(crate) fn next_generated_id(&self, kind: ElementKind) -> (ElementId, u64) {
         let prefix = snake_case(kind.name());
@@ -2174,13 +2253,19 @@ impl Document {
             .unwrap_or(0)
             .wrapping_add(1);
         let mut id = generated_id(&prefix, n);
-        // A candidate is taken only if it is an element's id or an id in
-        // `other_ids`, each counted once here, and the candidates are
-        // distinct, so one of the first `taken + 1` is free: the last
-        // candidate needs no check, and the loop is bounded.
-        let taken = self.nodes.live() + self.other_ids.len();
+        // A candidate is passed over only if an element holds it, `other_ids`
+        // holds it, or it is reserved. Each id is counted at most once in each
+        // of the three, an id counted twice only loosens the bound, and the
+        // candidates are distinct, so one of the first `taken + 1` is
+        // generatable: the last candidate needs no check, and the loop is
+        // bounded.
+        let taken = self
+            .nodes
+            .live()
+            .saturating_add(self.other_ids.len())
+            .saturating_add(self.reserved.len());
         for _ in 0..taken {
-            if self.is_id_free(&id) {
+            if self.is_generatable(id.as_str()) {
                 break;
             }
             n = n.wrapping_add(1);
@@ -2216,6 +2301,9 @@ impl Document {
             // Not compared: the generated-id counters are not SACM content
             // and XMI does not carry them (ADR 0020).
             id_counters: _,
+            // Not compared: the reserved ids are the caller's, not SACM content,
+            // and XMI does not carry them (ADR 0019 amendment 6).
+            reserved: _,
             // Not compared: the revision identifies a state within the
             // process, not SACM content (ADR 0031).
             revision: _,
@@ -2742,7 +2830,7 @@ impl Document {
     }
 
     /// The next generated id of `kind` above `after` (the kind's counter
-    /// for `None`), with its `n`, that is free and not in `avoid`.
+    /// for `None`), with its `n`, that is free, not reserved and not in `avoid`.
     pub(crate) fn generated_id_avoiding(
         &self,
         kind: ElementKind,
@@ -2753,11 +2841,17 @@ impl Document {
         let start = after.unwrap_or_else(|| self.id_counters.get(&kind).copied().unwrap_or(0));
         let mut n = start.wrapping_add(1);
         let mut id = generated_id(&prefix, n);
-        // Each candidate taken is distinct and taken by one of these, so one
-        // of the first `taken + 1` is free, and the loop is bounded.
-        let taken = self.nodes.live() + self.other_ids.len() + avoid.len();
+        // Each candidate passed over is distinct and passed over for one of
+        // these (an element, `other_ids`, a reservation or `avoid`), so one of
+        // the first `taken + 1` is usable, and the loop is bounded.
+        let taken = self
+            .nodes
+            .live()
+            .saturating_add(self.other_ids.len())
+            .saturating_add(self.reserved.len())
+            .saturating_add(avoid.len());
         for _ in 0..taken {
-            if self.is_id_free(&id) && !avoid.contains(&id) {
+            if self.is_generatable(id.as_str()) && !avoid.contains(&id) {
                 break;
             }
             n = n.wrapping_add(1);

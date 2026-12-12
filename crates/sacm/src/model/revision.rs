@@ -11,7 +11,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// - **For previews.** [`edit::apply_preview`](crate::edit::apply_preview) uses it to refuse
 ///   a [`Preview`](crate::edit::Preview) taken before the document changed (SACM-CMD-003).
 /// - **New.** Every new, default or read document gets a revision no other document of the
-///   process has. So does every successful edit, even one that changes nothing.
+///   process has. So does every successful edit, even one that changes nothing. So does
+///   [`Document::reserve_ids`](crate::model::Document::reserve_ids) when it reserves an id
+///   not reserved before.
 /// - **Kept.** `Clone` copies the revision, so a clone and its original share it until either
 ///   changes. A refused edit keeps it.
 /// - **Not compared.** Document `==` ignores it (ADR 0020).
