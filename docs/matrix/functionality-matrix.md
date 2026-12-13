@@ -510,7 +510,7 @@ What Assurance Forge needs to keep a review's record of an element by its id: a 
 
 ## M14 — Copies that avoid reserved ids
 
-What Assurance Forge needs to use a pattern in a case whose reviews name elements by id: a copy can treat reserved ids as taken, so a copied element never takes an id the caller reserved, while cut and paste still keeps its id by default (lasrod/libSACM#183; lasrod/assurance-forge#1136; ADR 0019 amendment 7; the maintainer, 2026-12-12).
+What Assurance Forge needs to use a pattern in a case whose reviews name elements by id: a copy can treat reserved ids as taken, so a copied element never takes an id the caller reserved, while cut and paste still keeps its id by default (lasrod/libSACM#183; lasrod/assurance-forge#1136; ADR 0019 amendment 7; the maintainer, 2026-12-12). Released in 0.7.3.
 
 | ID | Requirement | Kind | Source | Status | Depends on | Tests |
 |---|---|---|---|---|---|---|

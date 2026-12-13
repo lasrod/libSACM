@@ -276,4 +276,4 @@ pattern copies it with `CopyElements`, and a pattern element whose id is reserve
 - **Semver.** Additive: a new method, and a private field of a struct whose fields are all
   private.
 
-*Amendment 7 status: accepted (the maintainer, 2026-12-12).*
+*Amendment 7 status: accepted (the maintainer, 2026-12-12; released in 0.7.3).*

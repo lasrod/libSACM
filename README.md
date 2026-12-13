@@ -39,8 +39,8 @@ what that covers and how it is checked.
 
 | | |
 |---|---|
-| Released | 0.7.2, on 2026-12-12: reserved ids, which a caller hands the document so a create or a copy never generates them, so an id recorded outside the document, and reserved again after each undo or reopen, is not handed out again. 0.7.1, on 2026-12-10, added read-only access to what a read keeps as preserved content and the fixes of the 2026-12-10 security review. The API is pre-1.0 and not stable yet. |
-| Done | Milestones M0 to M10, M12 and M13: the foundation through the compliance claims, the 1.0 candidate's API, guide, primer, examples, property tests, fuzzing, coverage and semver checks, large cases, then security hardening ([evidence](docs/security/)), importing files typed with a foreign metamodel into SACM 2.3 and showing them read-only, and reserved ids. |
+| Released | 0.7.3, on 2026-12-13: a copy that can avoid reserved ids, so a pattern copied into a case never takes an id the caller reserved. 0.7.2, on 2026-12-12, added reserved ids, which a caller hands the document so a create or a copy never generates them, so an id recorded outside the document, and reserved again after each undo or reopen, is not handed out again. 0.7.1, on 2026-12-10, added read-only access to what a read keeps as preserved content and the fixes of the 2026-12-10 security review. The API is pre-1.0 and not stable yet. |
+| Done | Milestones M0 to M10 and M12 to M14: the foundation through the compliance claims, the 1.0 candidate's API, guide, primer, examples, property tests, fuzzing, coverage and semver checks, large cases, then security hardening ([evidence](docs/security/)), importing files typed with a foreign metamodel into SACM 2.3 and showing them read-only, and reserved ids, which a copy can also avoid. |
 | Next | 1.0, once consumers have tried the API. In progress: M11, the OpenSSF Best Practices silver badge. The [roadmap](docs/roadmap.md) covers the next year. |
 
 The [functionality matrix](docs/matrix/functionality-matrix.md) shows what is verified,
