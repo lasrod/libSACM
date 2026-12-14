@@ -75,6 +75,8 @@ The C++ library has no move and no copy.
 
 ## Amendments
 
+- **ADR 0019 amendments 6 and 7:** a generated id also avoids reserved ids, and
+  `CopyElements::avoiding_reserved` makes a copy keep no reserved element or part id.
 - **ADR 0030 amendment 2:** `Operation::CopyElements` is not serialized. It holds a
   document snapshot, which has no JSON form (ADR 0030 rejects serializing `Document`).
   Serializing anything that holds one is a serde error, and the tag does not deserialize.

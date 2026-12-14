@@ -252,8 +252,9 @@
 //!
 //! - **Captures its source elements when it is built.** An id the source lacks is
 //!   [`EditError::ElementNotFound`] from [`CopyElements::new`] or [`CopyElements::root`].
-//! - **Keeps an id** that is an `NCName` free in the target. Otherwise the copy gets a
-//!   generated id that avoids every id the copy keeps or names and every reserved id
+//! - **Keeps an id** that is an `NCName` free in the target, and not reserved when the copy
+//!   is [`CopyElements::avoiding_reserved`]. Otherwise the copy gets a generated id that
+//!   avoids every id the copy keeps or names and every reserved id
 //!   ([`Document::reserve_ids`]).
 //! - **Rewrites references to copied elements,** which name the copy. Every other
 //!   reference is kept as written, so it must resolve in the target.
@@ -382,8 +383,9 @@
 //!   id is not in use, given by a caller or read from a file, and that no reference
 //!   names. So a reference that names no element never comes to name the new one by
 //!   accident (ADR 0026).
-//! - **Reserved ids** ([`Document::reserve_ids`]) are skipped too, by creates and copies; a
-//!   caller id may still name one.
+//! - **Reserved ids** ([`Document::reserve_ids`]) are skipped too, by creates and copies. A
+//!   caller id may still name one, and a copy keeps one that is free in the target unless it
+//!   is [`CopyElements::avoiding_reserved`].
 //! - **The counter** advances only when an operation succeeds with a generated id; a
 //!   caller id does not move it.
 //! - **Deterministic:** the same operations, applied to documents built or read
@@ -653,7 +655,7 @@ use plan::{Features, Outcome, Plan};
 /// |---|---|---|
 /// | 1. under a parent: the parent is in the target | [`EditError::ParentNotFound`] | SACM-CMD-001 |
 /// | 2. each top, in list order: the parent's class can hold it, and it keeps no `xmi:type` or `xsi:type` as preserved content, which only a root can carry (LIB-COMPAT-019); for the roots, it is a package | [`EditError::InvalidParent`], [`EditError::KeptRootType`] (the source id), [`EditError::InvalidRoot`] (the source id) | SACM-CMD-005 |
-/// | 3. each copied element, in pre-order: its preserved content's and XMI metadata's ids are free, and neither names an id the copy changes or drops | [`EditError::DuplicateId`] | SACM-CMD-004 |
+/// | 3. each copied element, in pre-order: its preserved content's and XMI metadata's ids are free (reservations do not count), and neither names an id the copy changes or drops, a reserved one included under [`CopyElements::avoiding_reserved`] | [`EditError::DuplicateId`] | SACM-CMD-004 |
 /// | 4. each copied element, in pre-order, each end in [`ReferenceEnd::ALL`](crate::model::ReferenceEnd::ALL) order: it holds the distinct ids it needs, such as an interface's `implements` and a binding's two participants (ADR 0039 D3) | [`EditError::TooFewReferences`] | SACM-MULT-001 |
 /// | 5. every reference, in the same order: it names an element of the target or a copy | [`EditError::ReferenceNotFound`] | SACM-CMD-001 |
 /// | 6. every reference, in the same order: it names an element of a kind its end admits | [`EditError::WrongReferenceType`] | SACM-REF-002 |
