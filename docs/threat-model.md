@@ -5,12 +5,21 @@ no `unsafe` code and does no I/O of its own. From the release after 0.5.2, it is
 from signed tags by a CI workflow that the maintainer approves for each release. This page
 lists what it trusts, how it defends itself, and what it leaves to you.
 
+The model is reviewed again before each minor release and whenever a new public input path is
+added ([releasing.md](releasing.md), Steps); the reviews are kept in
+[docs/security/](security/).
+
+Its threats were found by a first analysis of what the library reads and does, then tested
+by the security reviews in [docs/security/](security/), which checked them against the
+OWASP guidance in [docs/security/owasp.md](security/owasp.md).
+
 ## What libSACM trusts
 
 | Trusted | Because |
 |---|---|
 | The Rust toolchain and standard library | Everything is built with them |
 | Its dependencies, at the versions in `Cargo.lock` | Few, and policed by cargo-deny (LIB-QA-003) |
+| Its dependencies on the input path: `roxmltree`, with `memchr`, which it uses; `serde`, with the `serde` feature; `clap`, in the CLI | Trusted, not linted; their advisories are scanned on each pull request and daily (LIB-QA-003, LIB-QA-032) |
 | The application that calls it | It chooses the input, the options and what to do with the result |
 | GitHub, crates.io and Sigstore | They host the code, the releases and their provenance |
 
@@ -21,6 +30,33 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 - **Content.** Names, ids, references, preserved content and XMI metadata in a document.
 - **Files the CLI is given.** `sacm` reads and writes only the paths on its command line,
   and a temporary file beside an output it replaces.
+
+## Trust boundaries
+
+Six places where something crosses into libSACM or into a release, and what holds each:
+
+- **Input bytes.** Untrusted: every byte a caller gives `xmi::read`. The DOCTYPE refusal, the
+  malformed-input checks and the read limits hold it (LIB-SEC-001, LIB-SEC-002, LIB-SEC-003,
+  LIB-SEC-007, LIB-SEC-011, LIB-SEC-022, LIB-SEC-023, LIB-SEC-027). Validating and editing
+  what was read stay bounded (LIB-SEC-012, LIB-SEC-028, LIB-SEC-029).
+- **References to other files.** Untrusted: an `href`, a `schemaLocation` or an XInclude
+  element in a document names another file. The name is kept as text and never fetched; the
+  library opens nothing (ADR 0040, LIB-SEC-021, LIB-QA-027).
+- **JSON records.** Untrusted: the operations and diagnostics an application deserializes
+  with the `serde` feature. Only a closed set of record types is read, a `Document` is not
+  one, and an operation's ids are checked when it is applied (LIB-API-006). `Display` of a
+  record escapes control and format characters (LIB-SEC-014).
+- **The CLI's files.** Untrusted: the files `sacm`'s arguments name, and the arguments
+  themselves. `sacm` stops reading at the size limit, replaces an output by a rename, without
+  setuid, setgid or the sticky bit, and escapes what it prints (LIB-CLI-007 to LIB-CLI-012).
+- **Code reaching main.** Untrusted until checked: a change reaches `main` only through a
+  pull request that passes 17 required checks, administrators included, among them CodeQL,
+  zizmor and the fuzz smoke run (LIB-QA-040). A docs-only push skips the code jobs only when
+  CI can tell it is one (LIB-QA-018). No approving review is required: one maintainer.
+- **The release chain.** Trusted: the maintainer, who signs the `v*` tag and approves the
+  `release` environment; a ruleset guards the tags. The workflow refuses a tag that is unsigned,
+  off `main` or without green checks, and scans and attests what it packaged (LIB-QA-022,
+  LIB-QA-033, LIB-QA-034, LIB-QA-036, LIB-QA-042). crates.io takes trusted publishing only.
 
 ## Defences against hostile input
 
@@ -42,7 +78,7 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 | Inputs no test foresaw | Fuzzing on each pull request and weekly; crashes become regression tests | LIB-SEC-004 |
 | Well-formedness the parser misses | Checked after the parse | LIB-SEC-005, LIB-SEC-008 |
 | Drift from XML 1.0 | The W3C XML Conformance Test Suite runs in CI | LIB-SEC-006 |
-| A document changed silently on load or save | Conforming content is kept or refused, never dropped | D-PRESERVE |
+| A document changed silently on load or save | Conforming content is kept or refused, never dropped | D-PRESERVE, LIB-COMPAT-003, LIB-RT-002, SACM23-XMI-008 |
 
 - **No I/O.** The library touches no file, network, process, thread, clock or environment:
   clippy denies those APIs in `sacm`'s own code (LIB-QA-017, LIB-QA-027, LIB-SEC-025).
@@ -50,6 +86,10 @@ lists what it trusts, how it defends itself, and what it leaves to you.
   maps' random seed. Links to other documents are kept as written, never followed (ADR 0040).
 - **No `unsafe`.** `unsafe_code = "forbid"` holds for the whole workspace (LIB-QA-035).
   Dependencies may use it.
+- **Shared state.** The library keeps one process-wide mutable value, the revision counter
+  (`crates/sacm/src/model/revision.rs`): a `static` `AtomicU64` that each new document and
+  each change advances (LIB-EDIT-007). It carries no document data. The diagnostic templates
+  are immutable; a thread-local walk counter exists only with the `test-support` feature.
 
 ## Supply chain
 
@@ -107,6 +147,32 @@ The steps are in [releasing.md](releasing.md), step 7.
   LIB-TOOL-025). The agent write guard confines the Write and Edit calls of the four
   project agents: not Bash, and not agent types it does not list (LIB-TOOL-003; accepted).
 - **Timing and other side channels.**
+
+## Residual risk
+
+The risks libSACM accepts, each with its reason. The maintainer accepted those without a
+source of their own on 2026-12-11; the others keep theirs.
+
+| Risk | Reason |
+|---|---|
+| A pull request need not be up to date with `main` to merge, so the merged commit itself is not checked | A release is checked: from the release after 0.7.0, the workflow refuses a tag on a commit where one of `main`'s required checks has not passed (LIB-QA-042) |
+| `sacm` writes in place, not beside the target, when the output is a device or a FIFO, a link to a file that does not exist, or a path it cannot examine, such as `NUL` on Windows; an interrupted write there can leave the output partly written | A rename would replace the device, FIFO or link with a regular file; a regular file is always replaced by a rename, whole or not at all (LIB-CLI-008) |
+| A killed `sacm` can leave its new file, `.sacm-<process id>-<n>.tmp`, beside the output | A killed process cannot remove it; the old output is untouched, since the rename comes last (LIB-CLI-008) |
+| The process-wide revision counter (see Shared state): its values show how many documents and changes the process has made | It carries no document data, and it lets a stale preview be refused (LIB-EDIT-007) |
+| Release builds of the library, and `cargo install --locked sacm-cli`, wrap on integer overflow | Tests and fuzzing check overflow (LIB-QA-044); `[profile.release]` does not reach applications that depend on sacm, so it is not changed |
+| Before 1.0, only the latest minor version gets security fixes | The support policy in [SECURITY.md](../SECURITY.md); a fix ships in the latest minor, and private vulnerability reporting is on (read 2026-12-11) |
+| The release gate matches required checks by name only, so a check run of the same name from another GitHub App would count | Open, until fixed: [follow-ups.md](follow-ups.md) |
+| What libSACM leaves to you: the truth of claims, document integrity, your application, and escaping the text it returns | Each is in [Out of scope](#out-of-scope) |
+| No length limit on a single value | The input size limit bounds it (the maintainer, 2026-12-08; [Out of scope](#out-of-scope)) |
+| `xmi::write` has no limit | Its output grows with the document you built ([Out of scope](#out-of-scope), LIB-CLI-010) |
+| Chosen ids slow a clone's first edit, and id lookups on `wasm32-unknown-unknown` | [Out of scope](#out-of-scope) (LIB-SEC-015) |
+| The `test-support` feature skips `edit`'s checks | It is for `sacm`'s own tests only ([Out of scope](#out-of-scope)) |
+| The agent write guard does not cover Bash | Repository tooling is not shipped (LIB-TOOL-003; [Out of scope](#out-of-scope)) |
+| Timing and other side channels | [Out of scope](#out-of-scope) |
+| No second human reviews a merge or approves a release, and there is one contributor | One maintainer (the maintainer, 2026-12-06; [OpenSSF Scorecard](#openssf-scorecard), Code-Review, Contributors and Branch-Protection) |
+| No record of the GitHub Apps and OAuth apps that can reach the repository | Planned for the next review record ([owasp.md, Gaps](security/owasp.md#gaps), CICD-SEC-8) |
+| Logs and alerting stay inside GitHub | One repository, and its logs are public ([owasp.md, Gaps](security/owasp.md#gaps), CICD-SEC-10) |
+| Cargo runs the build scripts and procedural macros of dependencies when it builds | Few dependencies, a seven-day wait, and no token where code is built ([owasp.md, Gaps](security/owasp.md#gaps), SCVS 4.18) |
 
 ## OpenSSF Scorecard
 

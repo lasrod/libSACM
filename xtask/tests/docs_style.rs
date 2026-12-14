@@ -47,6 +47,14 @@
 //!   `test-support` is outside the security claim (LIB-DOC-020); the no-I/O
 //!   deny-list covers `sacm`'s own code (LIB-SEC-025); a replaced output
 //!   takes a new file's owner, group and access-control list (LIB-CLI-012).
+//! - **The security records (slice 0126).** The threat model names its trust
+//!   boundaries in a section of its own, and every evidence location of the
+//!   security case names a commit or a release tag (LIB-SEC-024); the record
+//!   of the 0.7.0 security review (LIB-DOC-024) and of the first Assurance
+//!   Forge review (LIB-DOC-021) are complete and cite only matrix rows. Each
+//!   Solution of the case links one section of `docs/security/evidence.md`
+//!   at a commit (LIB-SEC-024); the record's R2 section is complete and
+//!   `docs/security/README.md` says how the case is kept (LIB-DOC-026).
 //!
 //! The paragraph classifier is a function over a document's lines; its rules
 //! are pinned by synthetic snippets. Nothing on disk is changed.
@@ -5281,5 +5289,1369 @@ fn lib_cli_012_the_docs_say_a_replaced_output_takes_a_new_files_owner_group_and_
         "LIB-CLI-012: {REPLACED_OUTPUT_DOCS:?} must each say, in one paragraph, list item or \
          table row, that a replaced output takes the owner, group and access-control list a new \
          file gets in its directory. Found: {problems:#?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Slice 0126: the threat model's trust boundaries and the security case
+// (LIB-SEC-024), the record of the 0.7.0 security review (LIB-DOC-024) and
+// the record of the first Assurance Forge review (LIB-DOC-021)
+// ---------------------------------------------------------------------------
+
+/// The text of the section headed exactly `heading` (`## ...`) in `text`:
+/// its lines up to the next `#` or `##` heading outside code fences. `None`
+/// if no line of `text` is `heading`.
+fn section_text(text: &str, heading: &str) -> Option<String> {
+    let mut in_fence = false;
+    let mut inside = false;
+    let mut found = false;
+    let mut out = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let fence_line = trimmed.starts_with("```") || trimmed.starts_with("~~~");
+        if !in_fence && !fence_line && (line.starts_with("# ") || line.starts_with("## ")) {
+            if inside {
+                break;
+            }
+            if line.trim_end() == heading {
+                inside = true;
+                found = true;
+                continue;
+            }
+        }
+        if fence_line {
+            in_fence = !in_fence;
+        }
+        if inside {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    found.then_some(out)
+}
+
+/// The first cell of each table row of `text`, without backticks, asterisks
+/// and surrounding white space.
+fn first_cells(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with('|'))
+        .filter_map(|line| line.split('|').nth(1))
+        .map(|cell| {
+            cell.chars()
+                .filter(|c| *c != '`' && *c != '*')
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        })
+        .collect()
+}
+
+/// The words of `text` made of ASCII letters and digits only: `F41, F43`
+/// holds `F41` and `F43`, and `F410` is not `F41`.
+fn alphanumeric_words(text: &str) -> BTreeSet<&str> {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// Whether `token` has the shape of a matrix row id: `LIB-<AREA>-<n>` or
+/// `SACM23-<AREA>-<n>`, the area in capitals and `n` in digits.
+fn is_row_id_shape(token: &str) -> bool {
+    let parts: Vec<&str> = token.split('-').collect();
+    match parts.as_slice() {
+        [prefix, area, number] => {
+            matches!(*prefix, "LIB" | "SACM23")
+                && !area.is_empty()
+                && area.chars().all(|c| c.is_ascii_uppercase())
+                && !number.is_empty()
+                && number.chars().all(|c| c.is_ascii_digit())
+        }
+        _ => false,
+    }
+}
+
+/// The matrix row ids `text` cites, in order of first appearance.
+fn cited_row_ids(text: &str) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .map(|token| token.trim_matches('-'))
+        .filter(|token| is_row_id_shape(token))
+        .filter(|token| seen.insert(*token))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The ids of the rows of the functionality matrix.
+fn matrix_row_ids() -> BTreeSet<String> {
+    let table: toml::Table = read("docs/matrix/functionality-matrix.toml")
+        .parse()
+        .expect("the functionality matrix is TOML");
+    table
+        .get("row")
+        .and_then(toml::Value::as_array)
+        .expect("the functionality matrix has rows")
+        .iter()
+        .filter_map(|row| row.get("id").and_then(toml::Value::as_str))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The problems of the row ids `text`, the document `rel`, cites that
+/// `matrix` does not hold: one per id.
+fn unknown_row_problems(rel: &str, text: &str, matrix: &BTreeSet<String>) -> Vec<String> {
+    cited_row_ids(text)
+        .into_iter()
+        .filter(|id| !matrix.contains(id))
+        .map(|id| format!("{rel}: cites {id}, which the matrix does not hold"))
+        .collect()
+}
+
+/// LIB-SEC-024: the heading of the threat model's trust boundaries.
+const TRUST_BOUNDARIES_HEADING: &str = "## Trust boundaries";
+
+/// LIB-SEC-024: each trust boundary the case argues over, as the bold name
+/// its list item opens with, and the phrases (normalised) the item holds.
+const TRUST_BOUNDARIES: [(&str, &[&str]); 5] = [
+    ("Input bytes.", &["xmi::read"]),
+    ("JSON records.", &["deserializ", "operation", "diagnostic"]),
+    ("The CLI's files.", &["file", "argument"]),
+    ("Code reaching main.", &["pull request", "main"]),
+    ("The release chain.", &["tag", "crates.io"]),
+];
+
+/// LIB-SEC-024: the problems of the threat model's trust-boundaries section:
+/// one if it has none, else one per boundary with no list item that opens
+/// with its bold name, or whose item lacks a phrase.
+fn trust_boundary_problems(threat_model: &str) -> Vec<String> {
+    let Some(section) = section_text(threat_model, TRUST_BOUNDARIES_HEADING) else {
+        return vec![format!(
+            "{THREAT_MODEL}: no `{TRUST_BOUNDARIES_HEADING}` section"
+        )];
+    };
+    let blocks = text_blocks(&section);
+    let mut problems = Vec::new();
+    for (name, phrases) in TRUST_BOUNDARIES {
+        let opener = format!("**{name}**");
+        let items: Vec<&String> = blocks
+            .iter()
+            .filter(|block| {
+                block
+                    .strip_prefix("- ")
+                    .or_else(|| block.strip_prefix("* "))
+                    .is_some_and(|rest| rest.starts_with(&opener))
+            })
+            .collect();
+        match items.as_slice() {
+            [] => problems.push(format!(
+                "{THREAT_MODEL}: no list item of `{TRUST_BOUNDARIES_HEADING}` opens with {opener}"
+            )),
+            [item, ..] => {
+                let missing = missing_phrases(item, phrases);
+                if !missing.is_empty() {
+                    problems.push(format!(
+                        "{THREAT_MODEL}: the {opener} item lacks {missing:?}"
+                    ));
+                }
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn lib_sec_024_the_threat_model_names_its_trust_boundaries() {
+    let good = "# Threat model\n\n## What libSACM trusts\n\n- **Rust.**\n\n\
+                ## Trust boundaries\n\n\
+                - **Input bytes.** Every byte given to `xmi::read`.\n\
+                - **JSON records.** Operations and diagnostics deserialized from JSON.\n\
+                - **The CLI's files.** The files and arguments given to `sacm`.\n\
+                - **Code reaching main.** A pull request reaches `main` only through the \
+                required checks.\n\
+                - **The release chain.** From a `v*` tag to crates.io.\n\n\
+                ## Supply chain\n\n- **Dependencies.**\n";
+    assert_eq!(
+        trust_boundary_problems(good),
+        Vec::<String>::new(),
+        "LIB-SEC-024: a section naming the five boundaries has no problem"
+    );
+    for (what, text, count) in [
+        (
+            "no section",
+            good.replace("## Trust boundaries", "## Boundaries"),
+            1,
+        ),
+        (
+            "the section one level down",
+            good.replace("## Trust boundaries", "### Trust boundaries"),
+            1,
+        ),
+        (
+            "a boundary missing",
+            good.replace(
+                "- **The release chain.** From a `v*` tag to crates.io.\n",
+                "",
+            ),
+            1,
+        ),
+        (
+            "a name not in bold",
+            good.replace("**Input bytes.**", "Input bytes."),
+            1,
+        ),
+        (
+            "an item without its phrase",
+            good.replace("given to `xmi::read`", "given to the reader"),
+            1,
+        ),
+        (
+            "a boundary named only outside the section",
+            good.replace(
+                "- **Code reaching main.** A pull request reaches `main` only through the \
+                 required checks.\n",
+                "",
+            )
+            .replace(
+                "- **Dependencies.**",
+                "- **Code reaching main.** A pull request reaches `main`.",
+            ),
+            1,
+        ),
+    ] {
+        assert_eq!(
+            trust_boundary_problems(&text).len(),
+            count,
+            "LIB-SEC-024: {what} must be reported once: {:#?}",
+            trust_boundary_problems(&text)
+        );
+    }
+    let problems = trust_boundary_problems(&read(THREAT_MODEL));
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-024: {THREAT_MODEL} must have a `{TRUST_BOUNDARIES_HEADING}` section whose list \
+         items open with the bold names {:?}, each with its phrases. Found: {problems:#?}",
+        TRUST_BOUNDARIES.map(|(name, _)| name)
+    );
+}
+
+/// LIB-SEC-024: the security assurance case.
+const SECURITY_CASE: &str = "docs/security/assurance.sacm";
+
+/// LIB-SEC-024: the start of a URL into the repository, lower-cased.
+const REPOSITORY_URL: &str = "https://github.com/lasrod/libsacm/";
+
+/// Whether `reference` names a commit: 40 lower-case hexadecimal digits.
+fn is_commit(reference: &str) -> bool {
+    reference.len() == 40
+        && reference
+            .chars()
+            .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+}
+
+/// Whether `reference` names a release tag: `v` and a semantic version,
+/// `MAJOR.MINOR.PATCH` with an optional `-pre-release` or `+build`.
+fn is_release_tag(reference: &str) -> bool {
+    let Some(version) = reference.strip_prefix('v') else {
+        return false;
+    };
+    let core = version.split(['-', '+']).next().unwrap_or_default();
+    let numbers: Vec<&str> = core.split('.').collect();
+    let suffix = &version[core.len()..];
+    numbers.len() == 3
+        && numbers
+            .iter()
+            .all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        && (suffix.is_empty()
+            || (suffix.len() > 1
+                && suffix[1..]
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))))
+}
+
+/// LIB-SEC-024: the URLs into the repository in `text`, as written.
+fn repository_urls(text: &str) -> Vec<&str> {
+    let lower = text.to_ascii_lowercase();
+    lower
+        .match_indices(REPOSITORY_URL)
+        .map(|(start, _)| {
+            let rest = &text[start..];
+            let end = rest
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '&' | ')' | ']')
+                })
+                .unwrap_or(rest.len());
+            &rest[..end]
+        })
+        .collect()
+}
+
+/// LIB-SEC-024: whether the repository URL `url` names a commit or a release
+/// tag: `blob/<ref>/`, `tree/<ref>`, `commit/<sha>` or `releases/tag/<tag>`,
+/// where `<ref>` is a commit or a release tag.
+fn names_commit_or_tag(url: &str) -> bool {
+    let path = &url[REPOSITORY_URL.len()..];
+    let segments: Vec<&str> = path.split('/').collect();
+    match segments.as_slice() {
+        ["blob" | "tree", reference, ..] => is_commit(reference) || is_release_tag(reference),
+        ["commit", reference, ..] => is_commit(reference),
+        ["releases", "tag", reference, ..] => is_release_tag(reference),
+        _ => false,
+    }
+}
+
+/// LIB-SEC-024: the problems of the case `text`: one if it cites no URL into
+/// the repository, else one per URL that names no commit or release tag.
+fn uncommitted_evidence_problems(text: &str) -> Vec<String> {
+    let urls = repository_urls(text);
+    if urls.is_empty() {
+        return vec![format!(
+            "{SECURITY_CASE}: no evidence location into the repository"
+        )];
+    }
+    urls.into_iter()
+        .filter(|url| !names_commit_or_tag(url))
+        .map(|url| format!("{SECURITY_CASE}: {url} names no commit or release tag"))
+        .collect()
+}
+
+#[test]
+fn lib_sec_024_the_case_cites_evidence_at_a_commit() {
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let element = |url: &str| format!("<location content=\"{url}\"/>\n");
+    for url in [
+        format!("https://github.com/lasrod/libSACM/blob/{sha}/docs/threat-model.md"),
+        format!("https://github.com/lasrod/libSACM/tree/{sha}/crates/sacm/tests"),
+        "https://github.com/lasrod/libSACM/blob/v0.7.0/deny.toml".to_owned(),
+        "https://github.com/lasrod/libSACM/blob/v1.0.0-rc.1/GOVERNANCE.md".to_owned(),
+        format!("https://github.com/lasrod/libSACM/commit/{sha}"),
+        "https://github.com/lasrod/libSACM/releases/tag/v0.7.0".to_owned(),
+    ] {
+        assert_eq!(
+            uncommitted_evidence_problems(&element(&url)),
+            Vec::<String>::new(),
+            "LIB-SEC-024: {url} names a commit or a tag"
+        );
+    }
+    for url in [
+        "https://github.com/lasrod/libSACM/blob/main/docs/threat-model.md".to_owned(),
+        "https://github.com/lasrod/libSACM/tree/main/crates".to_owned(),
+        "https://github.com/lasrod/libsacm/blob/main/deny.toml".to_owned(),
+        "https://github.com/lasrod/libSACM/blob/slice/0126-security-records/x.md".to_owned(),
+        "https://github.com/lasrod/libSACM/blob/0123456/deny.toml".to_owned(),
+        format!(
+            "https://github.com/lasrod/libSACM/blob/{}/deny.toml",
+            sha.to_uppercase()
+        ),
+        "https://github.com/lasrod/libSACM/blob/v0.7/deny.toml".to_owned(),
+        "https://github.com/lasrod/libSACM/actions/runs/48133986624".to_owned(),
+        "https://github.com/lasrod/libSACM/".to_owned(),
+    ] {
+        let text = format!(
+            "{}{}",
+            element(&format!(
+                "https://github.com/lasrod/libSACM/blob/{sha}/README.md"
+            )),
+            element(&url)
+        );
+        assert_eq!(
+            uncommitted_evidence_problems(&text),
+            vec![format!(
+                "{SECURITY_CASE}: {url} names no commit or release tag"
+            )],
+            "LIB-SEC-024: {url} must be reported, and only it"
+        );
+    }
+    assert_eq!(
+        uncommitted_evidence_problems("<location content=\"docs/threat-model.md\"/>").len(),
+        1,
+        "LIB-SEC-024: a case with no URL into the repository must be reported"
+    );
+    let problems = uncommitted_evidence_problems(&read(SECURITY_CASE));
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-024: every evidence location of {SECURITY_CASE} into lasrod/libSACM must name \
+         a commit (40 hex digits) or a release tag (v<semver>), not a branch. Found: \
+         {problems:#?}"
+    );
+}
+
+/// LIB-SEC-024: the page that gives each Solution of the case its evidence,
+/// one section each.
+const EVIDENCE_PAGE: &str = "docs/security/evidence.md";
+
+/// LIB-SEC-024: the namespace of `xmi:type`, `xmi:id` and `xmi:idref`.
+const XMI_NAMESPACE: &str = "http://www.omg.org/spec/XMI/20131001";
+
+/// LIB-SEC-024: the key of the tagged value in which Assurance Forge keeps a
+/// node's GSN identifier.
+const GSN_IDENTIFIER_KEY: &str = "assuranceForge.gsn.identifier";
+
+/// LIB-SEC-024: the path, after the commit, of an evidence location.
+const EVIDENCE_LOCATION_PATH: &str = "docs/security/evidence.md#";
+
+/// LIB-SEC-024: the SACM type of `node`, its `xmi:type` without the prefix.
+fn sacm_type<'a>(node: roxmltree::Node<'a, '_>) -> Option<&'a str> {
+    node.attribute((XMI_NAMESPACE, "type"))
+        .map(|name| name.rsplit(':').next().unwrap_or(name))
+}
+
+/// LIB-SEC-024: the ids `node` refers to by `name`: the attribute's
+/// space-separated ids, and the `xmi:idref` of each child element `name`.
+fn references<'a>(node: roxmltree::Node<'a, '_>, name: &str) -> Vec<&'a str> {
+    let mut ids: Vec<&str> = node
+        .attribute(name)
+        .map(|value| value.split_whitespace().collect())
+        .unwrap_or_default();
+    ids.extend(
+        node.children()
+            .filter(|child| child.tag_name().name() == name)
+            .filter_map(|child| child.attribute((XMI_NAMESPACE, "idref"))),
+    );
+    ids
+}
+
+/// LIB-SEC-024: the `content` of each `value` of the child element `name`
+/// of `node` (a `MultiLangString` or a `LangString`).
+fn child_values<'a>(node: roxmltree::Node<'a, '_>, name: &str) -> Vec<&'a str> {
+    node.children()
+        .filter(|child| child.tag_name().name() == name)
+        .flat_map(|child| child.children())
+        .filter(|value| value.tag_name().name() == "value")
+        .filter_map(|value| value.attribute("content"))
+        .collect()
+}
+
+/// LIB-SEC-024: the GSN identifier Assurance Forge gives `node`, else its
+/// `xmi:id`.
+fn gsn_identifier(node: roxmltree::Node<'_, '_>) -> String {
+    node.children()
+        .filter(|child| child.tag_name().name() == "taggedValue")
+        .find(|tagged| child_values(*tagged, "key") == [GSN_IDENTIFIER_KEY])
+        .and_then(|tagged| child_values(tagged, "content").first().copied())
+        .or_else(|| node.attribute((XMI_NAMESPACE, "id")))
+        .unwrap_or("(no id)")
+        .to_owned()
+}
+
+/// LIB-SEC-024: the GSN Solutions of the case `text`, in document order, each
+/// with its GSN identifier and its evidence locations. A Solution is an
+/// `ArtifactReference` that an `AssertedEvidence` starts from (a Context is
+/// one that an `AssertedContext` starts from); its locations are the
+/// `location` values of the `Resource`s it references.
+fn case_solutions(text: &str) -> Result<Vec<(String, Vec<String>)>, String> {
+    let document =
+        roxmltree::Document::parse(text).map_err(|e| format!("{SECURITY_CASE}: not XML: {e}"))?;
+    let typed: Vec<roxmltree::Node<'_, '_>> = document
+        .descendants()
+        .filter(|node| node.is_element() && sacm_type(*node).is_some())
+        .collect();
+    let by_id: BTreeMap<&str, roxmltree::Node<'_, '_>> = typed
+        .iter()
+        .filter_map(|node| Some((node.attribute((XMI_NAMESPACE, "id"))?, *node)))
+        .collect();
+    let evidenced: BTreeSet<&str> = typed
+        .iter()
+        .filter(|node| sacm_type(**node) == Some("AssertedEvidence"))
+        .flat_map(|node| references(*node, "source"))
+        .collect();
+    Ok(typed
+        .iter()
+        .filter(|node| sacm_type(**node) == Some("ArtifactReference"))
+        .filter(|node| {
+            node.attribute((XMI_NAMESPACE, "id"))
+                .is_some_and(|id| evidenced.contains(id))
+        })
+        .map(|node| {
+            let locations = references(*node, "referencedArtifactElement")
+                .into_iter()
+                .filter_map(|id| by_id.get(id).copied())
+                .filter(|artifact| sacm_type(*artifact) == Some("Resource"))
+                .flat_map(|artifact| child_values(artifact, "location"))
+                .map(str::to_owned)
+                .collect();
+            (gsn_identifier(*node), locations)
+        })
+        .collect())
+}
+
+/// LIB-SEC-024: the anchor of an evidence location `url`, if it is
+/// `https://github.com/lasrod/libSACM/blob/<40 hex>/docs/security/evidence.md#<anchor>`.
+fn evidence_anchor(url: &str) -> Option<&str> {
+    let (commit, path) = url.strip_prefix(GITHUB)?.split_once('/')?;
+    let anchor = path.strip_prefix(EVIDENCE_LOCATION_PATH)?;
+    (is_commit(commit) && !anchor.is_empty()).then_some(anchor)
+}
+
+/// LIB-SEC-024: the anchors GitHub gives the headings of the Markdown
+/// `text`: each heading's slug, the second of equal ones given `-1`, the
+/// third `-2`.
+fn heading_anchors(text: &str) -> BTreeSet<String> {
+    use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+    let mut anchors = BTreeSet::new();
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let mut heading: Option<String> = None;
+    for event in Parser::new_ext(text, link_check_options()) {
+        match event {
+            Event::Start(Tag::Heading { .. }) => heading = Some(String::new()),
+            Event::End(TagEnd::Heading(_)) => {
+                if let Some(text) = heading.take() {
+                    let slug = heading_slug(&text);
+                    let count = seen.entry(slug.clone()).or_insert(0);
+                    anchors.insert(if *count == 0 {
+                        slug
+                    } else {
+                        format!("{slug}-{count}")
+                    });
+                    *count += 1;
+                }
+            }
+            Event::Text(part) | Event::Code(part) => {
+                if let Some(text) = heading.as_mut() {
+                    text.push_str(&part);
+                }
+            }
+            _ => {}
+        }
+    }
+    anchors
+}
+
+/// LIB-SEC-024: the problems of the Solutions of the case `case` against the
+/// evidence page `evidence`: one if the case has no Solution or the page is
+/// missing, and one per Solution with other than one evidence location, or
+/// with one that is not a commit link to a heading of the page.
+fn solution_evidence_problems(case: &str, evidence: Option<&str>) -> Vec<String> {
+    let solutions = match case_solutions(case) {
+        Ok(solutions) => solutions,
+        Err(problem) => return vec![problem],
+    };
+    let mut problems = Vec::new();
+    if solutions.is_empty() {
+        problems.push(format!(
+            "{SECURITY_CASE}: no Solution (an ArtifactReference an AssertedEvidence starts from)"
+        ));
+    }
+    if evidence.is_none() {
+        problems.push(format!("{EVIDENCE_PAGE}: missing"));
+    }
+    let anchors = evidence.map(heading_anchors).unwrap_or_default();
+    for (solution, locations) in &solutions {
+        match locations.as_slice() {
+            [location] => match evidence_anchor(location) {
+                None => problems.push(format!(
+                    "{SECURITY_CASE}: Solution {solution}: {location} is not \
+                     {GITHUB}<commit>/{EVIDENCE_LOCATION_PATH}<anchor>"
+                )),
+                Some(anchor) if !anchors.contains(anchor) => problems.push(format!(
+                    "{SECURITY_CASE}: Solution {solution}: #{anchor} is not a heading of \
+                     {EVIDENCE_PAGE}"
+                )),
+                Some(_) => {}
+            },
+            _ => problems.push(format!(
+                "{SECURITY_CASE}: Solution {solution} has {} evidence locations {locations:?}; \
+                 it must have exactly one",
+                locations.len()
+            )),
+        }
+    }
+    problems
+}
+
+#[test]
+fn lib_sec_024_each_solution_links_one_evidence_section() {
+    let problems = solution_evidence_problems(
+        &read(SECURITY_CASE),
+        read_optional(EVIDENCE_PAGE).as_deref(),
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-024: each Solution of {SECURITY_CASE} must have exactly one evidence location, \
+         {GITHUB}<40 hex>/{EVIDENCE_LOCATION_PATH}<anchor>, where <anchor> is a heading of \
+         {EVIDENCE_PAGE}. Found: {problems:#?}"
+    );
+}
+
+/// LIB-SEC-024: a node's GSN identifier as Assurance Forge writes it.
+fn gsn_tag(identifier: &str) -> String {
+    format!(
+        "<taggedValue><content><value content=\"{identifier}\"/></content>\
+         <key><value content=\"{GSN_IDENTIFIER_KEY}\"/></key></taggedValue>"
+    )
+}
+
+/// LIB-SEC-024: a small case as Assurance Forge writes one: a goal, a
+/// context and two Solutions, each Solution linking a section of the page.
+fn solution_case() -> String {
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let resource = |id: &str, url: &str| {
+        format!(
+            "<artifactElement xmi:type=\"sacm:Resource\" xmi:id=\"{id}\"><name/>\
+             <location><value lang=\"en\" content=\"{url}\"/></location></artifactElement>\n"
+        )
+    };
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <sacm:AssuranceCasePackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
+         xmlns:xmi=\"{XMI_NAMESPACE}\" xmi:id=\"package\">\n\
+         <argumentPackage xmi:id=\"arguments\">\n\
+         <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"claim\"><name/>{g1}</argumentElement>\n\
+         <argumentElement xmi:type=\"sacm:ArtifactReference\" xmi:id=\"context\" \
+         referencedArtifactElement=\"resource_context\"><name/>{c1}</argumentElement>\n\
+         <argumentElement xmi:type=\"sacm:AssertedContext\" xmi:id=\"asserted_context\" \
+         source=\"context\" target=\"claim\"/>\n\
+         <argumentElement xmi:type=\"sacm:ArtifactReference\" xmi:id=\"solution_1\" \
+         referencedArtifactElement=\"resource_1\"><name/>{sn1}</argumentElement>\n\
+         <argumentElement xmi:type=\"sacm:AssertedEvidence\" xmi:id=\"asserted_evidence_1\" \
+         source=\"solution_1\" target=\"claim\"/>\n\
+         <argumentElement xmi:type=\"sacm:ArtifactReference\" xmi:id=\"solution_2\" \
+         referencedArtifactElement=\"resource_2\"><name/>{sn2}</argumentElement>\n\
+         <argumentElement xmi:type=\"sacm:AssertedEvidence\" xmi:id=\"asserted_evidence_2\" \
+         source=\"solution_2\" target=\"claim\"/>\n\
+         </argumentPackage>\n<artifactPackage xmi:id=\"artifacts\">\n{context}{one}{two}\
+         </artifactPackage>\n</sacm:AssuranceCasePackage>\n",
+        g1 = gsn_tag("G1"),
+        c1 = gsn_tag("C1"),
+        sn1 = gsn_tag("Sn1"),
+        sn2 = gsn_tag("Sn2"),
+        context = resource(
+            "resource_context",
+            "https://github.com/lasrod/libSACM/blob/main/docs/threat-model.md"
+        ),
+        one = resource(
+            "resource_1",
+            &format!("{GITHUB}{sha}/docs/security/evidence.md#sn1-threat-model")
+        ),
+        two = resource(
+            "resource_2",
+            &format!("{GITHUB}{sha}/docs/security/evidence.md#sn2-security-reviews")
+        ),
+    )
+}
+
+/// LIB-SEC-024: the evidence page of [`solution_case`].
+const SOLUTION_EVIDENCE: &str = "# Evidence for the security case\n\n\
+                                 ## Sn1: threat model\n\n- LIB-SEC-009\n\n\
+                                 ## Sn2: security reviews\n\n- LIB-SEC-016\n";
+
+#[test]
+#[allow(clippy::too_many_lines)] // one table of cases, read top to bottom
+fn lib_sec_024_the_solution_check_reports_each_wrong_location() {
+    let good = solution_case();
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let sn1 = format!("{GITHUB}{sha}/docs/security/evidence.md#sn1-threat-model");
+    assert_eq!(
+        case_solutions(&good)
+            .map(|solutions| solutions.into_iter().map(|(id, _)| id).collect::<Vec<_>>()),
+        Ok(vec!["Sn1".to_owned(), "Sn2".to_owned()]),
+        "LIB-SEC-024: the Solutions are the ArtifactReferences an AssertedEvidence starts from; \
+         the context is not one"
+    );
+    assert_eq!(
+        solution_evidence_problems(&good, Some(SOLUTION_EVIDENCE)),
+        Vec::<String>::new(),
+        "LIB-SEC-024: Solutions that each link one heading of the page have no problem; the \
+         context's branch link is not a Solution's"
+    );
+    assert_eq!(
+        solution_evidence_problems(
+            &good.replace("#sn2-security-reviews", "#sn2-security-reviews-1"),
+            Some(&format!(
+                "{SOLUTION_EVIDENCE}\n## Sn2: security reviews\n\n- LIB-DOC-021\n"
+            )),
+        ),
+        Vec::<String>::new(),
+        "LIB-SEC-024: the anchor of a repeated heading, numbered as GitHub does, is a heading"
+    );
+    let renamed_heading = SOLUTION_EVIDENCE.replace("## Sn2: security reviews", "## Sn2: reviews");
+    let two_resources = good.replace(
+        "referencedArtifactElement=\"resource_2\"",
+        "referencedArtifactElement=\"resource_2 resource_1\"",
+    );
+    for (what, case, evidence, count, marker) in [
+        (
+            "a location on a branch",
+            good.replace(&sn1, &sn1.replace(sha, "main")),
+            Some(SOLUTION_EVIDENCE),
+            1,
+            "Solution Sn1",
+        ),
+        (
+            "a location in another file",
+            good.replace(&sn1, &sn1.replace("evidence.md", "owasp.md")),
+            Some(SOLUTION_EVIDENCE),
+            1,
+            "Solution Sn1",
+        ),
+        (
+            "a location with no anchor",
+            good.replace(&sn1, &sn1.replace("#sn1-threat-model", "")),
+            Some(SOLUTION_EVIDENCE),
+            1,
+            "Solution Sn1",
+        ),
+        (
+            "a commit in capitals",
+            good.replace(&sn1, &sn1.replace(sha, &sha.to_uppercase())),
+            Some(SOLUTION_EVIDENCE),
+            1,
+            "Solution Sn1",
+        ),
+        (
+            "another repository",
+            good.replace(
+                &sn1,
+                &sn1.replace("lasrod/libSACM", "lasrod/assurance-forge"),
+            ),
+            Some(SOLUTION_EVIDENCE),
+            1,
+            "Solution Sn1",
+        ),
+        (
+            "an anchor that is no heading",
+            good.replace("#sn1-threat-model", "#sn1-threat-models"),
+            Some(SOLUTION_EVIDENCE),
+            1,
+            "#sn1-threat-models",
+        ),
+        (
+            "two resources",
+            two_resources.clone(),
+            Some(SOLUTION_EVIDENCE),
+            1,
+            "Solution Sn2 has 2",
+        ),
+        (
+            "two locations in one resource",
+            good.replace(
+                "#sn2-security-reviews\"/>",
+                &format!("#sn2-security-reviews\"/><value lang=\"de\" content=\"{sn1}\"/>"),
+            ),
+            Some(SOLUTION_EVIDENCE),
+            1,
+            "Solution Sn2 has 2",
+        ),
+        (
+            "no location",
+            good.replace(
+                "xmi:id=\"solution_2\" referencedArtifactElement=\"resource_2\"",
+                "xmi:id=\"solution_2\"",
+            ),
+            Some(SOLUTION_EVIDENCE),
+            1,
+            "Solution Sn2 has 0",
+        ),
+        (
+            "two wrong Solutions, each reported",
+            two_resources.replace(&sn1, &sn1.replace(sha, "main")),
+            Some(SOLUTION_EVIDENCE),
+            2,
+            "Solution Sn1",
+        ),
+        (
+            "a heading renamed on the page",
+            good.clone(),
+            Some(renamed_heading.as_str()),
+            1,
+            "#sn2-security-reviews",
+        ),
+        ("no page", good.clone(), None, 3, EVIDENCE_PAGE),
+        (
+            "no Solution",
+            good.replace("sacm:AssertedEvidence", "sacm:AssertedContext"),
+            Some(SOLUTION_EVIDENCE),
+            1,
+            "no Solution",
+        ),
+        (
+            "a case that is not XML",
+            good.replace("</argumentPackage>", ""),
+            Some(SOLUTION_EVIDENCE),
+            1,
+            "not XML",
+        ),
+    ] {
+        assert!(
+            case != good || evidence != Some(SOLUTION_EVIDENCE),
+            "LIB-SEC-024: the mutation \"{what}\" must change the case or the page"
+        );
+        let problems = solution_evidence_problems(&case, evidence);
+        assert!(
+            problems.len() == count && problems.iter().any(|problem| problem.contains(marker)),
+            "LIB-SEC-024: {what} must be reported {count} time(s), naming `{marker}`; found \
+             {problems:#?}"
+        );
+    }
+}
+
+/// LIB-DOC-024: the record of the security review of 0.7.0.
+const REVIEW_RECORD: &str = "docs/security/review-2026-12-10.md";
+
+/// LIB-DOC-024: the commits that bound the reviewed changes: 0.5.3 and main
+/// after 0.7.0.
+const REVIEW_RANGE: [&str; 2] = ["0ad6c32", "3125817"];
+
+/// LIB-DOC-024: the review's findings.
+const REVIEW_FINDINGS: [&str; 11] = [
+    "R1", "R2", "R3", "C1", "C2", "C3", "C4", "C5", "E1", "E2", "E3",
+];
+
+/// LIB-DOC-024: the sections of the record, in the order of
+/// `review-2026-12-07.md`.
+const REVIEW_SECTIONS: [&str; 4] = [
+    "## Method and limits",
+    "## Findings",
+    "## Checked and found sound",
+    "## Dispositions",
+];
+
+/// LIB-DOC-024: the problems of the review record `record` against the
+/// matrix rows `matrix`.
+fn review_record_problems(record: Option<&str>, matrix: &BTreeSet<String>) -> Vec<String> {
+    let Some(text) = record else {
+        return vec![format!("{REVIEW_RECORD}: missing")];
+    };
+    let mut problems = section_problems(REVIEW_RECORD, text, &REVIEW_SECTIONS);
+    for commit in REVIEW_RANGE {
+        if !text.contains(commit) {
+            problems.push(format!("{REVIEW_RECORD}: does not name commit {commit}"));
+        }
+    }
+    let findings = first_cells(&section_text(text, "## Findings").unwrap_or_default());
+    let dispositions: Vec<String> =
+        first_cells(&section_text(text, "## Dispositions").unwrap_or_default())
+            .iter()
+            .flat_map(|cell| cell.split(',').map(|id| id.trim().to_owned()))
+            .collect();
+    for id in REVIEW_FINDINGS {
+        if !findings.iter().any(|cell| cell == id) {
+            problems.push(format!(
+                "{REVIEW_RECORD}: no row of the findings table is finding {id}"
+            ));
+        }
+        if !dispositions.iter().any(|cell| cell == id) {
+            problems.push(format!(
+                "{REVIEW_RECORD}: no row of the dispositions table names finding {id}"
+            ));
+        }
+    }
+    problems.extend(unknown_row_problems(REVIEW_RECORD, text, matrix));
+    problems
+}
+
+#[test]
+fn lib_doc_024_the_security_review_record_is_complete() {
+    let matrix = matrix_row_ids();
+    let findings: String = REVIEW_FINDINGS
+        .iter()
+        .map(|id| format!("| {id} | Low | Library | A finding | By reading |\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let dispositions: String = REVIEW_FINDINGS
+        .iter()
+        .map(|id| format!("| {id} | Fix | LIB-SEC-027 | 0125 |\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let good = format!(
+        "# Security review, 2026-12-10\n\nThe changes from 0.5.3 (`0ad6c32`) to `3125817`.\n\n\
+         ## Method and limits\n\n- **Who.** An agent.\n\n## Findings\n\n\
+         | Id | Severity | Area | Finding | Confirmed |\n|---|---|---|---|---|\n{findings}\n\
+         ## Checked and found sound\n\n- **Recursion.** None.\n\n## Dispositions\n\n\
+         | Finding | Disposition | Row | Slice |\n|---|---|---|---|\n{dispositions}"
+    );
+    assert_eq!(
+        review_record_problems(Some(&good), &matrix),
+        Vec::<String>::new(),
+        "LIB-DOC-024: a complete record has no problem"
+    );
+    assert_eq!(
+        review_record_problems(None, &matrix),
+        vec![format!("{REVIEW_RECORD}: missing")],
+        "LIB-DOC-024: a missing record must be reported"
+    );
+    for (what, text, count) in [
+        (
+            "the start of the range missing",
+            good.replace("`0ad6c32`", "0.5.3"),
+            1,
+        ),
+        (
+            "the end of the range missing",
+            good.replace("`3125817`", "main"),
+            1,
+        ),
+        (
+            "a finding with no row",
+            good.replace("| C4 | Low | Library | A finding | By reading |\n", ""),
+            1,
+        ),
+        (
+            "two findings in one row",
+            good.replace(
+                "| E1 | Low | Library | A finding | By reading |\n\
+                 | E2 | Low | Library | A finding | By reading |\n",
+                "| E1, E2 | Low | Library | A finding | By reading |\n",
+            ),
+            2,
+        ),
+        (
+            "a finding with no disposition",
+            good.replace("| R3 | Fix | LIB-SEC-027 | 0125 |\n", ""),
+            1,
+        ),
+        (
+            "a row id the matrix does not hold",
+            good.replace("| C1 | Fix | LIB-SEC-027 |", "| C1 | Fix | LIB-SEC-999 |"),
+            1,
+        ),
+        (
+            "a section missing",
+            good.replace("## Checked and found sound", "## Sound"),
+            1,
+        ),
+    ] {
+        assert_eq!(
+            review_record_problems(Some(&text), &matrix).len(),
+            count,
+            "LIB-DOC-024: {what} must be reported {count} time(s): {:#?}",
+            review_record_problems(Some(&text), &matrix)
+        );
+    }
+    assert_eq!(
+        review_record_problems(
+            Some(&good.replace("| R1 | Fix |", "| R1, R2 | Fix |")),
+            &matrix
+        ),
+        Vec::<String>::new(),
+        "LIB-DOC-024: one disposition row may name several findings, as in review-2026-12-07.md"
+    );
+    let problems = review_record_problems(read_optional(REVIEW_RECORD).as_deref(), &matrix);
+    assert!(
+        problems.is_empty(),
+        "LIB-DOC-024: {REVIEW_RECORD} must exist with the sections {REVIEW_SECTIONS:?}, name \
+         commits {REVIEW_RANGE:?}, give each of {REVIEW_FINDINGS:?} its own row in the findings \
+         table and a row in the dispositions table, and cite only rows the matrix holds. Found: \
+         {problems:#?}"
+    );
+}
+
+/// LIB-DOC-021: the record of the first Assurance Forge review.
+const AF_RECORD: &str = "docs/security/assurance-forge-review-2026-12-10.md";
+
+/// LIB-DOC-021: the review request the record is of.
+const AF_REQUEST: &str = "R1";
+
+/// LIB-DOC-021: the count of the review's findings, normalised.
+const AF_FINDING_COUNT: &str = "82 findings";
+
+/// LIB-DOC-021: the findings of the review that named a gap outside the case.
+const AF_GAP_FINDINGS: [&str; 9] = [
+    "F41", "F43", "F48", "F51", "F64", "F75", "F76", "F77", "F80",
+];
+
+/// LIB-DOC-021: the problems of the Assurance Forge review record `record`
+/// against the matrix rows `matrix`.
+fn af_record_problems(record: Option<&str>, matrix: &BTreeSet<String>) -> Vec<String> {
+    let Some(text) = record else {
+        return vec![format!("{AF_RECORD}: missing")];
+    };
+    let mut problems = Vec::new();
+    let words = alphanumeric_words(text);
+    if !words.contains(AF_REQUEST) {
+        problems.push(format!("{AF_RECORD}: does not name request {AF_REQUEST}"));
+    }
+    if !normalised(text).contains(AF_FINDING_COUNT) {
+        problems.push(format!("{AF_RECORD}: does not say {AF_FINDING_COUNT:?}"));
+    }
+    for id in AF_GAP_FINDINGS {
+        if !words.contains(id) {
+            problems.push(format!("{AF_RECORD}: does not name finding {id}"));
+        }
+    }
+    problems.extend(unknown_row_problems(AF_RECORD, text, matrix));
+    problems
+}
+
+#[test]
+fn lib_doc_021_the_assurance_forge_record_is_complete() {
+    let matrix = matrix_row_ids();
+    let gaps: String = AF_GAP_FINDINGS
+        .iter()
+        .map(|id| format!("| {id} | A gap | LIB-SEC-025 |\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let good = format!(
+        "# The first Assurance Forge review, 2026-12-10\n\n\
+         Request R1 of the case gave **82 findings**.\n\n\
+         | Finding | Gap | Row |\n|---|---|---|\n{gaps}"
+    );
+    assert_eq!(
+        af_record_problems(Some(&good), &matrix),
+        Vec::<String>::new(),
+        "LIB-DOC-021: a complete record has no problem"
+    );
+    assert_eq!(
+        af_record_problems(None, &matrix),
+        vec![format!("{AF_RECORD}: missing")],
+        "LIB-DOC-021: a missing record must be reported"
+    );
+    for (what, text) in [
+        ("no request", good.replace("Request R1", "Request R12")),
+        ("no count", good.replace("82 findings", "many findings")),
+        ("another count", good.replace("82 findings", "81 findings")),
+        ("a gap finding missing", good.replace("| F77 |", "| F770 |")),
+        (
+            "a row id the matrix does not hold",
+            good.replace(
+                "| F43 | A gap | LIB-SEC-025 |",
+                "| F43 | A gap | LIB-SEC-999 |",
+            ),
+        ),
+    ] {
+        assert_eq!(
+            af_record_problems(Some(&text), &matrix).len(),
+            1,
+            "LIB-DOC-021: {what} must be reported once: {:#?}",
+            af_record_problems(Some(&text), &matrix)
+        );
+    }
+    let problems = af_record_problems(read_optional(AF_RECORD).as_deref(), &matrix);
+    assert!(
+        problems.is_empty(),
+        "LIB-DOC-021: {AF_RECORD} must exist, name request {AF_REQUEST} and say \
+         {AF_FINDING_COUNT:?}, name each of {AF_GAP_FINDINGS:?}, and cite only rows the matrix \
+         holds. Found: {problems:#?}"
+    );
+}
+
+/// LIB-DOC-026: the start of the heading of the record's section on request
+/// R2; the heading may go on, as `## Review R2, 2026-12-11`.
+const AF_R2_HEADING: &str = "## Review R2";
+
+/// LIB-DOC-026: the start of the heading, inside the R2 section, of the
+/// subsection on how the findings were worked.
+const AF_R2_WORKED_HEADING: &str = "### How the findings were worked";
+
+/// LIB-DOC-026: the count of R2's new findings, normalised.
+const AF_R2_COUNT: &str = "37 new findings";
+
+/// LIB-DOC-026: R2's new findings, F83 to F119.
+const AF_R2_FINDINGS: std::ops::RangeInclusive<u32> = 83..=119;
+
+/// LIB-DOC-026: the R1 findings R2 cited again.
+const AF_R2_CITED_R1: [&str; 12] = [
+    "F12", "F19", "F29", "F31", "F37", "F39", "F41", "F51", "F52", "F63", "F66", "F69",
+];
+
+/// LIB-DOC-026: the security evidence index.
+const SECURITY_INDEX: &str = "docs/security/README.md";
+
+/// LIB-DOC-026: the index's section on how the security case is kept.
+const CASE_KEPT_HEADING: &str = "## How the security case is kept";
+
+/// Whether the heading line `line` is `heading` or goes on after it with a
+/// character that is not a letter or a digit.
+fn heading_starts(line: &str, heading: &str) -> bool {
+    line.trim_end()
+        .strip_prefix(heading)
+        .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric()))
+}
+
+/// The text of the first section of `text` whose heading starts as
+/// `heading` does (see [`heading_starts`]): its lines up to the next heading
+/// of the same or a higher level, outside code fences.
+fn section_starting(text: &str, heading: &str) -> Option<String> {
+    let level = heading.chars().take_while(|&c| c == '#').count();
+    let mut in_fence = false;
+    let mut inside = false;
+    let mut found = false;
+    let mut out = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let fence_line = trimmed.starts_with("```") || trimmed.starts_with("~~~");
+        let hashes = line.chars().take_while(|&c| c == '#').count();
+        if !in_fence && !fence_line && hashes > 0 && line[hashes..].starts_with(' ') {
+            if inside && hashes <= level {
+                break;
+            }
+            if !found && heading_starts(line, heading) {
+                inside = true;
+                found = true;
+                continue;
+            }
+        }
+        if fence_line {
+            in_fence = !in_fence;
+        }
+        if inside {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    found.then_some(out)
+}
+
+/// Whether the normalised `text` holds the phrase `phrase` not as the end of
+/// a longer number: `137 new findings` is not `37 new findings`.
+fn has_count(text: &str, phrase: &str) -> bool {
+    text.match_indices(phrase)
+        .any(|(at, _)| !text[..at].ends_with(|c: char| c.is_ascii_digit()))
+}
+
+/// LIB-DOC-026: the problems of the Assurance Forge review record `record`
+/// and of the security evidence index `index` against the matrix rows
+/// `matrix`.
+fn af_r2_problems(
+    record: Option<&str>,
+    index: Option<&str>,
+    matrix: &BTreeSet<String>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    match record {
+        None => problems.push(format!("{AF_RECORD}: missing")),
+        Some(text) => {
+            match section_starting(text, AF_R2_HEADING) {
+                None => problems.push(format!("{AF_RECORD}: no section headed `{AF_R2_HEADING}`")),
+                Some(section) => {
+                    if !has_count(&normalised(&section), AF_R2_COUNT) {
+                        problems.push(format!(
+                            "{AF_RECORD}: the R2 section does not say {AF_R2_COUNT:?}"
+                        ));
+                    }
+                    let words = alphanumeric_words(&section);
+                    for id in AF_R2_FINDINGS.map(|n| format!("F{n}")) {
+                        if !words.contains(id.as_str()) {
+                            problems.push(format!(
+                                "{AF_RECORD}: the R2 section does not name finding {id}"
+                            ));
+                        }
+                    }
+                    for id in AF_R2_CITED_R1 {
+                        if !words.contains(id) {
+                            problems.push(format!(
+                                "{AF_RECORD}: the R2 section does not name R1 finding {id}, \
+                                 which R2 cited"
+                            ));
+                        }
+                    }
+                    if section_starting(&section, AF_R2_WORKED_HEADING).is_none() {
+                        problems.push(format!(
+                            "{AF_RECORD}: the R2 section has no subsection headed \
+                             `{AF_R2_WORKED_HEADING}`"
+                        ));
+                    }
+                }
+            }
+            problems.extend(unknown_row_problems(AF_RECORD, text, matrix));
+        }
+    }
+    let record_name = AF_RECORD.rsplit('/').next().unwrap_or(AF_RECORD);
+    match index.and_then(|text| section_text(text, CASE_KEPT_HEADING)) {
+        None => problems.push(format!(
+            "{SECURITY_INDEX}: no section headed `{CASE_KEPT_HEADING}`"
+        )),
+        Some(section) => {
+            if !link_destinations(&section)
+                .iter()
+                .any(|dest| without_fragment(dest) == record_name)
+            {
+                problems.push(format!(
+                    "{SECURITY_INDEX}: `{CASE_KEPT_HEADING}` does not link {record_name}"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // one table of cases, read top to bottom
+fn lib_doc_026_the_r2_review_is_recorded() {
+    let matrix = matrix_row_ids();
+    let findings: String = AF_R2_FINDINGS
+        .map(|n| format!("| F{n} | Fixed | LIB-SEC-031 |\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let cited = AF_R2_CITED_R1.join(", ");
+    let good = format!(
+        "# Assurance Forge review of the security case, 2026-12-10\n\n\
+         Request R1 gave **82 findings**.\n\n## Findings by guideline\n\nF120 and F7.\n\n\
+         ## Review R2, 2026-12-11\n\n\
+         Request R2 gave **37 new findings** and cited R1 findings {cited} again.\n\n\
+         | Finding | Verdict | Row |\n|---|---|---|\n{findings}\n\
+         ### How the findings were worked\n\n- **Evidence.** Read at the pinned commit.\n\n\
+         ### Settings read\n\nNone.\n\n## Assurance Forge issues\n\nNone.\n"
+    );
+    let index = "# Security evidence\n\n## Review records\n\nNone.\n\n\
+                 ## How the security case is kept\n\n1. Review the case in Assurance Forge.\n\
+                 2. Record it in \
+                 [assurance-forge-review-2026-12-10.md](assurance-forge-review-2026-12-10.md).\n\n\
+                 ## How evidence is kept\n\n- **One finding, one disposition.**\n";
+    assert_eq!(
+        af_r2_problems(Some(&good), Some(index), &matrix),
+        Vec::<String>::new(),
+        "LIB-DOC-026: a complete R2 section and index have no problem"
+    );
+    assert_eq!(
+        af_r2_problems(
+            Some(
+                good.replace("## Review R2, 2026-12-11", "## Review R2")
+                    .as_str()
+            ),
+            Some(
+                index
+                    .replace(
+                        "(assurance-forge-review-2026-12-10.md)",
+                        "(assurance-forge-review-2026-12-10.md#review-r2)"
+                    )
+                    .as_str()
+            ),
+            &matrix
+        ),
+        Vec::<String>::new(),
+        "LIB-DOC-026: the heading may be `## Review R2` alone, and the link may name a section"
+    );
+    assert_eq!(
+        af_r2_problems(None, Some(index), &matrix),
+        vec![format!("{AF_RECORD}: missing")],
+        "LIB-DOC-026: a missing record must be reported"
+    );
+    let moved = good
+        .replace("| F119 | Fixed | LIB-SEC-031 |\n", "")
+        .replace(
+            "## Assurance Forge issues\n\nNone.",
+            "## Assurance Forge issues\n\nF119.",
+        );
+    for (what, record, index_text, marker) in [
+        (
+            "no R2 section",
+            good.replace("## Review R2, 2026-12-11", "## Review R3, 2026-12-11"),
+            index.to_owned(),
+            AF_R2_HEADING,
+        ),
+        (
+            "an R20 section only",
+            good.replace("## Review R2, 2026-12-11", "## Review R20"),
+            index.to_owned(),
+            AF_R2_HEADING,
+        ),
+        (
+            "the R2 section one level down",
+            good.replace("## Review R2, 2026-12-11", "### Review R2, 2026-12-11"),
+            index.to_owned(),
+            AF_R2_HEADING,
+        ),
+        (
+            "no count",
+            good.replace("37 new findings", "new findings"),
+            index.to_owned(),
+            AF_R2_COUNT,
+        ),
+        (
+            "another count",
+            good.replace("37 new findings", "137 new findings"),
+            index.to_owned(),
+            AF_R2_COUNT,
+        ),
+        (
+            "a new finding missing",
+            good.replace("| F101 |", "| F1010 |"),
+            index.to_owned(),
+            "F101",
+        ),
+        (
+            "a new finding named only outside the section",
+            moved,
+            index.to_owned(),
+            "F119",
+        ),
+        (
+            "a cited R1 finding missing",
+            good.replace("F63, ", ""),
+            index.to_owned(),
+            "F63",
+        ),
+        (
+            "a row id the matrix does not hold",
+            good.replace(
+                "| F90 | Fixed | LIB-SEC-031 |",
+                "| F90 | Fixed | LIB-SEC-999 |",
+            ),
+            index.to_owned(),
+            "LIB-SEC-999",
+        ),
+        (
+            "no subsection on how the findings were worked",
+            good.replace("### How the findings were worked", "### Evidence"),
+            index.to_owned(),
+            AF_R2_WORKED_HEADING,
+        ),
+        (
+            "the worked subsection outside the R2 section",
+            good.replace(
+                "### How the findings were worked\n\n- **Evidence.** Read at the pinned \
+                 commit.\n\n",
+                "",
+            )
+            .replace(
+                "## Assurance Forge issues\n\nNone.\n",
+                "## Assurance Forge issues\n\nNone.\n\n### How the findings were worked\n\n\
+                 - **Evidence.** Read.\n",
+            ),
+            index.to_owned(),
+            AF_R2_WORKED_HEADING,
+        ),
+        (
+            "no section on how the case is kept",
+            good.clone(),
+            index.replace(CASE_KEPT_HEADING, "## The case"),
+            CASE_KEPT_HEADING,
+        ),
+        (
+            "no link to the record",
+            good.clone(),
+            index.replace(
+                "[assurance-forge-review-2026-12-10.md](assurance-forge-review-2026-12-10.md)",
+                "the record",
+            ),
+            "does not link",
+        ),
+        (
+            "the link only outside the section",
+            good.clone(),
+            index
+                .replace(
+                    "[assurance-forge-review-2026-12-10.md](assurance-forge-review-2026-12-10.md)",
+                    "the record",
+                )
+                .replace(
+                    "## Review records\n\nNone.",
+                    "## Review records\n\n\
+                     [assurance-forge-review-2026-12-10.md](assurance-forge-review-2026-12-10.md)",
+                ),
+            "does not link",
+        ),
+    ] {
+        assert!(
+            record != good || index_text != index,
+            "LIB-DOC-026: the mutation \"{what}\" must change the record or the index"
+        );
+        let problems = af_r2_problems(Some(&record), Some(&index_text), &matrix);
+        assert!(
+            problems.len() == 1 && problems[0].contains(marker),
+            "LIB-DOC-026: {what} must be reported once, naming `{marker}`; found {problems:#?}"
+        );
+    }
+    let problems = af_r2_problems(
+        read_optional(AF_RECORD).as_deref(),
+        read_optional(SECURITY_INDEX).as_deref(),
+        &matrix,
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-DOC-026: {AF_RECORD} must have a section headed `{AF_R2_HEADING}` that says \
+         {AF_R2_COUNT:?}, names F83 to F119 and the R1 findings {AF_R2_CITED_R1:?}, and has a \
+         subsection `{AF_R2_WORKED_HEADING}`; the record cites only rows the matrix holds; and \
+         {SECURITY_INDEX} has `{CASE_KEPT_HEADING}` linking the record. Found: {problems:#?}"
     );
 }

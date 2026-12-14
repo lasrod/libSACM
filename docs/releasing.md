@@ -52,6 +52,11 @@ revoked.
 
 ## Steps
 
+**A minor release (X.Y.0) needs a security review first:** of the changes since the last
+review, recorded under `docs/security/` as `review-2026-12-10.md` is, with the threat model
+updated for what it finds. A change that adds a public input path, a new way for untrusted
+bytes or values to enter the library or the CLI, needs one too, before it is released.
+
 ### 1. Bump the version
 
 In the root `Cargo.toml`, set the same version in both places:
@@ -133,7 +138,9 @@ change, change `REQUIRED_CHECKS` in `release.yml`, [GOVERNANCE.md](../GOVERNANCE
 
 On `main`, once `git log -1` shows the merge of the release pull request (if anything was
 merged after it, stop and start again from step 1). If the go comes on a later day than the
-step 4 merge, re-date the CHANGELOG section in a new release PR first.
+step 4 merge, re-date the CHANGELOG section in a new release PR first. Wait until `main`'s
+CI on that merge commit is green: `semver checks` compares against the highest tag, so a tag
+pushed earlier makes it compare against a version not yet on crates.io (follow-up).
 
 ```sh
 git switch main && git pull

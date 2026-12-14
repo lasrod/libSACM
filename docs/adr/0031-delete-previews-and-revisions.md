@@ -64,7 +64,7 @@ SACM 2.3 is silent on editing, so the assurance-forge C++ library's design is th
   above the counter (ADR 0019). libSACM makes no promise that a freed id is never used again.
   A caller may give it with `with_id`, and a freed id the caller gave, if above the counter,
   may be generated later. An application that needs ids unique across its history gives its
-  own (the maintainer, 2026-11-15).
+  own (the maintainer, 2026-11-15), or reserves them again after each restore (LIB-EDIT-030).
 
 ### Preview and revision
 
@@ -90,6 +90,7 @@ SACM 2.3 is silent on editing, so the assurance-forge C++ library's design is th
     edit, even one that changes nothing.
   - `Clone` copies the revision, and a refusal keeps it.
   - `==` ignores it (ADR 0020).
+  - A `Document::reserve_ids` that reserves a new id renews it too (ADR 0019 amendment 6).
 - **serde** (ADR 0030):
   - `DeleteElement`'s three policy keys may be omitted on input, and they default to reject.
     Policy values are their variant names.

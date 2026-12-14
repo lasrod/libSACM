@@ -199,11 +199,13 @@
 //!
 //! - **Ask first.** [`preview`](fn@preview) lists the references to deleted elements, which the
 //!   delete removes, as [`DanglingReference`]s.
-//! - **The counter is not rewound.** The next generated id is still the smallest unused
-//!   number above the per-kind counter, so generation stays deterministic.
+//! - **The counter is not rewound.** The next generated id is still the smallest number
+//!   above the per-kind counter whose id is free and not reserved, so generation stays
+//!   deterministic.
 //! - **A freed id may be used again.** A caller may give it with `with_id`, and a freed
 //!   id the caller gave may be generated later. An application that needs ids unique
-//!   across its history gives its own.
+//!   across its history gives its own, or reserves the ids it has used
+//!   ([`Document::reserve_ids`]).
 //!
 //! # Discarding preserved content
 //!
@@ -250,8 +252,10 @@
 //!
 //! - **Captures its source elements when it is built.** An id the source lacks is
 //!   [`EditError::ElementNotFound`] from [`CopyElements::new`] or [`CopyElements::root`].
-//! - **Keeps an id** that is an `NCName` free in the target. Otherwise the copy gets a
-//!   generated id that avoids every id the copy keeps or names.
+//! - **Keeps an id** that is an `NCName` free in the target, and not reserved when the copy
+//!   is [`CopyElements::avoiding_reserved`]. Otherwise the copy gets a generated id that
+//!   avoids every id the copy keeps or names and every reserved id
+//!   ([`Document::reserve_ids`]).
 //! - **Rewrites references to copied elements,** which name the copy. Every other
 //!   reference is kept as written, so it must resolve in the target.
 //! - **Reports** [`Mutation::created_ids`], which pair with
@@ -282,8 +286,11 @@
 //! - **A restored copy is the document before the change.** It is `==` to it and writes
 //!   the same XMI, preserved content included.
 //! - **Ids may repeat.** The copy has its revision and its generated-id counters, so the
-//!   next create may generate the id an undone create had. An application that needs
-//!   ids unique across its history gives its own.
+//!   next create may generate the id an undone create had. To prevent it, give your own ids,
+//!   or reserve the ids the application has recorded ([`Document::reserve_ids`]) again after
+//!   each restore.
+//! - **Reservations.** A copy holds only the reservations made before it was taken. A
+//!   reservation renews the revision, so a preview taken before it no longer applies.
 //! - **Previews.** A preview taken before an undone change applies again after the undo.
 //! - **Cost.** A clone shares everything with the document, and an edit copies only what
 //!   it changes. So a step holds what its call changed (the elements it edits, adds or
@@ -376,11 +383,14 @@
 //!   id is not in use, given by a caller or read from a file, and that no reference
 //!   names. So a reference that names no element never comes to name the new one by
 //!   accident (ADR 0026).
+//! - **Reserved ids** ([`Document::reserve_ids`]) are skipped too, by creates and copies. A
+//!   caller id may still name one, and a copy keeps one that is free in the target unless it
+//!   is [`CopyElements::avoiding_reserved`].
 //! - **The counter** advances only when an operation succeeds with a generated id; a
 //!   caller id does not move it.
 //! - **Deterministic:** the same operations, applied to documents built or read
-//!   the same way, give the same ids; a clone generates the same ids as its
-//!   original.
+//!   the same way and with the same reserved ids, give the same ids; a clone
+//!   generates the same ids as its original.
 //!
 //! Ids read from a file are kept exactly as read; only new ids are checked.
 //!
@@ -645,7 +655,7 @@ use plan::{Features, Outcome, Plan};
 /// |---|---|---|
 /// | 1. under a parent: the parent is in the target | [`EditError::ParentNotFound`] | SACM-CMD-001 |
 /// | 2. each top, in list order: the parent's class can hold it, and it keeps no `xmi:type` or `xsi:type` as preserved content, which only a root can carry (LIB-COMPAT-019); for the roots, it is a package | [`EditError::InvalidParent`], [`EditError::KeptRootType`] (the source id), [`EditError::InvalidRoot`] (the source id) | SACM-CMD-005 |
-/// | 3. each copied element, in pre-order: its preserved content's and XMI metadata's ids are free, and neither names an id the copy changes or drops | [`EditError::DuplicateId`] | SACM-CMD-004 |
+/// | 3. each copied element, in pre-order: its preserved content's and XMI metadata's ids are free (reservations do not count), and neither names an id the copy changes or drops, a reserved one included under [`CopyElements::avoiding_reserved`] | [`EditError::DuplicateId`] | SACM-CMD-004 |
 /// | 4. each copied element, in pre-order, each end in [`ReferenceEnd::ALL`](crate::model::ReferenceEnd::ALL) order: it holds the distinct ids it needs, such as an interface's `implements` and a binding's two participants (ADR 0039 D3) | [`EditError::TooFewReferences`] | SACM-MULT-001 |
 /// | 5. every reference, in the same order: it names an element of the target or a copy | [`EditError::ReferenceNotFound`] | SACM-CMD-001 |
 /// | 6. every reference, in the same order: it names an element of a kind its end admits | [`EditError::WrongReferenceType`] | SACM-REF-002 |

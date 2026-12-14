@@ -50,10 +50,10 @@ jobs:
         run: mkdir -p "fuzz/corpus/$TARGET"
       - name: Fuzz xmi_read for 20 minutes
         if: matrix.target == 'xmi_read'
-        run: cargo +nightly-2026-11-25 fuzz run xmi_read "$GITHUB_WORKSPACE/fuzz/corpus/xmi_read" "$GITHUB_WORKSPACE/crates/sacm/tests/data" "$GITHUB_WORKSPACE/crates/sacm-cli/tests/data" -- "-dict=$GITHUB_WORKSPACE/fuzz/xmi.dict" -max_total_time=1200 -max_len=65536 -timeout=10 -rss_limit_mb=2048
+        run: cargo +nightly-2026-11-25 fuzz run xmi_read --debug-assertions "$GITHUB_WORKSPACE/fuzz/corpus/xmi_read" "$GITHUB_WORKSPACE/crates/sacm/tests/data" "$GITHUB_WORKSPACE/crates/sacm-cli/tests/data" -- "-dict=$GITHUB_WORKSPACE/fuzz/xmi.dict" -max_total_time=1200 -max_len=65536 -timeout=10 -rss_limit_mb=2048
       - name: Fuzz serde_records for 20 minutes
         if: matrix.target == 'serde_records'
-        run: cargo +nightly-2026-11-25 fuzz run serde_records "$GITHUB_WORKSPACE/fuzz/corpus/serde_records" "$GITHUB_WORKSPACE/crates/sacm/tests/data/golden/serde" -- -max_total_time=1200 -max_len=16384 -timeout=10 -rss_limit_mb=2048
+        run: cargo +nightly-2026-11-25 fuzz run serde_records --debug-assertions "$GITHUB_WORKSPACE/fuzz/corpus/serde_records" "$GITHUB_WORKSPACE/crates/sacm/tests/data/golden/serde" -- -max_total_time=1200 -max_len=16384 -timeout=10 -rss_limit_mb=2048
       - name: Save the corpus
         if: ${{ !cancelled() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -75,6 +75,8 @@ jobs:
       PROPTEST_CASES: "4096"
       # A new seed each run; the run number reproduces a failure locally.
       PROPTEST_RNG_SEED: ${{ github.run_number }}
+      # LIB-QA-044: release mode wraps on overflow; the property tests must catch it.
+      CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

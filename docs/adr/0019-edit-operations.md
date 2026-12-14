@@ -219,3 +219,61 @@ save), applied by the lead.
   brings from a source a strict write refuses stays a documented limit.
 
 *Amendment 5 status: accepted (the lead, 2026-11-28, under the maintainer's direction of 2026-11-27).*
+
+## Amendment 6 (2026-12-12): reserved ids (slice 0128; LIB-EDIT-030)
+
+lasrod/libSACM#179. An application that names elements by id outside the document needs a
+generated id never to repeat one it recorded. Undo restores earlier counters, and a read
+starts them again (ADR 0031: freed ids may be used again). XMI 2.5.1 §7.6.1 leaves the
+algorithm to the tool (said of deriving `xmi:id` from an `isId` property; the standard says
+nothing else on how ids are chosen).
+
+- **API.** `Document::reserve_ids(ids)` adds to a reserved set: cumulative, any id, no
+  un-reserve. `Document::is_id_reserved(id)` answers for one id.
+- **Generation only.** Creates and copies skip a reserved id as they skip one that is not
+  free. The search bound adds the reserved count. The counter still becomes the `n` used,
+  and reserved ids passed over do not move it. `is_id_free` is unchanged: a create
+  `with_id` may give a reserved id, and a copy keeps a reserved original id free in the
+  target. A caller may set an id that was used before and is free now (the maintainer,
+  2026-12-12).
+- **Part of the value, not of the content.** `Clone` copies the set (shared until written).
+  Compare ignores it (ADR 0020). XMI neither writes nor reads it. The caller reserves again
+  after a read or a restore.
+- **Revision (amends ADR 0031).** Reserving an id not reserved before renews the revision,
+  so a preview never applies with an id other than the one it showed. Reserving nothing
+  new keeps the revision.
+- **Not covered.** Ids a tolerant read generates for elements without an `xmi:id` come
+  before any reservation. The read is deterministic.
+- **Determinism (D-ID).** Generation depends on the ids held, the counter and the reserved
+  set, not on the order in which ids were reserved.
+
+*Amendment 6 status: accepted (the maintainer, 2026-12-12; released in 0.7.2).*
+
+## Amendment 7 (2026-12-12): copies that avoid reserved ids (slice 0129; LIB-EDIT-031)
+
+lasrod/libSACM#183. Assurance Forge reserves the ids of counter goals a review names. Using a
+pattern copies it with `CopyElements`, and a pattern element whose id is reserved kept it
+(amendment 6), so the review read the pattern's node as its counter goal
+(lasrod/assurance-forge#1136). SACM is silent, and XMI 2.5.1 §7.6.1 requires only that an
+`xmi:id` be unique within its file.
+
+- **API.** `CopyElements::avoiding_reserved(self) -> Self`, a consuming builder. The operation
+  value carries it, so `check`, `preview`, `apply_preview` and batches honour it, and `==`
+  tells a copy with it from one without. Like the copy, it is not serialized (ADR 0030
+  amendment 2).
+- **A reserved id counts as taken.** With it, a copy keeps an element's or a part's id only
+  when it is an `NCName`, free in the target and not reserved. A copied element whose id is
+  reserved gets a generated id, and references within the copy name it. A name, `content`,
+  `key`, `location` or `value` whose `xmi:id` is reserved is copied without one.
+- **Preserved content and XMI metadata keep their rule** (ADR 0042 D5, D6). Their ids are
+  copied verbatim and must be free; a reservation does not count, since they cannot be
+  renamed and counting it would only refuse. A reference in them to an id the copy changes or
+  drops, a reserved one included, refuses the copy with `DuplicateId` (SACM-CMD-004).
+- **Default unchanged.** Without it a copy keeps a reserved id that is free in the target, so
+  cut and paste keeps an element's id. Amendment 6 holds otherwise.
+- **Determinism (D-ID).** The ids depend on the target, the copy and the reserved set, not on
+  the order in which ids were reserved.
+- **Semver.** Additive: a new method, and a private field of a struct whose fields are all
+  private.
+
+*Amendment 7 status: accepted (the maintainer, 2026-12-12; released in 0.7.3).*

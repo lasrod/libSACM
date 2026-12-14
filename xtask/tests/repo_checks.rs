@@ -2398,16 +2398,16 @@ const FUZZ_NIGHTLY: &str = "nightly-2026-11-25";
 const FUZZ_INSTALL: &str = "cargo +nightly-2026-11-25 install cargo-fuzz --locked --version 0.13.2";
 
 /// The smoke run of the `xmi_read` target on a pull request.
-const FUZZ_SMOKE_XMI: &str = "cargo +nightly-2026-11-25 fuzz run xmi_read \"$GITHUB_WORKSPACE/fuzz/corpus/xmi_read\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data\" \"$GITHUB_WORKSPACE/crates/sacm-cli/tests/data\" -- \"-dict=$GITHUB_WORKSPACE/fuzz/xmi.dict\" -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048";
+const FUZZ_SMOKE_XMI: &str = "cargo +nightly-2026-11-25 fuzz run xmi_read --debug-assertions \"$GITHUB_WORKSPACE/fuzz/corpus/xmi_read\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data\" \"$GITHUB_WORKSPACE/crates/sacm-cli/tests/data\" -- \"-dict=$GITHUB_WORKSPACE/fuzz/xmi.dict\" -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048";
 
 /// The smoke run of the `serde_records` target on a pull request.
-const FUZZ_SMOKE_SERDE: &str = "cargo +nightly-2026-11-25 fuzz run serde_records \"$GITHUB_WORKSPACE/fuzz/corpus/serde_records\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data/golden/serde\" -- -max_total_time=30 -max_len=16384 -timeout=10 -rss_limit_mb=2048";
+const FUZZ_SMOKE_SERDE: &str = "cargo +nightly-2026-11-25 fuzz run serde_records --debug-assertions \"$GITHUB_WORKSPACE/fuzz/corpus/serde_records\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data/golden/serde\" -- -max_total_time=30 -max_len=16384 -timeout=10 -rss_limit_mb=2048";
 
 /// The weekly 20-minute run of the `xmi_read` target in `fuzz.yml`.
-const FUZZ_WEEKLY_XMI: &str = "cargo +nightly-2026-11-25 fuzz run xmi_read \"$GITHUB_WORKSPACE/fuzz/corpus/xmi_read\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data\" \"$GITHUB_WORKSPACE/crates/sacm-cli/tests/data\" -- \"-dict=$GITHUB_WORKSPACE/fuzz/xmi.dict\" -max_total_time=1200 -max_len=65536 -timeout=10 -rss_limit_mb=2048";
+const FUZZ_WEEKLY_XMI: &str = "cargo +nightly-2026-11-25 fuzz run xmi_read --debug-assertions \"$GITHUB_WORKSPACE/fuzz/corpus/xmi_read\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data\" \"$GITHUB_WORKSPACE/crates/sacm-cli/tests/data\" -- \"-dict=$GITHUB_WORKSPACE/fuzz/xmi.dict\" -max_total_time=1200 -max_len=65536 -timeout=10 -rss_limit_mb=2048";
 
 /// The weekly 20-minute run of the `serde_records` target in `fuzz.yml`.
-const FUZZ_WEEKLY_SERDE: &str = "cargo +nightly-2026-11-25 fuzz run serde_records \"$GITHUB_WORKSPACE/fuzz/corpus/serde_records\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data/golden/serde\" -- -max_total_time=1200 -max_len=16384 -timeout=10 -rss_limit_mb=2048";
+const FUZZ_WEEKLY_SERDE: &str = "cargo +nightly-2026-11-25 fuzz run serde_records --debug-assertions \"$GITHUB_WORKSPACE/fuzz/corpus/serde_records\" \"$GITHUB_WORKSPACE/crates/sacm/tests/data/golden/serde\" -- -max_total_time=1200 -max_len=16384 -timeout=10 -rss_limit_mb=2048";
 
 /// The coverage threshold, which is empty (report only) until the
 /// maintainer sets one; the report fails below it once set.

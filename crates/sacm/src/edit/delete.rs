@@ -83,7 +83,8 @@ use crate::model::{
 ///   number above the per-kind counter, so generation stays deterministic.
 /// - **A freed id may be used again.** A caller may give it with `with_id`, and a freed
 ///   id the caller gave may be generated later. An application that needs ids unique
-///   across its history gives its own.
+///   across its history gives its own, or reserves the ids it has used
+///   ([`Document::reserve_ids`]).
 ///
 /// # Examples
 ///
