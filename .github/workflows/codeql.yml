@@ -40,8 +40,13 @@ jobs:
           build-mode: none
           queries: security-extended
           # LIB-QA-041: command-line arguments and the files read are taint sources too.
+          # LIB-QA-045: the test folders are not scanned: they are not shipped, and they
+          # run in CI with a read-only token.
           config: |
             threat-models: local
+            paths-ignore:
+              - crates/*/tests/**
+              - xtask/tests/**
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}

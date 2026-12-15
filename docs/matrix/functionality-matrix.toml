@@ -11834,11 +11834,43 @@ id = "LIB-QA-043"
 area = "QA"
 milestone = "M11"
 title = "The CodeQL alerts local sources raised on main are dispositioned"
-requirement = "Every open CodeQL alert on `main` raised since LIB-QA-041 turned on local sources (95 path-injection and 5 log-injection alerts at slice 0127; on 2026-12-11, 243 open: 195 path injection, 41 unsafe deserialization, 5 log injection and 2 command-line injection, in tests, xtask and .claude/hooks, and 2 in a `#[cfg(test)]` module of `crates/sacm/src/validation/metadata.rs`) is fixed or dismissed in GitHub with its reason; a record under `docs/security/` gives each query's disposition and count, and no alert is in a file `cargo package -p sacm` or `-p sacm-cli` ships."
-source = "docs/follow-ups.md (slice 0127, LIB-QA-041); LIB-QA-041"
+requirement = "Every CodeQL alert open on `main` on 2026-12-15, raised since LIB-QA-041 turned on local sources (243: 195 path injection, 41 unsafe deserialization, 5 log injection and 2 command-line injection), is fixed or dismissed in GitHub with its reason. A record under `docs/security/` lists each alert by number in one group of query and place, with the group's count, its GitHub dismissal reason and why no untrusted input reaches it; the counts add up to 243, and `docs/security/README.md` links the record. No open CodeQL alert is in code that a build of `sacm` or `sacm-cli` compiles: the two in the `#[cfg(test)]` module of `crates/sacm/src/validation/metadata.rs` are test code, dismissed as used in tests."
+source = "docs/follow-ups.md (slice 0127, LIB-QA-041); LIB-QA-041; the maintainer, 2026-12-15: dismiss all 243 with the reasons given (tests as used in tests; xtask and the agent write guard as false positives, their inputs set by the developer or CI)"
 kind = "quality"
-status = "planned"
+status = "verified"
+verification = "docs/verification/0130-codeql-alerts.md"
 depends_on = ["LIB-QA-041"]
+code = ["docs/security/codeql-alerts-2026-12-15.md", "docs/security/README.md", "docs/security/evidence.md"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_043_the_codeql_record_gives_each_alert_one_disposition",
+  "xtask/tests/supply_chain.rs::lib_qa_043_the_check_reports_each_defect_of_the_record",
+]
+acceptance = [
+  "A test named for this row reads the record and fails if an alert number appears twice or in no group, if a group's stated count differs from its numbers, if the counts do not add up to 243, if a group has no GitHub dismissal reason (`used in tests`, `false positive` or `won't fix`) or no reason why no untrusted input reaches it, or if `docs/security/README.md` does not link the record; control cases show it catches each.",
+  "Every alert the record lists is dismissed in GitHub with its group's reason and a comment naming the record (checked by the verifier with `gh api`).",
+]
+
+[[row]]
+id = "LIB-QA-045"
+area = "QA"
+milestone = "M11"
+title = "CodeQL does not scan the test folders"
+requirement = "`.github/workflows/codeql.yml` sets `paths-ignore` to the integration-test folders, `crates/*/tests/**` and `xtask/tests/**`, and to nothing else, so a test that reads fixtures or makes temporary folders raises no alert that the code-scanning ruleset would block a merge on. The library, the CLI, xtask's sources, the hooks and the workflows are scanned as before, with local sources (LIB-QA-041). `docs/threat-model.md` says the test folders are not scanned and why: they are not shipped, and they run in CI with a read-only token."
+source = "the maintainer, 2026-12-15 (\"Skip test folders\"); LIB-QA-043 (214 of the 243 alerts were in the test folders); LIB-QA-041; GitHub docs, CodeQL configuration, `paths-ignore`"
+kind = "quality"
+status = "verified"
+verification = "docs/verification/0130-codeql-alerts.md"
+depends_on = ["LIB-QA-041"]
+code = [".github/workflows/codeql.yml", "docs/threat-model.md"]
+tests = [
+  "xtask/tests/supply_chain.rs::lib_qa_045_codeql_skips_only_the_test_folders",
+  "xtask/tests/supply_chain.rs::lib_qa_045_the_check_reports_a_wrong_paths_ignore",
+]
+acceptance = [
+  "A test named for this row fails if `codeql.yml`'s config has no `paths-ignore`, if it lacks `crates/*/tests/**` or `xtask/tests/**`, or if it names any other path; control cases show it catches each.",
+  "`docs/threat-model.md`'s static analysis row says the test folders are not scanned and why; the same test checks the sentence.",
+  "The slice's pull request shows the three `Analyze` checks pass, and its Rust analysis reports no result in a test folder (checked by the verifier with `gh api`)."
+]
 
 [[row]]
 id = "LIB-SEC-029"

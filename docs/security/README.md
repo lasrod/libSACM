@@ -8,6 +8,7 @@ Where to find what libSACM claims about security, and the evidence for each clai
 | How do I report a vulnerability? | [SECURITY.md](../../SECURITY.md) |
 | How do I verify a release? | [threat-model.md](../threat-model.md), "Verifying a release" |
 | What has been reviewed, and what was found? | The review records below |
+| Why were the CodeQL alerts on `main` dismissed? | [codeql-alerts-2026-12-15.md](codeql-alerts-2026-12-15.md) |
 | Which OWASP guidance is met, not applicable or still open? | [owasp.md](owasp.md) |
 | What does libSACM answer to the OpenSSF Best Practices criteria? | [openssf-best-practices.md](openssf-best-practices.md) |
 | Which requirement covers a defence, and is it verified? | The rows the [threat model](../threat-model.md) and [owasp.md](owasp.md) cite, in the [functionality matrix](../matrix/functionality-matrix.md) |

@@ -43,6 +43,11 @@
 //!   accepts under `## Residual risk`.
 //! - LIB-QA-044: every release-mode `cargo test` in a workflow has overflow
 //!   checks on, and every `cargo fuzz run` passes `--debug-assertions`.
+//! - LIB-QA-043: the record of the code-scanning alerts on `main` gives each alert
+//!   one group, with its count, GitHub reason and why no untrusted input
+//!   reaches it, and `docs/security/README.md` links it (slice 0130).
+//! - LIB-QA-045: `codeql.yml` skips the test folders and nothing else, and
+//!   the threat model says so.
 //!
 //! The checks read the YAML line by line, as `repo_checks.rs` does. The
 //! LIB-QA-020 checks are also pinned by synthetic text; nothing on disk is changed.
@@ -4203,6 +4208,930 @@ fn lib_qa_041_codeql_models_local_sources() {
         "LIB-QA-041: {CODEQL}'s init step must give CodeQL a configuration (`config:`, or a \
          file named by `config-file:`) with `threat-models: local`, so that command-line \
          arguments and files read are taint sources. Found: {problems:#?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-043: one disposition for each CodeQL alert on main (slice 0130)
+// ---------------------------------------------------------------------------
+
+/// The record of the code-scanning alerts open on `main` on 2026-12-15.
+const CODEQL_RECORD: &str = "docs/security/codeql-alerts-2026-12-15.md";
+
+/// Its file name, as `docs/security/README.md` links it.
+const CODEQL_RECORD_NAME: &str = "codeql-alerts-2026-12-15.md";
+
+/// How many alerts were open: the record's groups list this many.
+const CODEQL_ALERTS: usize = 243;
+
+/// The header of the record's table of groups.
+const CODEQL_RECORD_HEADER: [&str; 5] = ["Group", "Query", "Where", "Count", "GitHub reason"];
+
+/// The reasons GitHub offers for dismissing a code-scanning alert.
+const DISMISSAL_REASONS: [&str; 3] = ["used in tests", "false positive", "won't fix"];
+
+/// The label of the line that says why no untrusted input reaches a group.
+const WHY_NOT_REACHED: &str = "**Why no untrusted input reaches it:**";
+
+/// The start of the line that lists a group's alerts: `**Alerts (N):** 1, 2`.
+const ALERTS_LINE: &str = "**Alerts (";
+
+/// The `## <group>: <title>` sections of `record`: each group with the lines
+/// under its heading. A `##` heading without `:` is no group, and ends the
+/// section before it.
+fn group_sections(record: &str) -> Vec<(String, Vec<&str>)> {
+    let mut sections: Vec<(String, Vec<&str>)> = Vec::new();
+    let mut in_group = false;
+    for line in record.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            in_group = match heading.split_once(':') {
+                Some((group, _)) => {
+                    sections.push((group.trim().to_owned(), Vec::new()));
+                    true
+                }
+                None => false,
+            };
+        } else if in_group {
+            if let Some((_, lines)) = sections.last_mut() {
+                lines.push(line);
+            }
+        }
+    }
+    sections
+}
+
+/// A group section's `**Alerts (N):**` line: the stated `N` and the items
+/// of its list; `None` without that line.
+fn group_alerts(lines: &[&str]) -> Option<(String, Vec<String>)> {
+    let rest = lines
+        .iter()
+        .find_map(|line| line.trim().strip_prefix(ALERTS_LINE))?;
+    let (stated, list) = rest.split_once("):**")?;
+    let items = list
+        .split(',')
+        .map(|item| item.trim().to_owned())
+        .filter(|item| !item.is_empty())
+        .collect();
+    Some((stated.trim().to_owned(), items))
+}
+
+/// LIB-QA-043: the problems of the record's group `sections`, added to
+/// `problems`: a section that does not say why no untrusted input reaches its
+/// alerts, a list that is not of alert numbers or not of its stated length, an
+/// alert listed twice, and a total other than [`CODEQL_ALERTS`]. Returns how
+/// many alerts each group lists.
+fn section_problems<'a>(
+    sections: &'a [(String, Vec<&str>)],
+    problems: &mut Vec<String>,
+) -> BTreeMap<&'a str, usize> {
+    let mut listed: BTreeMap<u64, Vec<&str>> = BTreeMap::new();
+    let mut listed_count = 0usize;
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for (group, lines) in sections {
+        let why = lines
+            .iter()
+            .find_map(|line| line.trim().strip_prefix(WHY_NOT_REACHED))
+            .map(str::trim);
+        require(
+            problems,
+            why.is_some_and(|why| !why.is_empty()),
+            format!(
+                "{group}: its section must say, after `{WHY_NOT_REACHED}`, why no untrusted \
+                 input reaches its alerts"
+            ),
+        );
+        let Some((stated, items)) = group_alerts(lines) else {
+            problems.push(format!(
+                "{group}: its section has no `**Alerts (N):**` line"
+            ));
+            continue;
+        };
+        for item in &items {
+            match item.parse::<u64>() {
+                Ok(number) if number > 0 => listed.entry(number).or_default().push(group),
+                _ => problems.push(format!("{group}: `{item}` is not an alert number")),
+            }
+        }
+        listed_count += items.len();
+        counts.insert(group, items.len());
+        require(
+            problems,
+            stated == items.len().to_string(),
+            format!(
+                "{group}: its section says `Alerts ({stated})`, but lists {} alerts",
+                items.len()
+            ),
+        );
+    }
+    for (number, in_groups) in &listed {
+        require(
+            problems,
+            in_groups.len() == 1,
+            format!(
+                "alert `{number}` is listed {} times: {}",
+                in_groups.len(),
+                in_groups.join(", ")
+            ),
+        );
+    }
+    require(
+        problems,
+        listed_count == CODEQL_ALERTS,
+        format!(
+            "{CODEQL_RECORD_NAME}: the groups list {listed_count} alerts, so the counts do not \
+             add up to {CODEQL_ALERTS}"
+        ),
+    );
+    counts
+}
+
+/// LIB-QA-043: what is wrong with the code-scanning alert record `record`.
+///
+/// - Its first table has the header [`CODEQL_RECORD_HEADER`], one row per
+///   group, naming the query and where, with a reason of
+///   [`DISMISSAL_REASONS`], and one `Total` row that says [`CODEQL_ALERTS`].
+/// - Each group row has one `## <group>:` section, and each such section a
+///   row.
+/// - Each section says why no untrusted input reaches its alerts, and lists
+///   them on its `**Alerts (N):**` line; `N` and the table's count equal the
+///   number listed.
+/// - No alert number is listed twice, and the groups list
+///   [`CODEQL_ALERTS`] in all.
+fn codeql_alert_record_problems(record: &str) -> Vec<String> {
+    let rows = table_rows(record);
+    let Some((header, rows)) = rows.split_first() else {
+        return vec![format!("{CODEQL_RECORD_NAME} has no table of groups")];
+    };
+    if header != &CODEQL_RECORD_HEADER {
+        return vec![format!(
+            "{CODEQL_RECORD_NAME}: the table's header must be {CODEQL_RECORD_HEADER:?}; found \
+             {header:?}"
+        )];
+    }
+    let mut problems = Vec::new();
+    let (totals, groups): (Vec<&Vec<String>>, Vec<&Vec<String>>) =
+        rows.iter().partition(|row| cell(row, 0) == "Total");
+    match totals.as_slice() {
+        [total] => require(
+            &mut problems,
+            cell(total, 3) == CODEQL_ALERTS.to_string(),
+            format!(
+                "{CODEQL_RECORD_NAME}: the `Total` row must say {CODEQL_ALERTS}; found `{}`",
+                cell(total, 3)
+            ),
+        ),
+        _ => problems.push(format!(
+            "{CODEQL_RECORD_NAME}: the table must have one `Total` row; found {}",
+            totals.len()
+        )),
+    }
+
+    let sections = group_sections(record);
+    let counts = section_problems(&sections, &mut problems);
+
+    // The table's rows: one per group, each with its section.
+    for row in &groups {
+        let group = cell(row, 0);
+        require(
+            &mut problems,
+            !group.is_empty()
+                && groups
+                    .iter()
+                    .filter(|other| cell(other, 0) == group)
+                    .count()
+                    == 1,
+            format!("{CODEQL_RECORD_NAME}: the group `{group}` is empty or in two rows"),
+        );
+        require(
+            &mut problems,
+            !cell(row, 1).is_empty() && !cell(row, 2).is_empty(),
+            format!("{group}: the table row must name the query and where"),
+        );
+        let reason = cell(row, 4);
+        require(
+            &mut problems,
+            DISMISSAL_REASONS.contains(&reason),
+            format!("{group}: the GitHub reason `{reason}` is not one of {DISMISSAL_REASONS:?}"),
+        );
+        let found = sections.iter().filter(|(name, _)| name == group).count();
+        if found != 1 {
+            problems.push(format!(
+                "{group}: the table row must have one `## {group}:` section; found {found}"
+            ));
+            continue;
+        }
+        if let Some(count) = counts.get(group) {
+            require(
+                &mut problems,
+                cell(row, 3) == count.to_string(),
+                format!(
+                    "{group}: the table says `{}`, but its section lists {count} alerts",
+                    cell(row, 3)
+                ),
+            );
+        }
+    }
+    for (group, _) in &sections {
+        require(
+            &mut problems,
+            groups.iter().any(|row| cell(row, 0) == group),
+            format!("{CODEQL_RECORD_NAME}: the section `## {group}:` has no row in the table"),
+        );
+    }
+
+    problems
+}
+
+/// LIB-QA-043: what keeps `docs/security/README.md` (`index`) from linking
+/// the record in its `Question | Where` table.
+fn codeql_record_index_problems(index: &str) -> Vec<String> {
+    let rows = table_rows(index);
+    let linked = rows
+        .first()
+        .is_some_and(|header| cell(header, 0) == "Question")
+        && rows.iter().skip(1).any(|row| {
+            link_destinations(&row.join(" "))
+                .iter()
+                .any(|dest| dest == CODEQL_RECORD_NAME)
+        });
+    if linked {
+        Vec::new()
+    } else {
+        vec![format!(
+            "{SECURITY_INDEX} must link `{CODEQL_RECORD_NAME}` in its `Question | Where` table"
+        )]
+    }
+}
+
+/// LIB-QA-043: the problems of the record `record` and of the index `index`
+/// that must link it.
+fn codeql_record_problems(record: &str, index: &str) -> Vec<String> {
+    let mut problems = codeql_alert_record_problems(record);
+    problems.extend(codeql_record_index_problems(index));
+    problems
+}
+
+#[test]
+fn lib_qa_043_the_codeql_record_gives_each_alert_one_disposition() {
+    let index = read_for(
+        "LIB-QA-043",
+        SECURITY_INDEX,
+        "it links the record of the CodeQL alerts",
+    );
+    let problems = if let Some(record) = read_optional(CODEQL_RECORD) {
+        codeql_record_problems(&record, &index)
+    } else {
+        let mut problems = vec![format!("{CODEQL_RECORD} is missing")];
+        problems.extend(codeql_record_index_problems(&index));
+        problems
+    };
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-043: {CODEQL_RECORD} must list each CodeQL alert open on main on 2026-12-15 \
+         once, in one group with its query, place and count, a GitHub reason \
+         ({DISMISSAL_REASONS:?}) and why no untrusted input reaches it; the groups list \
+         {CODEQL_ALERTS} alerts, and {SECURITY_INDEX} links the record. Found: {problems:#?}"
+    );
+}
+
+/// The groups of the synthetic alert record: group, query, where, count
+/// and GitHub reason, as the slice brief gives them.
+const CODEQL_GROUPS: [(&str, &str, &str, usize, &str); 8] = [
+    (
+        "G1",
+        "rust/path-injection",
+        "`crates/*/tests`, `xtask/tests`",
+        169,
+        "used in tests",
+    ),
+    (
+        "G2",
+        "rust/unsafe-deserialization",
+        "`crates/*/tests`, `xtask/tests`",
+        40,
+        "used in tests",
+    ),
+    (
+        "G3",
+        "rust/log-injection",
+        "`crates/sacm-cli/tests`, `xtask/tests`",
+        5,
+        "used in tests",
+    ),
+    (
+        "G4",
+        "rust/path-injection",
+        "`crates/sacm/src/validation/metadata.rs`, `#[cfg(test)]` module",
+        2,
+        "used in tests",
+    ),
+    (
+        "G5",
+        "rust/path-injection",
+        "`xtask/src`",
+        22,
+        "false positive",
+    ),
+    (
+        "G6",
+        "rust/command-line-injection",
+        "`xtask/src`",
+        2,
+        "false positive",
+    ),
+    (
+        "G7",
+        "rust/unsafe-deserialization",
+        "`xtask/src/matrix.rs`",
+        1,
+        "false positive",
+    ),
+    (
+        "G8",
+        "py/path-injection",
+        "`.claude/hooks/agent_write_guard.py`",
+        2,
+        "false positive",
+    ),
+];
+
+/// The table row of the synthetic record's last group, G8 (alerts 242 and 243).
+const G8_ROW: &str =
+    "| G8 | `py/path-injection` | `.claude/hooks/agent_write_guard.py` | 2 | false positive |";
+
+/// The synthetic record: the groups of [`CODEQL_GROUPS`], numbered 1 to 243
+/// in order, in the format of the slice's record.
+fn synthetic_codeql_record() -> String {
+    let mut rows = Vec::new();
+    let mut sections = Vec::new();
+    let mut next = 1;
+    for (group, query, place, count, reason) in CODEQL_GROUPS {
+        rows.push(format!(
+            "| {group} | `{query}` | {place} | {count} | {reason} |\n"
+        ));
+        let numbers: Vec<String> = (next..next + count).map(|n| n.to_string()).collect();
+        next += count;
+        sections.push(format!(
+            "\n## {group}: `{query}` in {place}\n\n{WHY_NOT_REACHED} Why for {group}.\n\n\
+             **Alerts ({count}):** {}\n",
+            numbers.join(", ")
+        ));
+    }
+    let table = format!(
+        "| Group | Query | Where | Count | GitHub reason |\n|---|---|---|---|---|\n{}",
+        rows.concat()
+    );
+    let sections = sections.concat();
+    format!(
+        "# CodeQL alerts on main, 2026-12-15\n\nEach alert, its group and why it was \
+         dismissed.\n\n{table}| Total | | | 243 | |\n{sections}"
+    )
+}
+
+/// An index whose `Question | Where` table links the record.
+const CODEQL_INDEX: &str = "# Security evidence\n\nWhere to find what libSACM claims.\n\n\
+    | Question | Where |\n|---|---|\n\
+    | How do I report a vulnerability? | [SECURITY.md](../../SECURITY.md) |\n\
+    | Why were the CodeQL alerts on main dismissed? | \
+    [codeql-alerts-2026-12-15.md](codeql-alerts-2026-12-15.md) |\n\n\
+    ## Review records\n";
+
+#[test]
+#[allow(clippy::too_many_lines)] // one table of cases, read top to bottom
+fn lib_qa_043_the_check_reports_each_defect_of_the_record() {
+    let good = synthetic_codeql_record();
+    assert_eq!(
+        codeql_record_problems(&good, CODEQL_INDEX),
+        Vec::<String>::new(),
+        "LIB-QA-043: a record that lists alerts 1 to 243 once each, in groups with their \
+         counts, reasons and why, linked from the index, has no problem"
+    );
+    assert!(
+        good.contains(G8_ROW) && good.contains("**Alerts (2):** 242, 243"),
+        "LIB-QA-043: setup: the synthetic record ends with G8, alerts 242 and 243"
+    );
+
+    let g8_alerts = "**Alerts (2):** 242, 243";
+    let g8_why = format!("{WHY_NOT_REACHED} Why for G8.");
+    let total = "| Total | | | 243 | |";
+    let mutations = [
+        (
+            "an alert listed in two groups",
+            swap(&good, g8_alerts, "**Alerts (2):** 242, 1"),
+            "alert `1` is listed 2 times: G1, G8",
+        ),
+        (
+            "an alert listed twice in one group",
+            swap(&good, g8_alerts, "**Alerts (2):** 242, 242"),
+            "alert `242` is listed 2 times: G8, G8",
+        ),
+        (
+            "counts that add up to 242",
+            swap(
+                &swap(&good, g8_alerts, "**Alerts (1):** 242"),
+                G8_ROW,
+                &G8_ROW.replace("| 2 |", "| 1 |"),
+            ),
+            "list 242 alerts, so the counts do not add up to 243",
+        ),
+        (
+            "counts that add up to 244",
+            swap(
+                &swap(&good, g8_alerts, "**Alerts (3):** 242, 243, 244"),
+                G8_ROW,
+                &G8_ROW.replace("| 2 |", "| 3 |"),
+            ),
+            "list 244 alerts, so the counts do not add up to 243",
+        ),
+        (
+            "a `Total` row that says 244",
+            swap(&good, total, "| Total | | | 244 | |"),
+            "the `Total` row must say 243; found `244`",
+        ),
+        (
+            "a table count that differs from the numbers listed",
+            swap(&good, G8_ROW, &G8_ROW.replace("| 2 |", "| 3 |")),
+            "G8: the table says `3`, but its section lists 2 alerts",
+        ),
+        (
+            "an `Alerts (N)` that differs from the numbers listed",
+            swap(&good, g8_alerts, "**Alerts (3):** 242, 243"),
+            "G8: its section says `Alerts (3)`, but lists 2 alerts",
+        ),
+        (
+            "a table row without its section",
+            swap(
+                &good,
+                total,
+                &format!("| G9 | `py/path-injection` | `.github` | 0 | false positive |\n{total}"),
+            ),
+            "G9: the table row must have one `## G9:` section; found 0",
+        ),
+        (
+            "a section without its table row",
+            swap(&good, &format!("{G8_ROW}\n"), ""),
+            "the section `## G8:` has no row in the table",
+        ),
+        (
+            "a group in two sections",
+            swap(
+                &good,
+                "\n## G7:",
+                &format!("\n## G8: again\n\n{WHY_NOT_REACHED} Again.\n\n**Alerts (0):**\n\n## G7:"),
+            ),
+            "G8: the table row must have one `## G8:` section; found 2",
+        ),
+        (
+            "a reason GitHub does not offer",
+            swap(
+                &good,
+                G8_ROW,
+                &G8_ROW.replace("false positive", "false alarm"),
+            ),
+            "G8: the GitHub reason `false alarm` is not one of",
+        ),
+        (
+            "no reason",
+            swap(&good, G8_ROW, &G8_ROW.replace("false positive", "")),
+            "G8: the GitHub reason `` is not one of",
+        ),
+        (
+            "an empty reason why no untrusted input reaches it",
+            swap(&good, &g8_why, WHY_NOT_REACHED),
+            "G8: its section must say, after",
+        ),
+        (
+            "no reason why no untrusted input reaches it",
+            swap(&good, &format!("{g8_why}\n"), ""),
+            "G8: its section must say, after",
+        ),
+        (
+            "a group without its query",
+            swap(&good, G8_ROW, &G8_ROW.replace("`py/path-injection`", "")),
+            "G8: the table row must name the query and where",
+        ),
+        (
+            "an item that is no alert number",
+            swap(&good, g8_alerts, "**Alerts (2):** 242, #243"),
+            "G8: `#243` is not an alert number",
+        ),
+    ];
+    assert_each_reported(
+        "LIB-QA-043",
+        |record| codeql_record_problems(record, CODEQL_INDEX),
+        &good,
+        &mutations,
+    );
+
+    // Defects that also change what the groups list, so give more than one
+    // problem: a record without its table, its `Total` row or a list.
+    for (what, record, marker) in [
+        (
+            "a group without its list of alerts",
+            swap(&good, &format!("{g8_alerts}\n"), ""),
+            "G8: its section has no `**Alerts (N):**` line",
+        ),
+        (
+            "no table",
+            good.lines()
+                .filter(|line| !line.starts_with('|'))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            "has no table of groups",
+        ),
+        (
+            "a table with another header",
+            swap(&good, "| GitHub reason |", "| Reason |"),
+            "the table's header must be",
+        ),
+        (
+            "no `Total` row",
+            swap(&good, &format!("{total}\n"), ""),
+            "one `Total` row; found 0",
+        ),
+    ] {
+        let problems = codeql_record_problems(&record, CODEQL_INDEX);
+        assert!(
+            problems.iter().any(|problem| problem.contains(marker)),
+            "LIB-QA-043: a record with {what} must give a problem naming `{marker}`; found \
+             {problems:#?}"
+        );
+    }
+
+    // The index.
+    let link_row = "| Why were the CodeQL alerts on main dismissed? | \
+                    [codeql-alerts-2026-12-15.md](codeql-alerts-2026-12-15.md) |\n";
+    let index_mutations = [
+        (
+            "an index that does not link the record",
+            swap(CODEQL_INDEX, link_row, ""),
+            "must link `codeql-alerts-2026-12-15.md`",
+        ),
+        (
+            "an index that links the record outside its table only",
+            swap(
+                CODEQL_INDEX,
+                link_row,
+                "\nSee [the CodeQL alerts](codeql-alerts-2026-12-15.md).\n\n",
+            ),
+            "must link `codeql-alerts-2026-12-15.md`",
+        ),
+        (
+            "an index that links a record of another date",
+            CODEQL_INDEX.replace("codeql-alerts-2026-12-15.md", "codeql-alerts-2026-12-14.md"),
+            "must link `codeql-alerts-2026-12-15.md`",
+        ),
+    ];
+    assert_each_reported(
+        "LIB-QA-043",
+        |index| codeql_record_problems(&good, index),
+        CODEQL_INDEX,
+        &index_mutations,
+    );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-045: CodeQL does not scan the test folders (slice 0130)
+// ---------------------------------------------------------------------------
+
+/// The folders code scanning skips, and the only ones: the integration tests of the
+/// crates and of xtask.
+const TEST_FOLDERS: [&str; 2] = ["crates/*/tests/**", "xtask/tests/**"];
+
+/// What the threat model's `| Static analysis |` row says of the test folders.
+const TEST_FOLDERS_SENTENCE: &str = "CodeQL does not scan the test folders, `crates/*/tests` \
+    and `xtask/tests`: they are not shipped, and they run in CI with a read-only token.";
+
+/// The `config:` of `codeql.yml`'s init step as designed (slice 0130), after
+/// `queries: security-extended`.
+const TEST_FOLDERS_CONFIG: &str = "          \
+    # LIB-QA-041: command-line arguments and the files read are taint sources too.\n          \
+    # LIB-QA-045: the test folders are not scanned: they are not shipped.\n          \
+    config: |\n            \
+    threat-models: local\n            \
+    paths-ignore:\n              \
+    - crates/*/tests/**\n              \
+    - xtask/tests/**\n";
+
+/// The items of the analysis configuration's top-level list `key`: a block
+/// list (`- item`) or a flow list (`[a, b]`), quotes removed; `None` without
+/// the key. A commented-out item is no item.
+fn config_list(config: &str, key: &str) -> Option<Vec<String>> {
+    let lines: Vec<&str> = config.lines().collect();
+    let (value, body) = section(&lines, key)?;
+    let items: Vec<String> = if value.is_empty() {
+        entries(&body)
+            .iter()
+            .map(|entry| entry.strip_prefix('-').unwrap_or(entry).to_owned())
+            .collect()
+    } else {
+        value
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .split(',')
+            .map(str::to_owned)
+            .collect()
+    };
+    Some(
+        items
+            .iter()
+            .map(|item| item.trim().trim_matches('"').trim_matches('\'').to_owned())
+            .filter(|item| !item.is_empty())
+            .collect(),
+    )
+}
+
+/// LIB-QA-045: what keeps `codeql.yml`'s init step from skipping the test
+/// folders, and only them, while it still models local sources (LIB-QA-041).
+fn codeql_paths_problems(codeql: &str) -> Vec<String> {
+    let jobs = workflow_jobs(codeql);
+    let steps = job_steps(job(&jobs, "analyze"));
+    let Some(init) = steps
+        .iter()
+        .find(|step| step_action(step) == "github/codeql-action/init")
+    else {
+        return vec!["`analyze` has no `github/codeql-action/init` step".to_owned()];
+    };
+    let Some(config) = step_with_text(init, "config") else {
+        return vec!["the init step has no `config:`, so CodeQL scans the test folders".to_owned()];
+    };
+    let mut problems = Vec::new();
+    require(
+        &mut problems,
+        threat_models(&config).iter().any(|model| model == "local"),
+        "the configuration's `threat-models:` must still name `local` (LIB-QA-041)",
+    );
+    require(
+        &mut problems,
+        config_list(&config, "paths").is_none(),
+        "the configuration must have no `paths:`: everything but the test folders is scanned",
+    );
+    match config_list(&config, "paths-ignore") {
+        None => problems.push(
+            "the configuration has no `paths-ignore:`, so CodeQL scans the test folders".to_owned(),
+        ),
+        Some(paths) => {
+            for folder in TEST_FOLDERS {
+                require(
+                    &mut problems,
+                    paths.iter().any(|path| path == folder),
+                    format!("`paths-ignore:` lacks `{folder}`"),
+                );
+            }
+            for path in &paths {
+                require(
+                    &mut problems,
+                    TEST_FOLDERS.contains(&path.as_str()),
+                    format!("`paths-ignore:` names `{path}`, which is not a test folder"),
+                );
+            }
+        }
+    }
+    problems
+}
+
+/// LIB-QA-045: what the threat model's `| Static analysis |` row lacks: the
+/// row, the name LIB-QA-045, or [`TEST_FOLDERS_SENTENCE`].
+fn test_folders_row_problems(threat_model: &str) -> Vec<String> {
+    let mut problems = static_analysis_row_problems(threat_model, "LIB-QA-045");
+    let rows: Vec<&str> = threat_model
+        .lines()
+        .filter(|line| line.trim().starts_with(STATIC_ANALYSIS_ROW))
+        .collect();
+    require(
+        &mut problems,
+        rows.is_empty() || rows.iter().any(|row| row.contains(TEST_FOLDERS_SENTENCE)),
+        format!(
+            "{THREAT_MODEL}: the `{STATIC_ANALYSIS_ROW}` row must say: {TEST_FOLDERS_SENTENCE}"
+        ),
+    );
+    problems
+}
+
+/// LIB-QA-045: the problems of `codeql.yml` and of the threat model's row.
+fn test_folder_problems(codeql: &str, threat_model: &str) -> Vec<String> {
+    let mut problems = codeql_paths_problems(codeql);
+    problems.extend(test_folders_row_problems(threat_model));
+    problems
+}
+
+#[test]
+fn lib_qa_045_codeql_skips_only_the_test_folders() {
+    let codeql = read_for("LIB-QA-045", CODEQL, "it runs CodeQL");
+    let threat_model = read_for("LIB-QA-045", THREAT_MODEL, "it says what is not scanned");
+    let problems = test_folder_problems(&codeql, &threat_model);
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-045: {CODEQL}'s init step must set `paths-ignore:` to {TEST_FOLDERS:?} and \
+         nothing else, keeping `threat-models: local`; {THREAT_MODEL}'s `{STATIC_ANALYSIS_ROW}` \
+         row must name LIB-QA-045 and say: {TEST_FOLDERS_SENTENCE} Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_045_the_check_reports_a_wrong_paths_ignore() {
+    let queries = "          queries: security-extended\n";
+    let good = swap(
+        CODEQL_GOLDEN,
+        queries,
+        &format!("{queries}{TEST_FOLDERS_CONFIG}"),
+    );
+    let row = format!(
+        "| Link | Control | Row |\n|---|---|---|\n\
+         | Static analysis | CodeQL and zizmor on every pull request. {TEST_FOLDERS_SENTENCE} | \
+         LIB-QA-028, LIB-QA-029, LIB-QA-041, LIB-QA-045 |\n"
+    );
+    let nothing = |_: &str| None;
+    assert_eq!(
+        test_folder_problems(&good, &row),
+        Vec::<String>::new(),
+        "LIB-QA-045: a config that ignores exactly the test folders, and a row that says so, \
+         have no problem"
+    );
+    assert_eq!(
+        codeql_problems(&good),
+        Vec::<String>::new(),
+        "LIB-QA-045: the designed codeql.yml still passes the LIB-QA-028 check"
+    );
+    assert_eq!(
+        local_threat_model_problems(&good, &nothing),
+        Vec::<String>::new(),
+        "LIB-QA-045: the designed codeql.yml still models local sources (LIB-QA-041)"
+    );
+    assert_designed_workflow_is_clean("LIB-QA-045", "codeql.yml", &good);
+    assert_eq!(
+        static_analysis_row_problems(&row, "LIB-QA-041"),
+        Vec::<String>::new(),
+        "LIB-QA-045: the designed row still names LIB-QA-041"
+    );
+
+    let globs = "              - crates/*/tests/**\n              - xtask/tests/**\n";
+    for (what, text) in [
+        (
+            "a flow list",
+            swap(
+                &good,
+                &format!("            paths-ignore:\n{globs}"),
+                "            paths-ignore: [crates/*/tests/**, xtask/tests/**]\n",
+            ),
+        ),
+        (
+            "quoted globs in the other order",
+            swap(
+                &good,
+                globs,
+                "              - \"xtask/tests/**\"\n              - 'crates/*/tests/**'\n",
+            ),
+        ),
+        (
+            "`paths-ignore:` before `threat-models:`",
+            swap(
+                &swap(&good, "            threat-models: local\n", ""),
+                globs,
+                &format!("{globs}            threat-models: local\n"),
+            ),
+        ),
+    ] {
+        assert_eq!(
+            test_folder_problems(&text, &row),
+            Vec::<String>::new(),
+            "LIB-QA-045: {what} names the test folders"
+        );
+    }
+
+    let crates_glob = "              - crates/*/tests/**\n";
+    let xtask_glob = "              - xtask/tests/**\n";
+    let local = "            threat-models: local\n";
+    let with_extra = |path: &str| {
+        swap(
+            &good,
+            xtask_glob,
+            &format!("{xtask_glob}              - {path}\n"),
+        )
+    };
+    let mutations = [
+        (
+            "no `paths-ignore:`",
+            swap(&good, &format!("            paths-ignore:\n{globs}"), ""),
+            "no `paths-ignore:`",
+        ),
+        (
+            "no `config:`",
+            swap(&good, TEST_FOLDERS_CONFIG, ""),
+            "no `config:`",
+        ),
+        (
+            "`crates/*/tests/**` missing",
+            swap(&good, crates_glob, ""),
+            "lacks `crates/*/tests/**`",
+        ),
+        (
+            "`xtask/tests/**` missing",
+            swap(&good, xtask_glob, ""),
+            "lacks `xtask/tests/**`",
+        ),
+        (
+            "`xtask/tests/**` commented out",
+            swap(&good, xtask_glob, "              # - xtask/tests/**\n"),
+            "lacks `xtask/tests/**`",
+        ),
+        (
+            "the library's sources ignored too",
+            with_extra("crates/sacm/src/**"),
+            "names `crates/sacm/src/**`",
+        ),
+        (
+            "xtask's sources ignored too",
+            with_extra("xtask/src/**"),
+            "names `xtask/src/**`",
+        ),
+        (
+            "the hooks ignored too",
+            with_extra(".claude/hooks/**"),
+            "names `.claude/hooks/**`",
+        ),
+        (
+            "a flow list with an extra path",
+            swap(
+                &good,
+                &format!("            paths-ignore:\n{globs}"),
+                "            paths-ignore: [crates/*/tests/**, xtask/tests/**, docs/**]\n",
+            ),
+            "names `docs/**`",
+        ),
+        (
+            "a `paths:` that limits the scan",
+            swap(
+                &good,
+                local,
+                &format!("{local}            paths:\n              - crates\n"),
+            ),
+            "no `paths:`",
+        ),
+        (
+            "`threat-models: local` removed",
+            swap(&good, local, ""),
+            "must still name `local` (LIB-QA-041)",
+        ),
+        (
+            "`threat-models: remote`",
+            swap(&good, local, "            threat-models: remote\n"),
+            "must still name `local` (LIB-QA-041)",
+        ),
+    ];
+    assert_each_reported(
+        "LIB-QA-045",
+        |codeql| test_folder_problems(codeql, &row),
+        &good,
+        &mutations,
+    );
+
+    // The threat model's row.
+    let sentence = format!(" {TEST_FOLDERS_SENTENCE}");
+    let row_mutations = [
+        (
+            "a row without the sentence",
+            swap(&row, &sentence, ""),
+            "row must say",
+        ),
+        (
+            "a row whose sentence gives no reason",
+            swap(
+                &row,
+                ": they are not shipped, and they run in CI with a read-only token",
+                "",
+            ),
+            "row must say",
+        ),
+        (
+            "the sentence in another row only",
+            format!(
+                "{}| CI | {TEST_FOLDERS_SENTENCE} | LIB-QA-045 |\n",
+                swap(&row, &sentence, "")
+            ),
+            "row must say",
+        ),
+        (
+            "a row that does not name LIB-QA-045",
+            swap(&row, ", LIB-QA-045", ""),
+            "does not name LIB-QA-045",
+        ),
+        (
+            "a row that names a longer id",
+            swap(&row, "LIB-QA-045", "LIB-QA-0450"),
+            "does not name LIB-QA-045",
+        ),
+        (
+            "a page without the row",
+            swap(&row, STATIC_ANALYSIS_ROW, "| SAST |"),
+            "no table row starting",
+        ),
+    ];
+    assert_each_reported(
+        "LIB-QA-045",
+        |threat_model| test_folder_problems(&good, threat_model),
+        &row,
+        &row_mutations,
     );
 }
 
