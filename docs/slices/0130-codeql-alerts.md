@@ -15,7 +15,7 @@ Since LIB-QA-041 turned on local sources, CodeQL has reported 243 alerts on `mai
 is reachable by untrusted input: each flagged path, command or JSON text comes from the
 developer, from CI or from the repository's own files. This slice records a disposition
 for every alert and dismisses them in GitHub (LIB-QA-043). It also stops CodeQL scanning
-the test folders, where 216 of the alerts were, so new tests no longer raise alerts that
+the test folders, where 214 of the alerts were, so new tests no longer raise alerts that
 block a merge (LIB-QA-045). It leaves out the Scorecard `Maintained` alert, which clears
 itself 90 days after the repository was created (2027-02-04).
 
@@ -51,3 +51,4 @@ The groups (alerts open on 2026-12-15):
   none in code a build compiles.
 - 2026-12-15 tests: step 1 red confirmed by the lead (2 real-file tests fail, controls pass); snapshot red-0130.tar.
 - 2026-12-15 implementation: step 2 by the builder; all 243 alerts dismissed by the lead in GitHub before it (216 used in tests, 27 false positive).
+- 2026-12-15 verification: round 1 LIB-QA-045 PASS, LIB-QA-043 FAIL (2 wrong sentences); fix round: the verifier's exact text, a 244 control case (kills `==` → `>=`), the OpenSSF evidence link; 3 small test gaps to follow-ups.

@@ -68,7 +68,7 @@ No alert is in code a build of `sacm` or `sacm-cli` compiles.
 
 ## G7: unsafe deserialization in xtask
 
-**Why no untrusted input reaches it:** The text parsed is the repository's own matrix TOML, changed only by a reviewed commit.
+**Why no untrusted input reaches it:** The text parsed is the repository's own matrix TOML, which reaches `main` only through a pull request that passes the required checks.
 
 **Alerts (1):** 49
 

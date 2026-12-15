@@ -4635,6 +4635,15 @@ fn lib_qa_043_the_check_reports_each_defect_of_the_record() {
             "list 242 alerts, so the counts do not add up to 243",
         ),
         (
+            "counts that add up to 244",
+            swap(
+                &swap(&good, g8_alerts, "**Alerts (3):** 242, 243, 244"),
+                G8_ROW,
+                &G8_ROW.replace("| 2 |", "| 3 |"),
+            ),
+            "list 244 alerts, so the counts do not add up to 243",
+        ),
+        (
             "a `Total` row that says 244",
             swap(&good, total, "| Total | | | 244 | |"),
             "the `Total` row must say 243; found `244`",

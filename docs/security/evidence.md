@@ -425,7 +425,7 @@ request).
   reachable by untrusted input, and none is in code a build of `sacm` or `sacm-cli`
   compiles. Record: [codeql-alerts-2026-12-15.md](codeql-alerts-2026-12-15.md). Test:
   `lib_qa_043_the_codeql_record_gives_each_alert_one_disposition`.
-- By place: 216 in the test folders, 2 in the `#[cfg(test)]` module of
+- By place: 214 in the test folders, 2 in the `#[cfg(test)]` module of
   `crates/sacm/src/validation/metadata.rs`, 25 in `xtask/src` and 2 in `.claude/hooks`.
 - Open code-scanning alerts, read 2026-12-15: none from CodeQL. One from Scorecard,
   `Maintained`: the repository was created on 2026-11-06, and the alert clears 90 days
