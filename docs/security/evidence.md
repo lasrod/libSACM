@@ -412,21 +412,25 @@ request).
 - CodeQL: `.github/workflows/codeql.yml`, for Rust, Python and the workflows, with the
   `security-extended` queries and local sources (`threat-models: local`). Tests:
   `lib_qa_028_*` (2), `lib_qa_041_codeql_models_local_sources`.
+- CodeQL does not scan the test folders, `crates/*/tests` and `xtask/tests`: they are not
+  shipped, and they run in CI with a read-only token. Test:
+  `lib_qa_045_codeql_skips_only_the_test_folders`.
 - zizmor on the workflows: job `zizmor` of `ci.yml`. Tests: `lib_qa_029_*` (3). All in
   `xtask/tests/supply_chain.rs`.
 - Required checks: `Analyze (actions)`, `Analyze (python)`, `Analyze (rust)` and `zizmor`.
   The ruleset "main code scanning" is active and blocks on CodeQL alerts of level error, or
   security alerts high or higher (read 2026-12-11).
-- Open CodeQL alerts on `main`, read 2026-12-11: 243, all raised on 2026-12-09 after local
-  sources were turned on. `LIB-QA-043` (`planned`) is to fix or dismiss each with its
-  reason.
-- By query: path injection 195, unsafe deserialization 41, log injection 5, command-line
-  injection 2.
-- By place: `xtask/tests` 140, `crates/sacm/tests` 70, `xtask/src` 25,
-  `crates/sacm-cli/tests` 4, `.claude/hooks` 2, and 2 in the `#[cfg(test)]` module of
-  `crates/sacm/src/validation/metadata.rs`. None is in the non-test code of `sacm` or
-  `sacm-cli`.
-- Rows: `LIB-QA-028`, `LIB-QA-029`, `LIB-QA-041`.
+- CodeQL alerts on `main`: the 243 raised after local sources were turned on were each
+  given a disposition and dismissed on 2026-12-15, with the maintainer's approval. None is
+  reachable by untrusted input, and none is in code a build of `sacm` or `sacm-cli`
+  compiles. Record: [codeql-alerts-2026-12-15.md](codeql-alerts-2026-12-15.md). Test:
+  `lib_qa_043_the_codeql_record_gives_each_alert_one_disposition`.
+- By place: 216 in the test folders, 2 in the `#[cfg(test)]` module of
+  `crates/sacm/src/validation/metadata.rs`, 25 in `xtask/src` and 2 in `.claude/hooks`.
+- Open code-scanning alerts, read 2026-12-15: none from CodeQL. One from Scorecard,
+  `Maintained`: the repository was created on 2026-11-06, and the alert clears 90 days
+  later.
+- Rows: `LIB-QA-028`, `LIB-QA-029`, `LIB-QA-041`, `LIB-QA-043`, `LIB-QA-045`.
 
 ## Residual risk
 
@@ -445,7 +449,7 @@ gathers every accepted or open risk with its source.
 | A merged commit is not checked before it lands (`strict: false`) | Accepted; a release checks its tagged commit (`LIB-QA-042`) | [Repository settings](#repository-settings) |
 | Changes before 2026-12-09 reached `main` without a required pull request | Accepted; G9 covers what was released | Threat model, "OpenSSF Scorecard" |
 | The release gate matches required checks by name only | Open | [follow-ups.md](../follow-ups.md) |
-| 243 open CodeQL alerts, none in the non-test code of `sacm` or `sacm-cli` | Open, `LIB-QA-043` | [Static analysis](#static-analysis) |
+| CodeQL does not scan the test folders; the 243 alerts in tests and repository tooling were dismissed as not reachable by untrusted input | Accepted, `LIB-QA-043`, `LIB-QA-045` | [Static analysis](#static-analysis); [codeql-alerts-2026-12-15.md](codeql-alerts-2026-12-15.md) |
 | Release builds wrap on integer overflow | Accepted; tests and fuzzing check what they reach | [Overflow checks](#overflow-checks) |
 | A freed id that only preserved content names is not reported | Documented, `LIB-DOC-023` | [review-2026-12-10.md](review-2026-12-10.md), E3 |
 | A replaced output takes a new file's owner, group and access-control list | Documented, `LIB-CLI-012` | [review-2026-12-10.md](review-2026-12-10.md), C1 |
