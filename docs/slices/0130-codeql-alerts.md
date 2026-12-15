@@ -1,8 +1,8 @@
 ---
 slice: 0130
 name: codeql-alerts
-state: in-progress
-step: verification
+state: done
+step: close
 rows: [LIB-QA-043, LIB-QA-045]
 mode: pr
 ---
@@ -52,3 +52,4 @@ The groups (alerts open on 2026-12-15):
 - 2026-12-15 tests: step 1 red confirmed by the lead (2 real-file tests fail, controls pass); snapshot red-0130.tar.
 - 2026-12-15 implementation: step 2 by the builder; all 243 alerts dismissed by the lead in GitHub before it (216 used in tests, 27 false positive).
 - 2026-12-15 verification: round 1 LIB-QA-045 PASS, LIB-QA-043 FAIL (2 wrong sentences); fix round: the verifier's exact text, a 244 control case (kills `==` → `>=`), the OpenSSF evidence link; 3 small test gaps to follow-ups.
+- 2026-12-15 verification: round 2 PASS for both rows; record docs/verification/0130-codeql-alerts.md.
