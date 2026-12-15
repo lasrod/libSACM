@@ -6874,7 +6874,7 @@ status = "verified"
 verification = "docs/verification/0092-quality-tooling.md"
 depends_on = ["LIB-QA-005"]
 acceptance = [
-  "`cargo xtask semver` picks the baseline (the highest `vX.Y.Z` tag), the release type from the CHANGELOG and the workspace version, and runs cargo-semver-checks with `--only-explicit-features --features serde`; its plan is a tested pure function.",
+  "`cargo xtask semver` picks the baseline (the highest `vX.Y.Z` tag, or, on the release commit, where that tag names the workspace version and is on `HEAD`, the tag before it), the release type from the CHANGELOG and the workspace version, and runs cargo-semver-checks with `--only-explicit-features --features serde`; its plan is a tested pure function.",
   "Its errors name what is missing; a declared break before 1.0 is reported in the job summary.",
   "ci.yml's `semver checks` job runs it with full history; it passes on the slice PR and lists the known breaks; docs/releasing.md names it.",
 ]

@@ -1,8 +1,8 @@
 ---
 slice: 0131
 name: follow-ups
-state: in-progress
-step: verification
+state: done
+step: closed
 rows: []
 mode: pr
 ---
@@ -59,4 +59,10 @@ and `.github/workflows/release.yml`, **B** on `crates/` and `docs/releasing.md`.
   20 equivalent triage rows re-quoted from `cargo mutants --list --no-config` (killed rows
   are history and keep their positions); the closed release-gate risk removed from the
   threat model and `evidence.md`; follow-ups cleared.
+- 2026-12-15 verification: `sacm-verifier` PASS for the slice and all 18 items at 9931403, no
+  blocking findings (its gate: 4745 tests passed; mutants list identical to the lead's; the
+  gate's new filter re-run by hand on v0.7.0 and v0.7.3; 14 hand mutations). Its five wording
+  findings were applied with its text: four triage positions and labels, the re-pin notes,
+  `docs/releasing.md` step 5, LIB-QA-006's acceptance. The rows keep their verification
+  records; no row changed status.
 
