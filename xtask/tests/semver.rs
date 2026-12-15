@@ -12,7 +12,11 @@
 //! The rules under test:
 //!
 //! - the baseline is the highest `vX.Y.Z` tag, compared numerically, without
-//!   pre-releases;
+//!   pre-releases; on the release commit, where that tag is on the commit
+//!   checked and names the workspace version, it is the tag before it, since
+//!   the release may not be on crates.io yet (slice 0131);
+//! - a check that fails because the baseline is not on crates.io says so,
+//!   naming the version, and blames no break (slice 0131);
 //! - a break is declared when the `## [Unreleased]` section has a line
 //!   exactly `### Breaking` followed by a `- ` entry before the next `### `
 //!   or `## ` heading;
@@ -391,7 +395,11 @@ fn lib_qa_006_cargo_xtask_help_lists_the_semver_command() {
 // The xtask binary runs on a scratch git repository (`XTASK_ROOT`) with its
 // own CHANGELOG.md, Cargo.toml and tags. `CARGO` names a stub script that
 // records the arguments of each call in `STUB_LOG`. It answers
-// `semver-checks --version` with `STUB_VERSION_STATUS`; any other call prints
+// `semver-checks --version` with `STUB_VERSION_STATUS`. When
+// `STUB_NOT_IN_REGISTRY` is `1`, any other call writes cargo-semver-checks'
+// error for a baseline missing from the registry (as 0.51.0 writes it),
+// naming its fifth argument (the baseline version), to stderr and exits
+// with 1. Otherwise it prints
 // `STUB_REPORT` and exits with `STUB_MINOR_STATUS` when its last argument is
 // `minor`, else with `STUB_STATUS`. `GITHUB_STEP_SUMMARY` names a scratch
 // file. The stub is a batch file on Windows and a POSIX shell script
@@ -407,6 +415,13 @@ const STUB: (&str, &str) = (
     "@echo off\r\n\
      >>\"%STUB_LOG%\" echo %*\r\n\
      if \"%~2\"==\"--version\" exit /b %STUB_VERSION_STATUS%\r\n\
+     if \"%STUB_NOT_IN_REGISTRY%\"==\"1\" (\r\n\
+     >&2 echo error: failed to retrieve crate data from registry\r\n\
+     >&2 echo.\r\n\
+     >&2 echo Caused by:\r\n\
+     >&2 echo     crate sacm version %~5 not found in registry\r\n\
+     exit /b 1\r\n\
+     )\r\n\
      echo stub: a break was found\r\n\
      set \"last=\"\r\n\
      :next\r\n\
@@ -426,6 +441,9 @@ const STUB: (&str, &str) = (
     "#!/bin/sh\n\
      echo \"$*\" >> \"$STUB_LOG\"\n\
      if [ \"$2\" = \"--version\" ]; then exit \"$STUB_VERSION_STATUS\"; fi\n\
+     if [ \"$STUB_NOT_IN_REGISTRY\" = 1 ]; then\n\
+     printf 'error: failed to retrieve crate data from registry\\n\\nCaused by:\\n    \
+     crate sacm version %s not found in registry\\n' \"$5\" >&2; exit 1; fi\n\
      echo \"stub: a break was found\"\n\
      last=\n\
      for last; do :; done\n\
@@ -455,9 +473,22 @@ struct Scratch {
 }
 
 impl Scratch {
-    /// A git repository with `changelog`, a workspace at `version` and one
-    /// commit carrying `tags`.
+    /// A git repository with `changelog` and a workspace at `version`: a
+    /// commit carrying `tags`, then one more commit, which is checked. So the
+    /// checked commit is work after the last release, not a release commit.
     fn new(test: &str, changelog: &str, version: &str, tags: &[&str]) -> Self {
+        let scratch = Self::release_commit(test, changelog, version, tags);
+        git(
+            &scratch.repo(),
+            &["commit", "--allow-empty", "--quiet", "-m", "work"],
+        );
+        scratch
+    }
+
+    /// A git repository with `changelog`, a workspace at `version` and one
+    /// commit carrying `tags`, which is checked: a release commit when the
+    /// highest tag names `version`.
+    fn release_commit(test: &str, changelog: &str, version: &str, tags: &[&str]) -> Self {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
@@ -511,6 +542,16 @@ impl Scratch {
 
     /// Run `xtask semver` on the repository with `cargo` as cargo.
     fn run_with_cargo(&self, cargo: &Path, statuses: Statuses) -> Run {
+        self.run_as(cargo, statuses, false)
+    }
+
+    /// Run `xtask semver` on the repository with the stub as cargo, whose
+    /// checks fail because the baseline is not in the registry.
+    fn run_not_in_registry(&self) -> Run {
+        self.run_as(&self.stub(), ALL_PASS, true)
+    }
+
+    fn run_as(&self, cargo: &Path, statuses: Statuses, not_in_registry: bool) -> Run {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_xtask"))
             .arg("semver")
             .env("XTASK_ROOT", self.repo())
@@ -520,6 +561,10 @@ impl Scratch {
             .env("STUB_VERSION_STATUS", statuses.version.to_string())
             .env("STUB_MINOR_STATUS", statuses.minor.to_string())
             .env("STUB_STATUS", statuses.other.to_string())
+            .env(
+                "STUB_NOT_IN_REGISTRY",
+                if not_in_registry { "1" } else { "0" },
+            )
             .output()
             .expect("LIB-QA-006: the xtask binary can be started");
         let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
@@ -775,4 +820,147 @@ fn lib_qa_006_cargo_xtask_semver_says_when_cargo_semver_checks_is_missing() {
         run.summary, "",
         "LIB-QA-006: nothing is written to the job summary"
     );
+}
+
+#[test]
+fn lib_qa_006_on_the_release_commit_the_baseline_is_the_release_before_it() {
+    // The release commit: its tag is pushed before CI runs on it, so the
+    // highest tag is on the commit checked and names the workspace version,
+    // which may not be on crates.io yet (release 0.7.3).
+    let scratch = Scratch::release_commit(
+        "lib-qa-006-release-commit",
+        &changelog(""),
+        "0.7.3",
+        &["v0.7.1", "v0.7.3", "v0.7.2"],
+    );
+    let run = scratch.run(ALL_PASS);
+    assert_eq!(
+        run.stdout.lines().next(),
+        Some(plan_line("0.7.3", "0.7.2", "from the versions").as_str()),
+        "LIB-QA-006: on the release commit, whose tag v0.7.3 names the workspace version, the \
+         baseline is the tag before it, v0.7.2, and the version bump decides: {run:#?}"
+    );
+    assert_eq!(
+        run.calls,
+        [VERSION_CALL.to_owned(), check_call("0.7.2", None)],
+        "LIB-QA-006: the release commit is checked against 0.7.2 with no release type: {run:#?}"
+    );
+    assert!(
+        run.success,
+        "LIB-QA-006: the release commit passes when the check passes: {run:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_006_after_the_release_commit_the_baseline_is_the_release() {
+    // A control for the rule above: once a commit follows the release tag,
+    // the release is the baseline again, and an unchanged version runs at
+    // `minor` (or `major` for a declared break).
+    for (unreleased, release_type) in [(UNDECLARED, "minor"), (DECLARED, "major")] {
+        let scratch = Scratch::new(
+            "lib-qa-006-after-release",
+            &changelog(unreleased),
+            "0.7.3",
+            &["v0.7.1", "v0.7.3", "v0.7.2"],
+        );
+        let run = scratch.run(ALL_PASS);
+        assert_eq!(
+            run.stdout.lines().next(),
+            Some(plan_line("0.7.3", "0.7.3", release_type).as_str()),
+            "LIB-QA-006: a commit after the release tag v0.7.3 is checked against 0.7.3, at \
+             `{release_type}`: {run:#?}"
+        );
+        assert!(
+            run.success,
+            "LIB-QA-006: the check passes after the release: {run:#?}"
+        );
+    }
+}
+
+#[test]
+fn lib_qa_006_cargo_xtask_semver_says_when_the_baseline_is_not_on_crates_io() {
+    for (what, unreleased, version, tags, release_type) in [
+        (
+            "an unchanged version without a declared break before 1.0",
+            UNDECLARED,
+            "0.4.0",
+            &["v0.3.0", "v0.4.0"][..],
+            "minor",
+        ),
+        (
+            "an unchanged version without a declared break from 1.0",
+            UNDECLARED,
+            "1.0.0",
+            &["v0.4.0", "v1.0.0"][..],
+            "minor",
+        ),
+        (
+            "an unchanged version with a declared break",
+            DECLARED,
+            "0.4.0",
+            &["v0.4.0"][..],
+            "major",
+        ),
+        (
+            "a version bump",
+            UNDECLARED,
+            "0.5.0",
+            &["v0.4.0"][..],
+            "from the versions",
+        ),
+    ] {
+        let scratch = Scratch::new("lib-qa-006-registry", &changelog(unreleased), version, tags);
+        let run = scratch.run_not_in_registry();
+        let baseline = tags[tags.len() - 1].trim_start_matches('v');
+        assert_eq!(
+            run.stdout.lines().next(),
+            Some(plan_line(version, baseline, release_type).as_str()),
+            "LIB-QA-006: {what}: the plan line: {run:#?}"
+        );
+        assert!(
+            !run.success,
+            "LIB-QA-006: {what}: the command fails: {run:#?}"
+        );
+        let error = run
+            .stderr
+            .lines()
+            .find(|line| line.starts_with("xtask: "))
+            .unwrap_or_default();
+        assert!(
+            error.contains(baseline) && error.contains("not on crates.io"),
+            "LIB-QA-006: {what}: a check that fails because the baseline is not in the \
+             registry says that {baseline} is not on crates.io, got {error:?}: {run:#?}"
+        );
+        for blame in [
+            "CHANGELOG.md does not list",
+            "larger version bump",
+            "major version bump",
+        ] {
+            assert!(
+                !error.contains(blame),
+                "LIB-QA-006: {what}: a baseline missing from the registry is no break, so the \
+                 error does not say `{blame}`: {error:?}"
+            );
+        }
+        assert!(
+            format!("{}{}", run.stdout, run.stderr).contains(&format!(
+                "crate sacm version {baseline} not found in registry"
+            )),
+            "LIB-QA-006: {what}: cargo-semver-checks' own error is still shown: {run:#?}"
+        );
+        let release_type = match release_type {
+            "minor" => Some(ReleaseType::Minor),
+            "major" => Some(ReleaseType::Major),
+            _ => None,
+        };
+        assert_eq!(
+            run.calls,
+            [VERSION_CALL.to_owned(), check_call(baseline, release_type)],
+            "LIB-QA-006: {what}: the failed check is not run again to report: {run:#?}"
+        );
+        assert_eq!(
+            run.summary, "",
+            "LIB-QA-006: {what}: nothing is written to the job summary"
+        );
+    }
 }

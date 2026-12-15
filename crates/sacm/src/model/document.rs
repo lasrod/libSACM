@@ -17,8 +17,8 @@ use super::lang_string::has_key;
 use super::shared::{Arena, Shards};
 use super::{
     AbstractClass, AssertionDeclaration, Attr, ElementId, ElementKind, Flag, Href, LangString,
-    MultiLangString, Preserved, Proxy, ReferenceEnd, Revision, Subclass, declared_bindings,
-    scope_with,
+    MultiLangString, Preserved, PreservedAttribute, PreservedChild, PreservedElement, Proxy,
+    ReferenceEnd, Revision, Subclass, declared_bindings, preserved_view, scope_with,
 };
 use crate::validation::{Found, tokens, walk_held};
 
@@ -3288,7 +3288,7 @@ fn generated_id(prefix: &str, n: u64) -> ElementId {
 ///
 /// Each kind's counter only grows, so the candidates tried for a kind over a
 /// whole read are distinct, and generation is linear in the number of
-/// elements generated and ids reserved.
+/// elements generated and ids taken (held or named by the input).
 #[derive(Debug, Default)]
 pub(crate) struct IdGenerator {
     /// The `n` of the last id generated for each kind, with the kind's
@@ -3298,23 +3298,19 @@ pub(crate) struct IdGenerator {
 
 impl IdGenerator {
     /// The next id of `kind`: `<snake_case kind>_<n>` for the smallest `n`
-    /// above the kind's counter for which `is_reserved` is false. Ids of
+    /// above the kind's counter for which `is_taken` is false. Ids of
     /// different kinds never collide, since the prefixes differ and the
     /// suffix is a number.
-    pub(crate) fn next(
-        &mut self,
-        kind: ElementKind,
-        is_reserved: impl Fn(&str) -> bool,
-    ) -> ElementId {
+    pub(crate) fn next(&mut self, kind: ElementKind, is_taken: impl Fn(&str) -> bool) -> ElementId {
         let (prefix, counter) = self
             .counters
             .entry(kind)
             .or_insert_with(|| (snake_case(kind.name()), 0));
-        // The reserved ids are finitely many, so the loop ends.
+        // The taken ids are finitely many, so the loop ends.
         loop {
             *counter = counter.wrapping_add(1);
             let id = generated_id(prefix, *counter);
-            if !is_reserved(id.as_str()) {
+            if !is_taken(id.as_str()) {
                 return id;
             }
         }
@@ -5901,9 +5897,6 @@ thread_local! {
 // Read-only views of preserved content (ADR 0044 amendment 3)
 // ---------------------------------------------------------------------------
 
-use super::preserved_view;
-use super::{PreservedAttribute, PreservedChild, PreservedElement};
-
 impl Document {
     /// Every element kept whole as preserved content, in holder order (ADR 0044 amendment 3).
     ///
@@ -6579,7 +6572,7 @@ mod tests {
     }
 
     #[test]
-    fn a_generated_id_skips_name_ids_and_reserved_ids() {
+    fn a_generated_id_skips_name_ids_and_taken_ids() {
         let mut document = two_roots();
         let p = ElementId::new("p");
         assert_eq!(document.set_name_id(&p, ElementId::new("claim_1")), Ok(()));
@@ -6589,19 +6582,17 @@ mod tests {
         );
 
         let mut generator = IdGenerator::default();
-        let reserved = |id: &str| matches!(id, "claim_1" | "claim_2");
+        let taken = |id: &str| matches!(id, "claim_1" | "claim_2");
         assert_eq!(
-            generator.next(ElementKind::Claim, reserved).as_str(),
+            generator.next(ElementKind::Claim, taken).as_str(),
             "claim_3"
         );
         assert_eq!(
-            generator.next(ElementKind::Claim, reserved).as_str(),
+            generator.next(ElementKind::Claim, taken).as_str(),
             "claim_4"
         );
         assert_eq!(
-            generator
-                .next(ElementKind::ArgumentPackage, reserved)
-                .as_str(),
+            generator.next(ElementKind::ArgumentPackage, taken).as_str(),
             "argument_package_1"
         );
         let mut read = Document::new();

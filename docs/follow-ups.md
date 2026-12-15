@@ -26,23 +26,11 @@ rename with no portable test, and the link check's limits; the redirect half of 
 a network. Each disposition is in
 `docs/slices/0123-follow-ups.md`.
 
+Cleared at slice 0131 (2026-12-15), all 18: sixteen were done (stronger checks and controls in
+xtask and the library's tests, the semver baseline on a release commit, the release gate
+counting only GitHub Actions' check runs, one shared CHANGELOG helper, and three
+`docs/releasing.md` additions), the stale triage positions were re-quoted, and one became
+the candidate row LIB-API-036. Each disposition is in `docs/slices/0131-follow-ups.md`.
+
 | Source | Where | Finding |
 |---|---|---|
-| Slice 0123 verification (LIB-QA-007) | `xtask/tests/repo_checks.rs` | The pin check compares operator and function, not which occurrence: a pin that drifts exactly onto another same-operator site in the same function passes (the one that matters: `move_changes` 2423:45, the non-equivalent `<`). |
-| Slice 0123 verification (LIB-QA-007) | `docs/quality/mutants-triage.md` | Wildcard rows quote old positions (`legacy_shape` 791:48, `check_preserved_ids` 1353:5 and others). |
-| Slice 0123 verification (LIB-TOOL-025) | `xtask/tests/fetch.rs` | `without_comments` cuts at `//` inside string literals, as `without_line_comments` did before slice 0123; latent while the three command bodies hold no such literal. |
-| Slice 0124 verification (LIB-QA-038) | `xtask/tests/release.rs` | `sbom_scan_dating_problems` has a control only for the 2.8 date; its "release after 0.6.0", threat-model row and "(not yet verified)" branches could be dropped unnoticed. One reverted-line control per branch would kill them. |
-| Release 0.7.0 (LIB-QA-006) | `xtask/src/semver.rs` | Between the version bump and the publish, `cargo xtask semver` fails because the baseline is not on crates.io yet, and blames "a breaking change CHANGELOG.md does not list"; a registry error should say so. |
-| Slice 0123 verification (LIB-QA-026) | `xtask/tests/repo_checks.rs` | `without_line_comments` does not skip block comments, so a `"` inside `/* */` would open a string. |
-| Slice 0125 verification (LIB-QA-042) | `.github/workflows/release.yml` | The release gate matches required checks by name only: a check run of the same name from another GitHub App would count, while branch protection binds app 15368 (GitHub Actions). |
-| M12 audit (LIB-RT-007) | `crates/sacm/tests/properties.rs` | The preserved-views property never checks its `tally`, unlike property 7: assert that DiscardPreservedContent, MoveElement, DeleteElement and CopyElements are each accepted at least once per start, and add that to the row's acceptance. |
-| M12 audit (LIB-RT-007) | `crates/sacm/tests/common/preserved_views.rs` | Invariant 2's identity check does not compare `class()` or children, though `find` builds its own binding chain; compare `kept(&found) == kept(&element)`. |
-| M12 audit (LIB-EDIT-029) | `crates/sacm/tests/preserved_reads.rs` | The "under other bindings" move goes into packages built by edits, which declare no bindings; add a move into a read package that rebinds the type's prefix. |
-| Slice 0127 verification | `crates/sacm/src/model/document.rs` | `use` statements in the middle of the file, above the preserved-view methods. |
-| Release 0.7.1 (LIB-QA-005) | `docs/releasing.md`, docs tests | Dating the CHANGELOG broke `lib_doc_025`, which looked only under `[Unreleased]` (fixed in #175, by also reading `[0.7.1]`). A test that pins a CHANGELOG entry should find it in `[Unreleased]` or in the newest dated section, through one shared helper; and step 2 of `docs/releasing.md` should say to run the tests after dating, before the release PR. |
-| Release 0.7.1 (agent roles) | `.claude/hooks/` write scopes | The write-scope hook resolves paths against the main tree, so no agent can write in a worktree such as `target/wt-release`: a test fix found on the release branch had to go through `main` (#175). Either let the hook resolve the worktree's root, or say in `docs/releasing.md` that release-branch fixes go through `main`. |
-| Release 0.7.1 (LIB-QA-005) | `docs/releasing.md` step 3 | The full mutation run started on the slice branch before its fix round, which rewrote `PreservedElement::top`; the PR-diff runs covered that change (see `docs/verification/0127-preserved-reads.md`). Say in step 3 whether a full run started before the last change to the candidate counts when the PR-diff runs cover the change, or that it must run again on the merge commit. |
-| Slice 0128 verification | `crates/sacm/src/model/document.rs` (`IdGenerator`) | The tolerant reader's id generator calls the ids a read already holds `reserved`, which now overlaps with the caller's reserved ids (`Document::reserve_ids`); rename it to `taken`. |
-| Slice 0129 verification | `crates/sacm/src/edit/copy.rs` | A copy's `Mutation` does not report the part `xmi:id`s it dropped (ADR 0036 D2; now more often with `CopyElements::avoiding_reserved`). Add it if Assurance Forge needs to know. |
-| Release 0.7.3 (LIB-QA-006) | `xtask/src/semver.rs` | The baseline is the highest `v*` tag, so CI's `semver checks` on the release commit fails when the release tag is pushed before it runs: it compares against a version not yet on crates.io. When the highest tag equals the workspace version, compare against the tag before it. Until then, push the tag only after `main`'s CI on the merge commit is green. |
-| Slice 0130 verification (LIB-QA-043) | `xtask/tests/supply_chain.rs` | The CodeQL record check has no control case for a duplicated table row, for the README table's header, or for alert number 0, so those three branches could be dropped unnoticed. |

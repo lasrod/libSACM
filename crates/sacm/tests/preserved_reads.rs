@@ -25,6 +25,8 @@
 //! are inline. The golden values are the design brief's
 //! (`target/slice-0127-design.md`).
 
+#[path = "common/changelog.rs"]
+mod changelog;
 #[path = "common/preserved_views.rs"]
 mod preserved_views;
 
@@ -33,6 +35,7 @@ use std::fmt::Debug;
 use std::hash::Hash;
 use std::path::{Path, PathBuf};
 
+use changelog::{Release, changelog_entry};
 use preserved_views::{
     Attr, Class, Kept, Node, attr, dump, every_kept, held, invariants, kept, node,
 };
@@ -55,6 +58,7 @@ const COMPAT_027: &str = "LIB-COMPAT-027";
 const EDIT_029: &str = "LIB-EDIT-029";
 const RT_007: &str = "LIB-RT-007";
 const DOC_025: &str = "LIB-DOC-025";
+const QA_005: &str = "LIB-QA-005";
 
 /// XMI 2.5.1's namespace.
 const XMI: &str = "http://www.omg.org/spec/XMI/20131001";
@@ -76,6 +80,13 @@ const VENDOR: &str = "urn:vendor";
 const FIXTURE_F: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/data/compat/preserved-reads.xmi"
+);
+
+/// Fixture F's package beside a read package that binds `p`, the prefix of
+/// x1's type, to another namespace.
+const REBOUND_FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/data/compat/preserved-reads-rebound.xmi"
 );
 
 /// LIB-EDIT-016's fixture A: c1 keeps its subclass, the attributes `status`
@@ -1588,6 +1599,54 @@ fn lib_edit_029_after_a_move_the_holder_and_the_values_are_unchanged() {
         x1,
         "{EDIT_029}: x1 changed when its holder moved"
     );
+    // Moving it into a read package that binds p, the prefix of x1's type, to
+    // another namespace leaves its class as it was, and a write keeps it.
+    let text = text_of(EDIT_029, Path::new(REBOUND_FIXTURE));
+    let mut rebound = document(
+        EDIT_029,
+        "the rebound fixture",
+        &text,
+        &declared(Mode::Tolerant),
+    );
+    let x1 = kept(&kept_element(EDIT_029, &rebound, "x1"));
+    assert_eq!(
+        x1.class,
+        Some(c(PROFILE, "Situation")),
+        "{EDIT_029}: setup: x1's class in the rebound fixture"
+    );
+    assert!(
+        tolerant_write(EDIT_029, &rebound).contains("xmlns:p=\"urn:other\""),
+        "{EDIT_029}: setup: the read package \"case\" does not keep its binding of p"
+    );
+    applied(
+        EDIT_029,
+        &mut rebound,
+        MoveElement::new("arguments", "case"),
+    );
+    assert_eq!(
+        element(EDIT_029, &rebound, "arguments")
+            .parent()
+            .map(|parent| parent.id().as_str()),
+        Some("case"),
+        "{EDIT_029}: setup: \"arguments\" is not under \"case\" after the move"
+    );
+    assert_eq!(
+        kept(&kept_element(EDIT_029, &rebound, "x1")),
+        x1,
+        "{EDIT_029}: x1 changed when its holder moved under a binding of p to urn:other"
+    );
+    let written = tolerant_write(EDIT_029, &rebound);
+    let back = document(
+        EDIT_029,
+        "the rebound fixture after the move, written",
+        &written,
+        &declared(Mode::Tolerant),
+    );
+    assert_eq!(
+        kept(&kept_element(EDIT_029, &back, "x1")),
+        x1,
+        "{EDIT_029}: x1 read back after its holder moved under a binding of p to urn:other:\n{written}"
+    );
 }
 
 #[test]
@@ -1848,7 +1907,7 @@ assert!(matches!(text.children().next(), Some(PreservedChild::Text("The vehicle"
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```"##;
 
-/// The CHANGELOG entry under `[Unreleased]`, `### Added`.
+/// The CHANGELOG entry under `### Added` of 0.7.1, which released it.
 const CHANGELOG_ENTRY: &str = "- Read what a read kept as preserved content, by value: \
      `SacmElement::preserved_attributes` and `preserved_children`, \
      `Document::preserved_elements` and `preserved_element`, with the views \
@@ -1898,21 +1957,17 @@ fn lib_doc_025_the_guide_changelog_and_docs_show_the_preserved_views() {
         "{DOC_025}: \"Strict and tolerant modes\" of GUIDE.md does not hold, right after the \
          discard bullets, the bullet and the example:\n{GUIDE_BULLET}\n{GUIDE_EXAMPLE}"
     );
-    // CHANGELOG.md: Added of [Unreleased], or of 0.7.1 once released.
+    // CHANGELOG.md: Added of 0.7.1.
     let changelog = text_of(DOC_025, &root.join("CHANGELOG.md"));
-    let released = "\n## [0.7.1] - 2026-12-10\n";
-    let heading = if changelog.contains(released) {
-        released
-    } else {
-        "\n## [Unreleased]\n"
-    };
-    let entries = section(&changelog, heading, "\n## [");
-    let added = collapsed(section(entries, "\n### Added\n", "\n### "));
-    assert!(
-        added.contains(&collapsed(CHANGELOG_ENTRY)),
-        "{DOC_025}: CHANGELOG.md's [Unreleased] or [0.7.1] Added does not hold \
-         {CHANGELOG_ENTRY:?}"
-    );
+    if let Err(failure) = changelog_entry(
+        DOC_025,
+        &changelog,
+        Release::Shipped("0.7.1"),
+        "Added",
+        CHANGELOG_ENTRY,
+    ) {
+        panic!("{failure}");
+    }
     // src/model.rs: the Entry points table.
     let model_docs = text_of(DOC_025, &crate_dir.join("src/model.rs"));
     let entry_points = section(&model_docs, "//! # Entry points\n", "//! # ");
@@ -1934,5 +1989,161 @@ fn lib_doc_025_the_guide_changelog_and_docs_show_the_preserved_views() {
     assert!(
         model_tree.lines().any(|line| line == ARCHITECTURE_LINE),
         "{DOC_025}: docs/architecture.md's tree under model has no line {ARCHITECTURE_LINE:?}"
+    );
+}
+
+/// A CHANGELOG with an `[Unreleased]` section and two dated ones.
+const SAMPLE_CHANGELOG: &str = "# Changelog\n\n\
+     ## [Unreleased]\n\n### Added\n\n- A new entry.\n\n\
+     ## [0.2.0] - 2026-12-01\n\n### Added\n\n- A dated entry, wrapped\n  over two lines.\n\n\
+     ### Fixed\n\n- A fix.\n\n\
+     ## [0.1.0] - 2026-11-01\n\n### Added\n\n- An old entry.\n";
+
+#[test]
+fn lib_qa_005_a_pinned_changelog_entry_is_found_in_unreleased_or_the_newest_release() {
+    let find = |changelog: &str, release: Release<'_>, kind: &str, entry: &str| {
+        changelog_entry(QA_005, changelog, release, kind, entry)
+    };
+    // In [Unreleased], and in the newest dated section, wrapped or not.
+    for entry in ["- A new entry.", "- A dated entry, wrapped over two lines."] {
+        assert_eq!(
+            find(SAMPLE_CHANGELOG, Release::Next, "Added", entry),
+            Ok(()),
+            "{QA_005}: {entry:?} is not found"
+        );
+    }
+    // Dating [Unreleased] (step 2 of docs/releasing.md) keeps it found.
+    let dated = SAMPLE_CHANGELOG.replace(
+        "## [Unreleased]\n",
+        "## [Unreleased]\n\n## [0.3.0] - 2026-12-15\n",
+    );
+    assert_eq!(
+        find(&dated, Release::Next, "Added", "- A new entry."),
+        Ok(()),
+        "{QA_005}: dating [Unreleased] loses its entry"
+    );
+    // A release heading without a date is no dated section.
+    let undated = SAMPLE_CHANGELOG.replace(
+        "## [0.2.0] - 2026-12-01\n",
+        "## [0.3.0] - YYYY-MM-DD\n\n### Added\n\n- A draft entry.\n\n## [0.2.0] - 2026-12-01\n",
+    );
+    assert_eq!(
+        find(
+            &undated,
+            Release::Next,
+            "Added",
+            "- A dated entry, wrapped over two lines."
+        ),
+        Ok(()),
+        "{QA_005}: a heading without a date hides the newest dated section"
+    );
+    // In neither section, under another heading, or not there: an error
+    // that starts with the row and names the entry.
+    for (changelog, kind, entry, what) in [
+        (
+            undated.as_str(),
+            "Added",
+            "- A draft entry.",
+            "in a section without a date",
+        ),
+        (
+            SAMPLE_CHANGELOG,
+            "Added",
+            "- An old entry.",
+            "in an older release",
+        ),
+        (
+            &dated,
+            "Added",
+            "- A dated entry, wrapped over two lines.",
+            "in 0.2.0, no longer the newest",
+        ),
+        (SAMPLE_CHANGELOG, "Added", "- A fix.", "under Fixed"),
+        (
+            SAMPLE_CHANGELOG,
+            "Fixed",
+            "- A new entry.",
+            "under Fixed, where it is not",
+        ),
+        (SAMPLE_CHANGELOG, "Added", "- No such entry.", "nowhere"),
+    ] {
+        match find(changelog, Release::Next, kind, entry) {
+            Ok(()) => panic!("{QA_005}: {entry:?}, {what}, is found under {kind}"),
+            Err(failure) => assert!(
+                failure.starts_with(QA_005) && failure.contains(entry),
+                "{QA_005}: the failure for {entry:?}, {what}, is {failure:?}"
+            ),
+        }
+    }
+    // A released entry, in the section of its release only.
+    assert_eq!(
+        find(
+            SAMPLE_CHANGELOG,
+            Release::Shipped("0.1.0"),
+            "Added",
+            "- An old entry."
+        ),
+        Ok(()),
+        "{QA_005}: the 0.1.0 entry is not found in 0.1.0"
+    );
+    assert!(
+        find(
+            SAMPLE_CHANGELOG,
+            Release::Shipped("0.2.0"),
+            "Added",
+            "- An old entry."
+        )
+        .is_err(),
+        "{QA_005}: the 0.1.0 entry is found in 0.2.0"
+    );
+    assert!(
+        find(
+            SAMPLE_CHANGELOG,
+            Release::Shipped("0.3.0"),
+            "Added",
+            "- A new entry."
+        )
+        .is_err(),
+        "{QA_005}: an entry is found in a release the CHANGELOG does not have"
+    );
+}
+
+#[test]
+fn lib_qa_005_today_s_changelog_entries_are_found_where_they_stand() {
+    let find = |changelog: &str, release: Release<'_>, kind: &str, entry: &str| {
+        changelog_entry(QA_005, changelog, release, kind, entry)
+    };
+    // The first entry of the newest dated section is found; LIB-DOC-025's
+    // entry, released in 0.7.1, is found there and nowhere else.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let today = text_of(QA_005, &root.join("CHANGELOG.md"));
+    let newest = today
+        .split("\n## [")
+        .skip(1)
+        .find(|section| !section.starts_with("Unreleased]"))
+        .unwrap_or_else(|| panic!("{QA_005}: setup: CHANGELOG.md has no dated section"));
+    let (kind, first) = newest
+        .split("\n### ")
+        .nth(1)
+        .and_then(|part| {
+            let (kind, rest) = part.split_once('\n')?;
+            let first = rest.lines().find(|line| line.starts_with("- "))?;
+            Some((kind, first))
+        })
+        .unwrap_or_else(|| panic!("{QA_005}: setup: the newest dated section has no entry"));
+    assert_eq!(
+        find(&today, Release::Next, kind, first),
+        Ok(()),
+        "{QA_005}: the first entry of CHANGELOG.md's newest dated section is not found"
+    );
+    assert_eq!(
+        find(&today, Release::Shipped("0.7.1"), "Added", CHANGELOG_ENTRY),
+        Ok(()),
+        "{QA_005}: LIB-DOC-025's entry is not found in 0.7.1"
+    );
+    assert!(
+        find(&today, Release::Next, "Added", CHANGELOG_ENTRY).is_err(),
+        "{QA_005}: LIB-DOC-025's entry, released in 0.7.1, is found in [Unreleased] or the \
+         newest dated section"
     );
 }

@@ -75,7 +75,10 @@ jobs:
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       # The token cannot read branch protection, so the list is kept here; it is main's
       # required checks, as GOVERNANCE.md names them. Every run of a check on the commit
-      # counts, so a failed run of a second workflow on it also stops the release.
+      # counts, so a failed run of a second workflow on it also stops the release. Only
+      # the runs of GitHub Actions (app 15368), the app branch protection binds, count:
+      # a check run of the same name from another app neither passes nor fails a
+      # required check.
       - name: Each required check passed on the tagged commit (LIB-QA-042)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -101,7 +104,7 @@ jobs:
             fuzz (smoke)
         run: |
           set -euo pipefail
-          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | [.name, .status, .conclusion // "none"] | @tsv')
+          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | select(.app.id == 15368) | [.name, .status, .conclusion // "none"] | @tsv')
           failed=0
           while IFS= read -r name; do
             [ -n "$name" ] || continue

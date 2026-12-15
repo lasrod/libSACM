@@ -6,7 +6,11 @@
 //! decides how, from three inputs:
 //!
 //! - **Baseline.** The highest `vX.Y.Z` tag, compared numerically; tags with
-//!   a pre-release are not releases.
+//!   a pre-release are not releases. On the release commit, where that tag
+//!   names the workspace version and is on the commit checked (`HEAD`), it is
+//!   left out, because the release may not be on crates.io yet: the tag
+//!   before it is the baseline, and the version bump decides. [`cmd_semver`]
+//!   leaves it out before it calls [`semver_plan`].
 //! - **Declared break.** The `## [Unreleased]` section of `CHANGELOG.md` has a
 //!   line `### Breaking` followed by a `- ` entry before the next `### ` or
 //!   `## ` heading.
@@ -17,17 +21,25 @@
 //!
 //! cargo-semver-checks' `--release-type` is absolute: at `minor`, a 0.x
 //! break fails even though Cargo would accept it in a 0.x minor bump.
+//!
+//! A check that fails because the baseline is not in the registry (its
+//! output says `not found in registry`) is reported as such, naming the
+//! version, not as a break.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead as _, BufReader, Write};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use crate::output_error;
 
 /// The error for a declared break after 1.0 without the major bump.
 const AFTER_1_0: &str =
     "a breaking change after 1.0 needs the major version bump in this pull request";
+
+/// What cargo-semver-checks writes when the baseline version is not in the
+/// registry (`crate sacm version 0.7.2 not found in registry`).
+const NOT_IN_REGISTRY: &str = "not found in registry";
 
 /// The heading of a declared break in the `## [Unreleased]` section.
 const BREAKING: &str = "### Breaking";
@@ -196,22 +208,26 @@ pub fn semver_args(baseline: &str, release_type: Option<ReleaseType>) -> Vec<Str
 /// `cargo xtask semver`: check `sacm`'s public API in the repository at
 /// `root` against the last release, as [`semver_plan`] decides.
 ///
-/// Writes the plan to `out`, then runs `cargo semver-checks` with its output
-/// on the terminal. When the plan reports breaks, it runs the check again at
-/// `minor`, writes what it found to `out` and, when `GITHUB_STEP_SUMMARY` is
-/// set, appends it to that file; this second run never fails the command.
+/// On the release commit, the release tag is left out of the tags first (see
+/// the module documentation). Writes the plan to `out`, then runs
+/// `cargo semver-checks` with its output on the terminal. When the plan
+/// reports breaks, it runs the check again at `minor`, writes what it found
+/// to `out` and, when `GITHUB_STEP_SUMMARY` is set, appends it to that file;
+/// this second run never fails the command.
 ///
 /// # Errors
 ///
 /// Returns a message when `CHANGELOG.md`, the workspace version in
 /// `Cargo.toml` or the tags cannot be read, when [`semver_plan`] fails, when
-/// cargo-semver-checks is not installed, cannot be run or finds a break the
-/// plan does not allow, or when writing to `out` or the job summary fails.
+/// cargo-semver-checks is not installed or cannot be run, when the baseline
+/// is not on crates.io, when cargo-semver-checks finds a break the plan does
+/// not allow, or when writing to `out` or the job summary fails.
 pub fn cmd_semver(root: &Path, out: &mut dyn Write) -> Result<(), String> {
     let changelog = read(&root.join("CHANGELOG.md"))?;
     let workspace_version = workspace_version(root)?;
-    let tags = tags(root)?;
-    let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
+    let all_tags = tags(root, &[])?;
+    let head_tags = tags(root, &["--points-at", "HEAD"])?;
+    let tags = baseline_tags(&all_tags, &head_tags, &workspace_version);
     let plan = semver_plan(&changelog, &workspace_version, &tags)?;
     let release_type = plan
         .release_type
@@ -236,11 +252,16 @@ pub fn cmd_semver(root: &Path, out: &mut dyn Write) -> Result<(), String> {
                 .to_owned(),
         );
     }
-    let status = cargo(root)
-        .args(semver_args(&plan.baseline, plan.release_type))
-        .status()
-        .map_err(could_not_run)?;
+    let (status, stderr) =
+        run_showing_stderr(cargo(root).args(semver_args(&plan.baseline, plan.release_type)))?;
     if !status.success() {
+        if stderr.contains(NOT_IN_REGISTRY) {
+            return Err(format!(
+                "cargo semver-checks {status}: the baseline sacm {} is not on crates.io yet, so \
+                 the API cannot be compared with it",
+                plan.baseline
+            ));
+        }
         return Err(match plan.release_type {
             Some(ReleaseType::Minor) if version(&plan.baseline).is_some_and(|v| v.0 == 0) => {
                 format!(
@@ -260,6 +281,57 @@ pub fn cmd_semver(root: &Path, out: &mut dyn Write) -> Result<(), String> {
         report_breaks(root, &plan.baseline, out)?;
     }
     Ok(())
+}
+
+/// The tags that can be the baseline: `tags`, without the release tag on
+/// the release commit. That is the highest `vX.Y.Z` tag when it names
+/// `workspace_version` and is one of `head_tags`, the tags on the commit
+/// checked; its release may not be on crates.io yet.
+fn baseline_tags<'t>(
+    tags: &'t [String],
+    head_tags: &[String],
+    workspace_version: &str,
+) -> Vec<&'t str> {
+    let highest = tags
+        .iter()
+        .filter_map(|tag| Some((version(tag.strip_prefix('v')?)?, tag.as_str())))
+        .max()
+        .map(|(_, tag)| tag);
+    let release = format!("v{workspace_version}");
+    let skip = highest.filter(|tag| *tag == release && head_tags.iter().any(|head| head == tag));
+    tags.iter()
+        .map(String::as_str)
+        .filter(|tag| Some(*tag) != skip)
+        .collect()
+}
+
+/// Run `command` with its stdout on the terminal and its stderr passed on to
+/// this process's stderr as it comes, and return its status with what it
+/// wrote to stderr.
+fn run_showing_stderr(command: &mut Command) -> Result<(std::process::ExitStatus, String), String> {
+    let mut child = command
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(could_not_run)?;
+    let mut seen = String::new();
+    if let Some(stderr) = child.stderr.take() {
+        let mut reader = BufReader::new(stderr);
+        let mut line = Vec::new();
+        let mut terminal = std::io::stderr();
+        loop {
+            line.clear();
+            match reader.read_until(b'\n', &mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    // The terminal is a courtesy; a failed write loses no result.
+                    let _ = terminal.write_all(&line);
+                    seen.push_str(&String::from_utf8_lossy(&line));
+                }
+            }
+        }
+    }
+    let status = child.wait().map_err(could_not_run)?;
+    Ok((status, seen))
 }
 
 /// Run the check at `minor`, ignoring its status, and write what it found to
@@ -322,16 +394,24 @@ fn workspace_version(root: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("{} has no [workspace.package] version", path.display()))
 }
 
-/// The tags `git tag --list v*` gives in `root`.
-fn tags(root: &Path) -> Result<Vec<String>, String> {
+/// The tags `git tag --list v*` gives in `root`, with `filter` (such as
+/// `--points-at HEAD`) before `--list`.
+fn tags(root: &Path, filter: &[&str]) -> Result<Vec<String>, String> {
+    let command = std::iter::once("git tag")
+        .chain(filter.iter().copied())
+        .chain(["--list", "v*"])
+        .collect::<Vec<_>>()
+        .join(" ");
     let output = Command::new("git")
-        .args(["tag", "--list", "v*"])
+        .arg("tag")
+        .args(filter)
+        .args(["--list", "v*"])
         .current_dir(root)
         .output()
-        .map_err(|e| format!("could not run git tag --list v*: {e}"))?;
+        .map_err(|e| format!("could not run {command}: {e}"))?;
     if !output.status.success() {
         return Err(format!(
-            "git tag --list v* {}: {}",
+            "{command} {}: {}",
             output.status,
             String::from_utf8_lossy(&output.stderr).trim()
         ));
@@ -346,7 +426,64 @@ fn tags(root: &Path) -> Result<Vec<String>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::version;
+    use super::{baseline_tags, version};
+
+    fn strings(items: &[&str]) -> Vec<String> {
+        items.iter().map(|&item| item.to_owned()).collect()
+    }
+
+    #[test]
+    fn baseline_tags_leave_out_the_release_tag_on_the_release_commit() {
+        let tags = strings(&["v0.7.1", "v0.7.3", "v0.8.0-rc.1", "v0.7.2", "x"]);
+        let all: Vec<&str> = tags.iter().map(String::as_str).collect();
+        let without = |left_out: &str| -> Vec<&str> {
+            all.iter().copied().filter(|tag| *tag != left_out).collect()
+        };
+        for (what, head, version, expected) in [
+            (
+                "the release commit",
+                &["v0.7.3"][..],
+                "0.7.3",
+                without("v0.7.3"),
+            ),
+            (
+                "the release commit with another tag on it",
+                &["x", "v0.7.3"][..],
+                "0.7.3",
+                without("v0.7.3"),
+            ),
+            ("a commit after the release", &[][..], "0.7.3", all.clone()),
+            (
+                "the highest tag on HEAD, naming another version",
+                &["v0.7.3"][..],
+                "0.7.4",
+                all.clone(),
+            ),
+            (
+                "a lower tag on HEAD naming the version",
+                &["v0.7.2"][..],
+                "0.7.2",
+                all.clone(),
+            ),
+            (
+                "a pre-release on HEAD",
+                &["v0.8.0-rc.1"][..],
+                "0.8.0-rc.1",
+                all.clone(),
+            ),
+        ] {
+            assert_eq!(
+                baseline_tags(&tags, &strings(head), version),
+                expected,
+                "LIB-QA-006: {what}"
+            );
+        }
+        assert_eq!(
+            baseline_tags(&strings(&["v0.1.0"]), &strings(&["v0.1.0"]), "0.1.0"),
+            Vec::<&str>::new(),
+            "LIB-QA-006: the first release commit leaves no baseline"
+        );
+    }
 
     #[test]
     fn version_is_three_runs_of_digits() {

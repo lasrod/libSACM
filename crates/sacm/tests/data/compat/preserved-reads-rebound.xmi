@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LIB-EDIT-029: fixture F's package beside a read AssuranceCasePackage that binds p, the prefix of x1's type p:Situation, to another namespace, kept for its attribute p:mark. Read tolerantly with p:Proposition declared a subclass of Claim; moving "arguments" into "case" puts x1's holder under that binding, and x1's class stays urn:example:profile's Situation. Hand-written; no third-party content. -->
+<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:sacm="http://www.omg.org/spec/SACM/20220301">
+  <sacm:AssuranceCasePackage xmlns:p="urn:other" xmi:id="case" p:mark="other">
+    <name content="Case"/>
+  </sacm:AssuranceCasePackage>
+  <sacm:ArgumentPackage xmlns:p="urn:example:profile" xmlns:v="urn:vendor" xmi:id="arguments">
+    <name content="Arguments"/>
+    <argumentElement xmi:type="p:Proposition" xmi:id="c1" open="true" v:colour="red">
+      <name content="C1"/>
+    </argumentElement>
+    <argumentElement xmi:type="p:Situation" xmi:id="x1" p:scope="vehicle">
+      <name content="X1"/>
+      <p:text xml:lang="en">The vehicle's <v:em>braking</v:em> system.</p:text>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedContext" xmi:id="r1" source="c1" target="x1">
+      <name content="R1"/>
+    </argumentElement>
+  </sacm:ArgumentPackage>
+</xmi:XMI>

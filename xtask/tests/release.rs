@@ -834,6 +834,93 @@ fn lib_qa_038_the_docs_date_the_sbom_scan_from_0_7_0() {
     );
 }
 
+/// LIB-QA-038: the threat model's `| Release scan |` row before slice 0124
+/// dated the scan.
+const OLD_RELEASE_SCAN_ROW: &str = "| Release scan | From the release after 0.6.0, before anything \
+    is recorded or published, the release workflow scans each SBOM with osv-scanner, pinned by \
+    version and SHA-256, and stops on any known vulnerability. It may ignore only an advisory \
+    `deny.toml` ignores, with a reason | LIB-QA-036 |";
+
+/// LIB-QA-038: the OWASP mapping's 2.8 row before slice 0124 dated the scan.
+const OLD_ANALYZED_ROW: &str = "| 2.8 SBOM is analyzed for risk | Met | From the release after \
+    0.6.0, the release workflow scans each SBOM with osv-scanner, pinned by version and SHA-256, \
+    before anything is recorded or published, and stops on any known vulnerability. cargo-deny \
+    also analyses `Cargo.lock`, which the SBOM is made from, on each pull request and daily | \
+    LIB-QA-036, LIB-QA-038 (not yet verified), LIB-QA-003 |";
+
+#[test]
+fn lib_qa_038_each_reverted_line_is_reported() {
+    let threat_model = read("docs/threat-model.md");
+    let owasp = read("docs/security/owasp.md");
+    let row_of = |text: &str, start: &str| {
+        text.lines()
+            .find(|line| line.starts_with(start))
+            .unwrap_or_else(|| panic!("LIB-QA-038: setup: a row starts `{start}`"))
+            .to_owned()
+    };
+    let scan_row = row_of(&threat_model, "| Release scan |");
+    let analyzed_row = row_of(&owasp, "| 2.8 SBOM is analyzed for risk |");
+    let undated = |row: &str| {
+        let undated = SCAN_DATED.iter().fold(row.to_owned(), |row, date| {
+            row.replace(date, "with the next release")
+        });
+        assert_ne!(
+            undated, row,
+            "LIB-QA-038: setup: the row names \"from 0.7.0\": {row}"
+        );
+        undated
+    };
+    let unverified = analyzed_row.replacen("LIB-QA-038,", "LIB-QA-038 (not yet verified),", 1);
+    assert_ne!(
+        unverified, analyzed_row,
+        "LIB-QA-038: setup: the 2.8 row names `LIB-QA-038,`"
+    );
+
+    let threat_stale = "docs/threat-model.md still holds \"release after 0.6.0\"";
+    let threat_undated = "docs/threat-model.md's `| Release scan |` row does not name";
+    let owasp_stale = "docs/security/owasp.md still holds \"release after 0.6.0\"";
+    let owasp_undated = "`| 2.8 SBOM is analyzed for risk |` row does not name";
+    let owasp_unverified = "row still marks \"LIB-QA-038 (not yet verified)\"";
+    let cases: [(&str, String, String, &[&str]); 4] = [
+        (
+            "the threat model's Release scan row reverted",
+            threat_model.replacen(&scan_row, OLD_RELEASE_SCAN_ROW, 1),
+            owasp.clone(),
+            &[threat_stale, threat_undated],
+        ),
+        (
+            "the threat model's Release scan row undated",
+            threat_model.replacen(&scan_row, &undated(&scan_row), 1),
+            owasp.clone(),
+            &[threat_undated],
+        ),
+        (
+            "the mapping's 2.8 row reverted",
+            threat_model.clone(),
+            owasp.replacen(&analyzed_row, OLD_ANALYZED_ROW, 1),
+            &[owasp_stale, owasp_undated, owasp_unverified],
+        ),
+        (
+            "the mapping's 2.8 row marking LIB-QA-038 not yet verified",
+            threat_model.clone(),
+            owasp.replacen(&analyzed_row, &unverified, 1),
+            &[owasp_unverified],
+        ),
+    ];
+    for (what, threat_model, owasp, expected) in &cases {
+        let problems = sbom_scan_dating_problems(threat_model, owasp);
+        assert!(
+            problems.len() == expected.len()
+                && expected
+                    .iter()
+                    .zip(&problems)
+                    .all(|(needle, problem)| problem.contains(needle)),
+            "LIB-QA-038: {what} must be reported as {expected:#?}, in that order; found \
+             {problems:#?}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // LIB-QA-036: each SBOM is scanned for advisories before it is recorded
 // ---------------------------------------------------------------------------

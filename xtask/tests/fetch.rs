@@ -24,6 +24,11 @@ use xtask::fetch::{
     fetch_suite, fetch_suite_from, sha256_hex, tar_extract,
 };
 
+#[path = "common/rust_text.rs"]
+mod rust_text;
+
+use rust_text::without_comments;
+
 /// The FIPS 180-2 test input and its SHA-256, so the pins in these tests do
 /// not depend on the hashing under test.
 const ABC: &[u8] = b"abc";
@@ -2198,15 +2203,6 @@ fn function_body<'s>(source: &'s str, name: &str) -> Option<&'s str> {
     None
 }
 
-/// `source` without its `//` comments (and so its doc comments).
-fn without_comments(source: &str) -> String {
-    source
-        .lines()
-        .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 /// LIB-TOOL-025: why the `fetch` commands could download outside
 /// `FETCH_LIMITS`, given the text of xtask/src/fetch.rs and xtask/src/lib.rs.
 /// Each command hands on no closure and no function by `&mut` but
@@ -2338,4 +2334,48 @@ fn lib_tool_025_each_fetch_command_downloads_within_the_limits() {
             "LIB-TOOL-025: {what} must be reported"
         );
     }
+}
+
+#[test]
+fn lib_tool_025_comments_are_cut_outside_string_literals() {
+    // A `//` inside a string literal starts no comment, so the code after the
+    // literal on the same line is read.
+    assert_eq!(
+        without_comments(
+            "let url = \"https://example.org\"; // a comment\n\
+             let raw = r#\"a // b\"#; let s = \"a \\\" // b\"; // c\n\
+             let b = 1;"
+        ),
+        "let url = \"https://example.org\"; \n\
+         let raw = r#\"a // b\"#; let s = \"a \\\" // b\"; \n\
+         let b = 1;",
+        "LIB-TOOL-025: a comment is cut where it starts, outside string literals, and lines keep \
+         their numbers"
+    );
+    let read = |rel: &str| {
+        fs::read_to_string(repo_root().join(rel))
+            .unwrap_or_else(|e| panic!("LIB-TOOL-025: setup: read {rel}: {e}"))
+            .replace("\r\n", "\n")
+    };
+    let fetch_rs = read("xtask/src/fetch.rs");
+    let lib_rs = read("xtask/src/lib.rs");
+    let call = "fetch_each(dest, CORPUS, &mut curl_download, out)";
+    assert!(
+        fetch_rs.contains(call),
+        "LIB-TOOL-025: setup: fetch.rs has `{call}`"
+    );
+    // Control: a direct download after a literal holding `//` is reported.
+    let hidden = fetch_rs.replacen(
+        call,
+        &format!("let _from = \"https://example.org\"; Command::new(\"curl\"); {call}"),
+        1,
+    );
+    let problems = fetch_wiring_problems(&hidden, &lib_rs);
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem == "`cmd_fetch_corpus` uses `Command::new` itself"),
+        "LIB-TOOL-025: a `Command::new` after a string literal holding `//`, on the same line, \
+         must be reported; found {problems:#?}"
+    );
 }

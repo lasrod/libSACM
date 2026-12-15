@@ -448,7 +448,6 @@ gathers every accepted or open risk with its source.
 | The security reviews and this case were made by AI agents; changes after `3125817` were verified, not security-reviewed | Stated in C4 | [Security reviews](#security-reviews) |
 | A merged commit is not checked before it lands (`strict: false`) | Accepted; a release checks its tagged commit (`LIB-QA-042`) | [Repository settings](#repository-settings) |
 | Changes before 2026-12-09 reached `main` without a required pull request | Accepted; G9 covers what was released | Threat model, "OpenSSF Scorecard" |
-| The release gate matches required checks by name only | Open | [follow-ups.md](../follow-ups.md) |
 | CodeQL does not scan the test folders; the 243 alerts in tests and repository tooling were dismissed as not reachable by untrusted input | Accepted, `LIB-QA-043`, `LIB-QA-045` | [Static analysis](#static-analysis); [codeql-alerts-2026-12-15.md](codeql-alerts-2026-12-15.md) |
 | Release builds wrap on integer overflow | Accepted; tests and fuzzing check what they reach | [Overflow checks](#overflow-checks) |
 | A freed id that only preserved content names is not reported | Documented, `LIB-DOC-023` | [review-2026-12-10.md](review-2026-12-10.md), E3 |
