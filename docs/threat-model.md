@@ -161,7 +161,6 @@ source of their own on 2026-12-11; the others keep theirs.
 | The process-wide revision counter (see Shared state): its values show how many documents and changes the process has made | It carries no document data, and it lets a stale preview be refused (LIB-EDIT-007) |
 | Release builds of the library, and `cargo install --locked sacm-cli`, wrap on integer overflow | Tests and fuzzing check overflow (LIB-QA-044); `[profile.release]` does not reach applications that depend on sacm, so it is not changed |
 | Before 1.0, only the latest minor version gets security fixes | The support policy in [SECURITY.md](../SECURITY.md); a fix ships in the latest minor, and private vulnerability reporting is on (read 2026-12-11) |
-| The release gate matches required checks by name only, so a check run of the same name from another GitHub App would count | Open, until fixed: [follow-ups.md](follow-ups.md) |
 | What libSACM leaves to you: the truth of claims, document integrity, your application, and escaping the text it returns | Each is in [Out of scope](#out-of-scope) |
 | No length limit on a single value | The input size limit bounds it (the maintainer, 2026-12-08; [Out of scope](#out-of-scope)) |
 | `xmi::write` has no limit | Its output grows with the document you built ([Out of scope](#out-of-scope), LIB-CLI-010) |

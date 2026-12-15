@@ -1195,11 +1195,17 @@ fn step_env_block(step: &[&str], key: &str) -> Option<Vec<String>> {
     })
 }
 
+/// LIB-QA-042: the jq filter that keeps the check runs of GitHub Actions
+/// (app 15368), the app main's branch protection binds the required checks
+/// to; a check run of the same name from another app does not count (slice
+/// 0131).
+const GITHUB_ACTIONS_RUNS: &str = ".check_runs[] | select(.app.id == 15368) |";
+
 /// LIB-QA-042: the problems of the `check` job's CI gate, the step at
 /// `gate` of `steps`: it runs after the `tag` step, from whose commit it
-/// reads the check runs; it cannot be skipped or let fail; it accepts
-/// `success` and `skipped` only and fails with `::error::`; and its
-/// `REQUIRED_CHECKS` list is main's required checks.
+/// reads the check runs, those of GitHub Actions only; it cannot be skipped
+/// or let fail; it accepts `success` and `skipped` only and fails with
+/// `::error::`; and its `REQUIRED_CHECKS` list is main's required checks.
 fn gate_step_problems(steps: &[Vec<&str>], gate: usize) -> Vec<String> {
     let mut problems = Vec::new();
     let step = &steps[gate];
@@ -1229,6 +1235,11 @@ fn gate_step_problems(steps: &[Vec<&str>], gate: usize) -> Vec<String> {
         (
             REQUIRED_CHECKS_ENV,
             "read the required checks from `REQUIRED_CHECKS`",
+        ),
+        (
+            GITHUB_ACTIONS_RUNS,
+            "count only the check runs of GitHub Actions, the app branch protection binds \
+             (`select(.app.id == 15368)`)",
         ),
         ("success", "accept a check run that succeeded"),
         ("skipped", "accept a check run that was skipped"),
@@ -1394,7 +1405,7 @@ jobs:
 {names}        run: |
           set -euo pipefail
           fail() {{ echo "::error::$1"; exit 1; }}
-          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv')
+          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | select(.app.id == 15368) | [.name, .status, .conclusion] | @tsv')
           while IFS= read -r name; do
             found=$(awk -F '\t' -v n="$name" '$1 == n {{ print $2 "/" $3 }}' <<< "$runs")
             case "$found" in completed/success | completed/skipped) ;; "") fail "$name has no check run on $COMMIT" ;; *) fail "$name is $found on $COMMIT" ;; esac
@@ -1412,6 +1423,7 @@ jobs:
 
 /// LIB-QA-042: the designed CI gate passes the check, and each weakened
 /// form of it is reported once.
+#[allow(clippy::too_many_lines)] // one table of cases, read top to bottom
 fn assert_ci_gate_controls() {
     let good = ci_gate_golden();
     assert_eq!(
@@ -1479,6 +1491,21 @@ fn assert_ci_gate_controls() {
             "a skipped check refused",
             good.replace("completed/success | completed/skipped", "completed/success"),
             "was skipped",
+        ),
+        (
+            "the check runs of any app counted",
+            good.replace(" | select(.app.id == 15368)", ""),
+            "count only the check runs of GitHub Actions",
+        ),
+        (
+            "the check runs of another app counted",
+            good.replace(".app.id == 15368", ".app.id == 15369"),
+            "count only the check runs of GitHub Actions",
+        ),
+        (
+            "the check runs of any app named GitHub Actions counted",
+            good.replace(".app.id == 15368", ".app.name == \"GitHub Actions\""),
+            "count only the check runs of GitHub Actions",
         ),
         (
             "an `if:` on the gate",
@@ -4715,6 +4742,11 @@ fn lib_qa_043_the_check_reports_each_defect_of_the_record() {
             swap(&good, g8_alerts, "**Alerts (2):** 242, #243"),
             "G8: `#243` is not an alert number",
         ),
+        (
+            "alert number 0",
+            swap(&good, g8_alerts, "**Alerts (2):** 242, 0"),
+            "G8: `0` is not an alert number",
+        ),
     ];
     assert_each_reported(
         "LIB-QA-043",
@@ -4758,6 +4790,19 @@ fn lib_qa_043_the_check_reports_each_defect_of_the_record() {
         );
     }
 
+    // A table row given twice: each of the two rows is reported, and nothing
+    // else is.
+    let doubled = swap(&good, G8_ROW, &format!("{G8_ROW}\n{G8_ROW}"));
+    let problems = codeql_record_problems(&doubled, CODEQL_INDEX);
+    assert!(
+        problems.len() == 2
+            && problems
+                .iter()
+                .all(|problem| problem.contains("the group `G8` is empty or in two rows")),
+        "LIB-QA-043: a table row given twice must be reported for each of its two rows, as \
+         `the group `G8` is empty or in two rows`; found {problems:#?}"
+    );
+
     // The index.
     let link_row = "| Why were the CodeQL alerts on main dismissed? | \
                     [codeql-alerts-2026-12-15.md](codeql-alerts-2026-12-15.md) |\n";
@@ -4779,6 +4824,11 @@ fn lib_qa_043_the_check_reports_each_defect_of_the_record() {
         (
             "an index that links a record of another date",
             CODEQL_INDEX.replace("codeql-alerts-2026-12-15.md", "codeql-alerts-2026-12-14.md"),
+            "must link `codeql-alerts-2026-12-15.md`",
+        ),
+        (
+            "an index that links the record in a table other than `Question | Where`",
+            swap(CODEQL_INDEX, "| Question | Where |", "| Topic | Where |"),
             "must link `codeql-alerts-2026-12-15.md`",
         ),
     ];
@@ -6489,7 +6539,10 @@ jobs:
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       # The token cannot read branch protection, so the list is kept here; it is main's
       # required checks, as GOVERNANCE.md names them. Every run of a check on the commit
-      # counts, so a failed run of a second workflow on it also stops the release.
+      # counts, so a failed run of a second workflow on it also stops the release. Only
+      # the runs of GitHub Actions (app 15368), the app branch protection binds, count:
+      # a check run of the same name from another app neither passes nor fails a
+      # required check.
       - name: Each required check passed on the tagged commit (LIB-QA-042)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -6515,7 +6568,7 @@ jobs:
             fuzz (smoke)
         run: |
           set -euo pipefail
-          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | [.name, .status, .conclusion // "none"] | @tsv')
+          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | select(.app.id == 15368) | [.name, .status, .conclusion // "none"] | @tsv')
           failed=0
           while IFS= read -r name; do
             [ -n "$name" ] || continue

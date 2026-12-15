@@ -142,27 +142,15 @@ pub(crate) fn every_kept(doc: &Document) -> Vec<PreservedElement<'_>> {
     found
 }
 
-/// The identity of `element` as `preserved_element` must give it back: its
-/// holder's id, namespace, local name and attributes.
-fn identity(element: &PreservedElement<'_>) -> (Option<String>, Option<String>, String, Vec<Attr>) {
-    (
-        element
-            .holder()
-            .map(|holder| holder.id().as_str().to_owned()),
-        element.namespace().map(str::to_owned),
-        element.local_name().to_owned(),
-        element.attributes().map(attr).collect(),
-    )
-}
-
 /// Invariants 1 to 4 of LIB-RT-007 on `doc`, whose messages start with `row`
 /// and name `what`:
 ///
 /// 1. `has_preserved_content()` of every element holds exactly when its
 ///    `subclass()` is `Some` or one of its views yields something;
 /// 2. every `id()` of a kept element resolves through `preserved_element` to
-///    an element with the same holder, namespace, local name and attributes,
-///    is in use and is not `get`-able;
+///    the element met in the walk: the same [`kept`] value (holder, namespace,
+///    local name, id, class, attributes and children, which `find` builds from
+///    its own binding chain), is in use and is not `get`-able;
 /// 3. `preserved_elements()` is the document's own (holder `None`) followed by
 ///    each element's kept elements, in `elements()` order;
 /// 4. dumping twice gives equal dumps, and leaves the document `==` and its
@@ -197,11 +185,11 @@ pub(crate) fn invariants(row: &str, what: &str, doc: &Document) -> Result<(), St
                 "{row}: {what}: the kept element with the id {id:?} is not found by preserved_element"
             ));
         };
-        if identity(&found) != identity(&element) {
+        if kept(&found) != kept(&element) {
             return Err(format!(
                 "{row}: {what}: preserved_element({id:?}) gives {:?}, not the element met in the walk, {:?}",
-                identity(&found),
-                identity(&element)
+                kept(&found),
+                kept(&element)
             ));
         }
         if !doc.is_id_in_use(id) {

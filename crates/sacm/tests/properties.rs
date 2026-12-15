@@ -937,6 +937,34 @@ impl Tally {
             never.join(", ")
         );
     }
+
+    /// The run accepted each operation of `names` at least once, failing with
+    /// a message that starts with `row`. Not checked when `PROPTEST_CASES` or
+    /// `PROPTEST_RNG_SEED` changes the cases drawn.
+    fn assert_accepted(&self, row: &str, property: &str, names: &[&str]) {
+        if std::env::var_os("PROPTEST_CASES").is_some()
+            || std::env::var_os("PROPTEST_RNG_SEED").is_some()
+        {
+            return;
+        }
+        let never: Vec<String> = names
+            .iter()
+            .map(|name| {
+                let index = OPERATIONS.iter().position(|known| known == name);
+                let count = |counts: &[AtomicUsize; OPERATIONS.len()]| {
+                    index.map_or(0, |index| counts[index].load(Ordering::Relaxed))
+                };
+                (name, count(&self.tried), count(&self.accepted))
+            })
+            .filter(|(_, _, accepted)| *accepted == 0)
+            .map(|(name, tried, _)| format!("{name} (0 of {tried})"))
+            .collect();
+        assert!(
+            never.is_empty(),
+            "{row}: setup: {property} never accepts {}",
+            never.join(", ")
+        );
+    }
 }
 
 /// Applies `steps` to `doc` one by one, each decoded against the document so
@@ -1873,6 +1901,15 @@ fn lib_perf_005_a_built_document_plans_each_delete_as_the_walk_does() {
 
 const RT_007: &str = "LIB-RT-007";
 
+/// The operations property 10 must accept at least once from each start:
+/// those that discard, move, delete or copy what holds preserved content.
+const PRESERVED_EDITS: [&str; 4] = [
+    "DiscardPreservedContent",
+    "MoveElement",
+    "DeleteElement",
+    "CopyElements",
+];
+
 /// The preserved-reads fixture (fixture F of slice 0127).
 const PRESERVED_READS: &str = include_str!("data/compat/preserved-reads.xmi");
 
@@ -1937,7 +1974,8 @@ fn assert_views_survive_a_round_trip(
 /// tolerantly; fixture F read tolerantly and strictly, with its declaration),
 /// after every drawn step the preserved views hold invariants 1 to 4
 /// ([`preserved_views::invariants`]) and survive a write in the read's mode
-/// and a read back with the same options.
+/// and a read back with the same options. From each start, the run accepts
+/// each of [`PRESERVED_EDITS`] at least once.
 #[test]
 fn lib_rt_007_preserved_views_after_accepted_edits_are_consistent_and_survive_a_round_trip() {
     for (what, input, options, seed) in [
@@ -1984,5 +2022,6 @@ fn lib_rt_007_preserved_views_after_accepted_edits_are_consistent_and_survive_a_
         if let Err(error) = result {
             panic!("{RT_007}: property 10, {what}, seed {seed}: {error}");
         }
+        tally.assert_accepted(RT_007, &format!("property 10, {what}"), &PRESERVED_EDITS);
     }
 }

@@ -34,6 +34,11 @@ use std::process::{Command, Stdio};
 
 use xtask::fetch::DEFAULT_DEST;
 
+#[path = "common/rust_text.rs"]
+mod rust_text;
+
+use rust_text::{raw_string_end, without_comments};
+
 fn repository_root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -4261,39 +4266,6 @@ fn is_identifier_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// If a raw string literal (`r"..."`, `r#"..."#`, `br"..."`) starts at `at`,
-/// the index just after it.
-fn raw_string_end(chars: &[char], at: usize) -> Option<usize> {
-    let prefix_ok = match at.checked_sub(1).map(|i| chars[i]) {
-        None => true,
-        Some('b') => at < 2 || !is_identifier_char(chars[at - 2]),
-        Some(c) => !is_identifier_char(c),
-    };
-    if chars[at] != 'r' || !prefix_ok {
-        return None;
-    }
-    let hashes = chars[at + 1..].iter().take_while(|&&c| c == '#').count();
-    let open = at + 1 + hashes;
-    if chars.get(open) != Some(&'"') {
-        return None;
-    }
-    let mut i = open + 1;
-    while i < chars.len() {
-        if chars[i] == '"'
-            && chars[i + 1..]
-                .iter()
-                .take(hashes)
-                .filter(|&&c| c == '#')
-                .count()
-                == hashes
-        {
-            return Some(i + 1 + hashes);
-        }
-        i += 1;
-    }
-    Some(chars.len())
-}
-
 /// Rust source with comments and whitespace removed and every string and
 /// character literal emptied (P4.9), so that `#[mutants :: skip]`,
 /// `mutants/*c*/::skip` and a multi-line `cfg_attr` all read `mutants::skip`,
@@ -5402,24 +5374,31 @@ fn lib_qa_007_mutants_config_check_rejects_broad_exclude_re() {
 /// P4.7: `[exclusion-pin-drift]` for each `exclude_re` entry pinned to a
 /// literal `<line>:<column>` that no longer names its mutant in `workspace`:
 /// the source has no such line, the text at the 1-based character column
-/// does not start with the operator the entry replaces or deletes, or the
+/// does not start with the operator the entry replaces or deletes, the
 /// nearest `fn` at or above the line is not the last segment of the entry's
-/// function (generics dropped). A pinned entry of another form cannot be
-/// checked this way and is reported too: it must use `\d+:\d+`. Code moves,
-/// and a stale pin excludes nothing (or another mutant) without a word.
+/// function (generics dropped), or the line does not hold the entry's site
+/// over that column. The site is the comment `# <source text>` after the
+/// entry on its line: it says which occurrence of the operator the pin means,
+/// so a pin that drifts onto another site of the same operator in the same
+/// function is reported too, and so is a pin without one. A pinned entry of
+/// another form cannot be checked this way and is reported too: it must use
+/// `\d+:\d+`. Code moves, and a stale pin excludes nothing (or another
+/// mutant) without a word.
 fn pinned_exclusion_problems(config: &str, workspace: &WorkspaceSources) -> Vec<String> {
     let Ok(table) = config.parse::<toml::Table>() else {
         return vec![problem("config-parse", "the configuration does not parse")];
     };
     let mut problems = Vec::new();
     let entries = config_strings(&table, "exclude_re", &mut problems);
+    let sites = entry_sites(config);
     let sources: Vec<&(String, String)> = workspace
         .members
         .iter()
         .flat_map(|member| member.sources.iter())
         .collect();
     for entry in &entries {
-        if let Some(fault) = pin_fault(entry, &sources) {
+        let site = sites.get(entry.as_str()).map(String::as_str);
+        if let Some(fault) = pin_fault(entry, site, &sources) {
             problems.push(problem(
                 "exclusion-pin-drift",
                 format!("`exclude_re` entry `{entry}` {fault}"),
@@ -5429,10 +5408,63 @@ fn pinned_exclusion_problems(config: &str, workspace: &WorkspaceSources) -> Vec<
     problems
 }
 
-/// Why the pinned `exclude_re` entry `entry` does not name its mutant in
-/// `sources`, or `None` when it does or is not pinned. Malformed entries are
-/// [`exclude_re_fault`]'s to report.
-fn pin_fault(entry: &str, sources: &[&(String, String)]) -> Option<String> {
+/// The site comment of each string in `config` that stands alone on its
+/// line, an array item, followed by `# <site>`: the string's value and the
+/// comment's text, trimmed. A line whose string does not parse is skipped.
+fn entry_sites(config: &str) -> BTreeMap<String, String> {
+    let mut sites = BTreeMap::new();
+    for line in config.lines() {
+        let text = line.trim();
+        let end = match text.chars().next() {
+            Some('\'') => text[1..].find('\'').map(|at| at + 1),
+            Some('"') => {
+                let mut escaped = false;
+                text.char_indices().skip(1).find_map(|(at, c)| {
+                    let closes = c == '"' && !escaped;
+                    escaped = c == '\\' && !escaped;
+                    closes.then_some(at)
+                })
+            }
+            _ => None,
+        };
+        let Some(end) = end else { continue };
+        let rest = text[end + 1..].trim_start();
+        let rest = rest.strip_prefix(',').unwrap_or(rest).trim_start();
+        let Some(site) = rest.strip_prefix('#') else {
+            continue;
+        };
+        let value = format!("v = {}", &text[..=end])
+            .parse::<toml::Table>()
+            .ok()
+            .and_then(|table| {
+                table
+                    .get("v")
+                    .and_then(toml::Value::as_str)
+                    .map(str::to_owned)
+            });
+        if let Some(value) = value {
+            sites.insert(value, site.trim().to_owned());
+        }
+    }
+    sites
+}
+
+/// Whether `line` holds `site` at a place that covers the `width` characters
+/// from the 0-based character index `at`.
+fn site_covers(line: &str, site: &str, at: usize, width: usize) -> bool {
+    let line: Vec<char> = line.chars().collect();
+    let site: Vec<char> = site.chars().collect();
+    !site.is_empty()
+        && (0..=at).any(|start| {
+            start + site.len() >= at + width
+                && line.get(start..start + site.len()) == Some(&site[..])
+        })
+}
+
+/// Why the pinned `exclude_re` entry `entry`, with the site comment `site`,
+/// does not name its mutant in `sources`, or `None` when it does or is not
+/// pinned. Malformed entries are [`exclude_re_fault`]'s to report.
+fn pin_fault(entry: &str, site: Option<&str>, sources: &[&(String, String)]) -> Option<String> {
     let body = entry.strip_prefix('^')?.strip_suffix('$')?;
     let (path, rest) = body.split_once(':')?;
     let path = regex_literal(path)?;
@@ -5483,6 +5515,18 @@ fn pin_fault(entry: &str, sources: &[&(String, String)]) -> Option<String> {
         return Some(format!(
             "is pinned to {line}:{column}, which is in `fn {}`, not `fn {name}`",
             enclosing.unwrap_or("(none)")
+        ));
+    }
+    let Some(site) = site else {
+        return Some(format!(
+            "is pinned to {line}:{column}, but does not say which `{operator}` of `fn {name}` it \
+             means: add `# <the source text around it>` after the entry"
+        ));
+    };
+    if !site_covers(source_line, site, column - 1, operator.chars().count()) {
+        return Some(format!(
+            "is pinned to {line}:{column}, but {path} does not have its site `{site}` over that \
+             `{operator}`: it is another occurrence"
         ));
     }
     None
@@ -5539,20 +5583,34 @@ fn lib_qa_007_each_pinned_exclusion_still_names_its_mutant() {
             )],
         }],
     };
-    let with = |entries: &[&str]| {
-        let entries: Vec<String> = entries.iter().map(|e| format!("'{e}'")).collect();
-        format!("exclude_re = [{}]\n", entries.join(", "))
-    };
     let named = [
-        r"^crates/x/src/a\.rs:3:11: replace > with >= in T::pick$",
-        r"^crates/x/src/a\.rs:3:15: replace \|\| with && in T::pick$",
-        r"^crates/x/src/a\.rs:3:18: delete ! in T::pick$",
-        r"^crates/x/src/a\.rs:7:7: replace == with != in b$",
-        r"^crates/x/src/a\.rs:\d+:\d+: replace > with >= in T::gone$",
-        r"^crates/x/src/a\.rs:\d+:\d+: replace T::pick -> bool with true$",
+        (
+            r"^crates/x/src/a\.rs:3:11: replace > with >= in T::pick$",
+            Some("a > 1"),
+        ),
+        (
+            r"^crates/x/src/a\.rs:3:15: replace \|\| with && in T::pick$",
+            Some("1 || !b"),
+        ),
+        (
+            r"^crates/x/src/a\.rs:3:18: delete ! in T::pick$",
+            Some("!b(a)"),
+        ),
+        (
+            r"^crates/x/src/a\.rs:7:7: replace == with != in b$",
+            Some("a == 2"),
+        ),
+        (
+            r"^crates/x/src/a\.rs:\d+:\d+: replace > with >= in T::gone$",
+            None,
+        ),
+        (
+            r"^crates/x/src/a\.rs:\d+:\d+: replace T::pick -> bool with true$",
+            None,
+        ),
     ];
     assert_eq!(
-        pinned_exclusion_problems(&with(&named), &workspace),
+        pinned_exclusion_problems(&pinned_config(&named), &workspace),
         Vec::<String>::new(),
         "LIB-QA-007: pins that name their mutants, and unpinned entries, are not reported"
     );
@@ -5587,11 +5645,110 @@ fn lib_qa_007_each_pinned_exclusion_still_names_its_mutant() {
         ),
     ];
     for (entry, what) in drifted {
-        let problems = pinned_exclusion_problems(&with(&[entry]), &workspace);
+        // Each names the site it was pinned to, so it is reported for its
+        // drift, not for a missing site.
+        let problems =
+            pinned_exclusion_problems(&pinned_config(&[(entry, Some("a > 1"))]), &workspace);
         assert_eq!(
             problem_codes(&problems),
             vec!["exclusion-pin-drift"],
             "LIB-QA-007: {what} must be reported once: {problems:#?}"
+        );
+    }
+}
+
+/// An `exclude_re` array of `entries`, one per line, each followed by the
+/// comment `# <site>` when it gives the source text of its site.
+fn pinned_config(entries: &[(&str, Option<&str>)]) -> String {
+    let lines: String = entries
+        .iter()
+        .map(|(entry, site)| match site {
+            Some(site) => format!("  '{entry}', # {site}\n"),
+            None => format!("  '{entry}',\n"),
+        })
+        .collect();
+    format!("exclude_re = [\n{lines}]\n")
+}
+
+#[test]
+fn lib_qa_007_a_pin_that_drifts_onto_another_site_of_its_operator_is_reported() {
+    // A pinned entry says which site of its operator it excludes: its comment
+    // gives the source text around the operator, which must hold the operator
+    // at the pinned column. Code moves can bring the pin onto another site of
+    // the same operator in the same function (as the non-equivalent `<` of
+    // `slot < position` in `Document::move_changes`, beside two equivalent
+    // ones); that site must not be excluded without a word.
+    let workspace = WorkspaceSources {
+        root_manifest: String::new(),
+        members: vec![MemberPackage {
+            dir: "crates/x".to_owned(),
+            manifest: String::new(),
+            sources: vec![(
+                "crates/x/src/a.rs".to_owned(),
+                "impl D {\n    \
+                 fn move_changes(old: u8, new: u8, slot: u8, position: u8) -> Option<Vec<u8>> {\n        \
+                 let a = old < new;\n        \
+                 let b = slot < position;\n        \
+                 let c = old < new || slot < position;\n        \
+                 None\n    \
+                 }\n\
+                 }\n"
+                .to_owned(),
+            )],
+        }],
+    };
+    let entry =
+        |at: &str| format!(r"^crates/x/src/a\.rs:{at}: replace < with <= in D::move_changes$");
+    let named = [
+        (entry("3:21"), "old < new"),
+        (entry("4:22"), "slot < position"),
+        (entry("5:21"), "old < new"),
+        (entry("5:35"), "slot < position"),
+        (entry("5:35"), "< position"),
+    ];
+    for (entry, site) in &named {
+        let problems =
+            pinned_exclusion_problems(&pinned_config(&[(entry, Some(site))]), &workspace);
+        assert_eq!(
+            problems,
+            Vec::<String>::new(),
+            "LIB-QA-007: the pin `{entry}` with the site `{site}` names its mutant"
+        );
+    }
+    let drifted = [
+        (
+            entry("4:22"),
+            Some("old < new"),
+            "a pin drifted onto another site of its operator in the same function",
+        ),
+        (
+            entry("5:35"),
+            Some("old < new"),
+            "a pin drifted onto the other site of its operator on the same line",
+        ),
+        (
+            entry("2:72"),
+            Some("old < new"),
+            "a pin drifted onto a `<` of a generic type in the same function",
+        ),
+        (
+            entry("3:21"),
+            Some("old"),
+            "a site that does not hold the operator at the pinned column",
+        ),
+        (
+            entry("3:21"),
+            Some("new < old"),
+            "a site the line does not hold",
+        ),
+        (entry("3:21"), None, "a pin that does not give its site"),
+    ];
+    for (entry, site, what) in &drifted {
+        let problems = pinned_exclusion_problems(&pinned_config(&[(entry, *site)]), &workspace);
+        assert_eq!(
+            problem_codes(&problems),
+            vec!["exclusion-pin-drift"],
+            "LIB-QA-007: {what} (`{entry}`, site {site:?}) must be reported once: {problems:#?}"
         );
     }
 }
@@ -8123,45 +8280,6 @@ const ADDED_DISALLOWED: [(&str, &[&str]); 2] = [
     ("disallowed-types", &ADDED_DISALLOWED_TYPES),
 ];
 
-/// `text` with each line cut at its `//` comment. A `//` inside a string
-/// literal (raw ones too) or a character literal starts no comment, and
-/// literals are kept as written. Lines keep their numbers.
-fn without_line_comments(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        let start = i;
-        if c == '/' && chars.get(i + 1) == Some(&'/') {
-            while i < chars.len() && chars[i] != '\n' {
-                i += 1;
-            }
-            continue;
-        } else if let Some(end) = raw_string_end(&chars, i) {
-            i = end;
-        } else if c == '"' {
-            i += 1;
-            while i < chars.len() && chars[i] != '"' {
-                i += if chars[i] == '\\' { 2 } else { 1 };
-            }
-            i += 1;
-        } else if c == '\'' && chars.get(i + 1) == Some(&'\\') {
-            i += 3;
-            while i < chars.len() && chars[i] != '\'' {
-                i += 1;
-            }
-            i += 1;
-        } else if c == '\'' && chars.get(i + 2) == Some(&'\'') {
-            i += 3;
-        } else {
-            i += 1;
-        }
-        out.extend(&chars[start..i.min(chars.len())]);
-    }
-    out
-}
-
 /// What stands between the `(` at byte `open` of `text` and its matching `)`:
 /// the text outside string literals, without white space, and the contents of
 /// the string literals, in order. A `(` or `)` in a literal is not counted.
@@ -8216,7 +8334,7 @@ fn parenthesized(text: &str, open: usize) -> (String, Vec<String>) {
 /// An attribute may span lines, and there may be several.
 fn lints_denied_outside_tests(lib_rs: &str) -> BTreeSet<String> {
     const HEAD: &str = "#![cfg_attr(";
-    let code = without_line_comments(lib_rs);
+    let code = without_comments(lib_rs);
     let mut lints = BTreeSet::new();
     for (at, _) in code.match_indices(HEAD) {
         let (plain, _) = parenthesized(&code, at + HEAD.len() - 1);
@@ -8268,7 +8386,7 @@ struct PanicLintException {
 fn panic_lint_exceptions(files: &BTreeMap<String, String>) -> Vec<PanicLintException> {
     let mut found = Vec::new();
     for (path, text) in files {
-        let code = without_line_comments(text);
+        let code = without_comments(text);
         let mut here: Vec<(usize, PanicLintException)> = Vec::new();
         for (level, head) in [("allow", "allow("), ("expect", "expect(")] {
             for (at, _) in code.match_indices(head) {
@@ -8647,7 +8765,7 @@ fn assert_panic_exception_controls() {
 /// an `expect`'s reason nor the code after such a literal is cut away.
 fn assert_string_literal_controls(extra_line: usize) {
     assert_eq!(
-        without_line_comments(
+        without_comments(
             "let url = \"https://example.org\"; // a comment\n\
              let raw = r#\"a // b\"#; let c = '\"'; // \"x\n\
              let s = \"a \\\" // b\"; // c\n"
@@ -8679,6 +8797,48 @@ fn assert_string_literal_controls(extra_line: usize) {
             && problems[0].contains(&format!("crates/sacm/src/a.rs:{extra_line}: ")),
         "LIB-QA-026: an `allow` after a string literal holding `//` must be reported once, at \
          its line; found {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_026_block_comments_are_not_read() {
+    // A block comment is cut, its line breaks kept; a `"` in it opens no
+    // string, block comments nest, and `/*` in a literal opens no comment.
+    assert_eq!(
+        without_comments(
+            "let a = 1; /* say \"hi */ let b = 2;\n\
+             let c = /* one\n two \" */ 3; // d\n\
+             let s = \"/* no comment */\"; /* outer /* inner \" */ still \" */ let t = 4;\n\
+             /** a doc \" comment */ let u = 5; // /* no block\n"
+        ),
+        "let a = 1;  let b = 2;\n\
+         let c = \n 3; \n\
+         let s = \"/* no comment */\";  let t = 4;\n \
+         let u = 5; \n",
+        "LIB-QA-026: a block comment is cut where it starts, outside string literals, to its \
+         matching `*/`, and lines keep their numbers"
+    );
+    let extra_line = SYNTHETIC_EXCEPTIONS.lines().count() + 1;
+    // An `allow` after a block comment holding `"`, on the same line, is read.
+    let after = "fn j() { /* the \"x */ #[allow(clippy::unwrap_used)] let n = 1; }\n";
+    let problems = panic_lint_exception_problems(&synthetic_sources(after));
+    assert!(
+        problems.len() == 1
+            && only_code_naming(&problems, "panic-lint-allow", "clippy::unwrap_used")
+            && problems[0].contains(&format!("crates/sacm/src/a.rs:{extra_line}: ")),
+        "LIB-QA-026: an `allow` after a block comment holding `\"` must be reported once, at its \
+         line; found {problems:#?}"
+    );
+    // An `allow` inside a block comment is no exception, and the lines after
+    // a block comment over several lines keep their numbers.
+    let inside = "/* #[allow(clippy::unwrap_used)]\n   a note */\n#[allow(clippy::expect_used)]\nfn k() {}\n";
+    let problems = panic_lint_exception_problems(&synthetic_sources(inside));
+    assert!(
+        problems.len() == 1
+            && only_code_naming(&problems, "panic-lint-allow", "clippy::expect_used")
+            && problems[0].contains(&format!("crates/sacm/src/a.rs:{}: ", extra_line + 2)),
+        "LIB-QA-026: an `allow` inside a block comment must not be reported, and the one after it \
+         must be, once, at its line; found {problems:#?}"
     );
 }
 

@@ -93,12 +93,22 @@ breaking changes under **Breaking**, and the `[Unreleased]` section reads as the
 notes: no entry says something is refused or missing "until" a row that is verified, and
 nothing lists a change between unreleased states.
 
+**Then run the tests,** before the release pull request: a test that pins a CHANGELOG entry
+must still find it. The shared helper (`crates/sacm/tests/common/changelog.rs`) finds an
+unreleased entry in `[Unreleased]` or in the newest dated section; a test whose entry an
+earlier release shipped names that release.
+
 ### 3. Run the gate and the dry run
 
 From the release after 0.1.0 on, first run the full mutation run on the release candidate
 (`gh workflow run mutants.yml --ref main`), and kill or triage every survivor in
 `docs/quality/mutants-triage.md` before going on (ADR 0006 amendment 6). 0.1.0 is
 published without it, on CI's per-PR evidence (the maintainer, 2026-11-17).
+
+A full run started before the last change to the candidate counts when every later change
+passed its PR-diff mutation run; the release's verification record then lists each such
+change with its run (the maintainer, 2026-12-15). Otherwise, run it again on the merge
+commit.
 
 Run the full gate in [CONTRIBUTING.md](../CONTRIBUTING.md#the-gate), then:
 
@@ -128,6 +138,10 @@ The public API check (LIB-QA-006, the required `semver checks` job):
 Commit the bump and the CHANGELOG as `chore: release X.Y.Z`. Merge it to `main` through a
 pull request, as usual.
 
+**A fix found on the release branch goes through `main`,** in its own pull request, and is
+then merged into the release branch. Agents cannot write in a worktree: the write-scope hook
+resolves paths against the main tree.
+
 **Check:** CI is green on `main` at the merge commit. The release workflow checks it too
 (LIB-QA-042): it refuses a tag on a commit where a required check of `main` has no run,
 has not finished, or neither succeeded nor was skipped. When `main`'s required checks
@@ -139,8 +153,9 @@ change, change `REQUIRED_CHECKS` in `release.yml`, [GOVERNANCE.md](../GOVERNANCE
 On `main`, once `git log -1` shows the merge of the release pull request (if anything was
 merged after it, stop and start again from step 1). If the go comes on a later day than the
 step 4 merge, re-date the CHANGELOG section in a new release PR first. Wait until `main`'s
-CI on that merge commit is green: `semver checks` compares against the highest tag, so a tag
-pushed earlier makes it compare against a version not yet on crates.io (follow-up).
+CI on that merge commit is green; the release workflow refuses the tag otherwise
+(LIB-QA-042). A tag pushed before CI runs no longer fails `semver checks`: on the release
+commit it compares against the release before it (LIB-QA-006).
 
 ```sh
 git switch main && git pull

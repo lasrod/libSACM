@@ -938,14 +938,14 @@ pub(super) fn read(
             text_details(&template::XMI_015_EMF_XMI_NAMESPACE, &[("name", name)]),
         ));
     }
-    let (reserved, slash_ids) = reserved_ids(element);
+    let (taken, slash_ids) = taken_ids(element);
     let mut document = Document::new();
     let mut found = Findings {
         text,
         mode,
         ids: BTreeSet::new(),
         id_log: Vec::new(),
-        reserved,
+        taken,
         slash_ids,
         preserved_at: BTreeSet::new(),
         generator: IdGenerator::default(),
@@ -1069,7 +1069,7 @@ struct Findings<'t, 'a> {
     /// So a part that is preserved after all can give back the ids read inside
     /// it ([`Findings::rollback`]).
     id_log: Vec<&'a str>,
-    /// The ids a generated one must avoid, collected by [`reserved_ids`]
+    /// The ids a generated one must avoid, collected by [`taken_ids`]
     /// before anything is read.
     ///
     /// - **Every `xmi:id` in the input** (SACM23-XMI-020), so that none is
@@ -1077,7 +1077,7 @@ struct Findings<'t, 'a> {
     /// - **Every id a reference may name:** each token of a reference attribute,
     ///   each `xmi:idref` value and each `href` fragment. So a dangling reference
     ///   never resolves to a generated element (SACM23-XMI-005, ADR 0026).
-    reserved: BTreeSet<&'a str>,
+    taken: BTreeSet<&'a str>,
     /// The value of every `xmi:id` in the input that begins with `/`.
     ///
     /// A reference token equal to one is that id, never an EMF fragment path
@@ -1317,9 +1317,9 @@ impl Findings<'_, '_> {
     /// The next generated id of `kind` that no `xmi:id` in the input holds
     /// and no reference names (ADR 0024).
     fn next_id(&mut self, kind: ElementKind) -> ElementId {
-        let reserved = &self.reserved;
+        let taken = &self.taken;
         self.generator
-            .next(kind, |candidate| reserved.contains(candidate))
+            .next(kind, |candidate| taken.contains(candidate))
     }
 
     /// Reports the `xmi:id` `attribute`, read without the white space around
@@ -1644,8 +1644,8 @@ impl Findings<'_, '_> {
 /// (LIB-COMPAT-002, R4). In the content XMI.xsd leaves open ([`walk`]), only
 /// XMI 2.5.1's names are XMI's, and a Difference's `target` gives nothing
 /// (SACM23-XMI-031).
-fn reserved_ids<'a>(element: Node<'a, '_>) -> (BTreeSet<&'a str>, BTreeSet<&'a str>) {
-    let mut reserved = BTreeSet::new();
+fn taken_ids<'a>(element: Node<'a, '_>) -> (BTreeSet<&'a str>, BTreeSet<&'a str>) {
+    let mut taken = BTreeSet::new();
     let mut slash_ids = BTreeSet::new();
     for (node, region) in walk(element) {
         if region == Region::Skip {
@@ -1655,16 +1655,16 @@ fn reserved_ids<'a>(element: Node<'a, '_>) -> (BTreeSet<&'a str>, BTreeSet<&'a s
         for attribute in node.attributes() {
             if is_xmi_in(&attribute, "id", open) {
                 let value = id_value(attribute.value());
-                reserved.insert(value);
+                taken.insert(value);
                 if value.starts_with('/') {
                     slash_ids.insert(value);
                 }
             } else {
-                reserved.extend(reference_tokens(&attribute, open));
+                taken.extend(reference_tokens(&attribute, open));
             }
         }
     }
-    (reserved, slash_ids)
+    (taken, slash_ids)
 }
 
 /// The ids `attribute` may name as a reference (ADR 0026, ADR 0033): its
