@@ -13,6 +13,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- An input with two XML errors reports the earlier one. Before, an error the XML parser finds
+  hid an earlier one that only `sacm` checks for [LIB-SEC-005, LIB-SEC-008].
+
+### Fixed
+
+- A valid file with a tab or line break after `<?xml` is read with roxmltree 0.21.3 too, as
+  with 0.21.2 [LIB-SEC-005, LIB-SEC-008].
+
 ## [0.7.3] - 2026-12-13
 
 ### Added

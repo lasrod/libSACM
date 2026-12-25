@@ -215,8 +215,9 @@ catalog! {
     /// SACM-SEC-002: the input passes a fixed limit of this version's parser.
     ///
     /// - **The limits.** More than 65,535 distinct namespace bindings, 2³²
-    ///   attributes, or more nodes than the parser can hold under a node
-    ///   limit of 2³² or more.
+    ///   attributes (with roxmltree 0.21.3 or later, also 65,535 on one
+    ///   element), or more nodes than the parser can hold under a node limit
+    ///   of 2³² or more.
     /// - **Also** an element the document could not hold, which checked input
     ///   never gives.
     /// - **Refused in both modes** as

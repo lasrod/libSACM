@@ -90,6 +90,32 @@ XML library type may appear in the public API.
     parser detects a real declaration. A stray `<!ENTITY` outside a DOCTYPE is not
     well-formed XML, so it gets SACM-XML-001, and nothing can expand it.
 
+## Amendment 2 (2026-12-25): the same reads with roxmltree 0.21.2 and 0.21.3 (slice 0132)
+
+roxmltree 0.21.3 finds some of B1's leniencies itself: a processing instruction targeted
+`xml`, a character reference to a surrogate or above U+10FFFF, and a repeated `xmlns`. It also
+refuses a valid XML declaration with a tab or line break after `<?xml` (roxmltree issue 182).
+The requirement stays `>= 0.21.2`, so a user may have either version, and a read must not
+depend on which:
+
+- the parser gets a copy of such a declaration's text with a space after `<?xml`; locations
+  are computed on the original;
+- when the parser refuses the text, our own check's construct is reported if it comes before
+  the parser's error, unless a DOCTYPE stands in the prolog, which is then reported. Otherwise
+  the parser's error is. Before, any parser error came before our checks;
+- at the same offset our check wins, except over the four errors every version reports alike:
+  a misplaced declaration, a wrong binding of `xml`, and a binding to the XML or the xmlns
+  namespace.
+
+Two errors in one start tag, and a construct before a breached limit, may still be reported
+differently by the two versions; the input is refused either way. CI runs the crate's tests
+with both.
+
+Alternative: requiring `< 0.21.3`. Rejected: it conflicts with any dependency that needs
+0.21.3, and it withholds that release's hardening.
+
+*Amendment 2 status: accepted (the maintainer, 2026-12-25).*
+
 ## Consequences
 
 The backend stays private to the `xmi` module, so it can be replaced without a breaking

@@ -1005,8 +1005,10 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///    counts them. The scan stops at a DOCTYPE.
 /// 8. **The parse.** A DOCTYPE (`Doctype`), the node limit (`LimitExceeded`), or a
 ///    well-formedness error (`Malformed`), whichever comes first.
-/// 9. **Late well-formedness errors** (`Malformed`), the earliest first: those the
-///    XML parser accepts and this release refuses, listed below.
+/// 9. **This crate's own well-formedness checks** (`Malformed`), listed below, for
+///    what the XML parser may accept: the earliest first. One before the parser's
+///    well-formedness error is reported instead of it, unless the prolog has a
+///    DOCTYPE, which then is (`Doctype`).
 /// 10. **Root names and namespaces,** in the order listed below.
 /// 11. **EMF names,** in strict mode (`Unsupported`): the first element or
 ///     attribute name in `http://www.omg.org/XMI`, in document order, before any
@@ -1024,7 +1026,7 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// | no UTF-16 mark | another, neither UTF-8 nor ASCII | `Unsupported` |
 /// | a UTF-16 mark | another than UTF-16, UTF-16LE or UTF-16BE | `Malformed` |
 ///
-/// Step 9, the late well-formedness errors:
+/// Step 9, what this crate's own checks refuse:
 ///
 /// - a character reference to a surrogate or above U+10FFFF;
 /// - a declaration of the namespace prefix `xmlns` (`xmlns:xmlns`);
@@ -1112,7 +1114,7 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// | Input | Label | Code | A tolerant read |
 /// |---|---|---|---|
 /// | UTF-16 without a byte order mark, UTF-32 or UCS-4 input; a declared encoding other than UTF-8, ASCII or ISO-8859-1 in input without a UTF-16 mark | `(a limit of this version)` | SACM-XML-002 | refuses it |
-/// | more than 65,535 distinct namespace bindings or 2³² attributes | `(a limit of this version)` | SACM-SEC-002 | refuses it |
+/// | more than 65,535 distinct namespace bindings, 2³² attributes or, with roxmltree 0.21.3 or later, 65,535 attributes on one element | `(a limit of this version)` | SACM-SEC-002 | refuses it |
 /// | a root in the SACM 2.4 namespace (LIB-COMPAT-018) | `(a limit of this version)` | SACM-XMI-008 | refuses it |
 /// | an `XMI` element in neither XMI 2.5.1's namespace nor EMF's `http://www.omg.org/XMI`, such as XMI 2.4.1's, or in none | `(a limit of this version)` | SACM-XMI-015 | refuses it |
 /// | a root in an older SACM revision's namespace or a SACM-like one (LIB-COMPAT-004) | `(strict mode never reads it; ROW reads it in tolerant mode)` | SACM-XMI-008 or SACM-XMI-002 | reads it |
@@ -1285,11 +1287,13 @@ pub fn read(input: &[u8], options: &ReadOptions) -> Result<ReadOutput, ReadError
     limits::check_size(input, &limits)?;
     let text = input::decode(input)?;
     limits::scan(&text, &limits)?;
-    let tree = input::parse(&text, &limits)?;
+    let parsed = input::parser_text(&text);
+    let tree = input::parse(&text, &parsed, &limits)?;
     let (document, mut diagnostics, places) = roots::read(&text, &tree, options)?;
     // The parse tree is not needed for the written form's check, which
     // writes the document (LIB-COMPAT-024).
     drop(tree);
+    drop(parsed);
     limits::check_written(&text, &document, &places, &limits)?;
     diagnostics.sort();
     Ok(ReadOutput {

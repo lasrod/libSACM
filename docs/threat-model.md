@@ -76,7 +76,7 @@ Six places where something crosses into libSACM or into a release, and what hold
 | Memory exhaustion by a delete | A delete and its preview hold a holder's id once | LIB-SEC-017 |
 | A panic on input | Clippy denies `unwrap`, `expect`, `panic!` and indexing in the library; each exception names its invariant | LIB-QA-026 |
 | Inputs no test foresaw | Fuzzing on each pull request and weekly; crashes become regression tests | LIB-SEC-004 |
-| Well-formedness the parser misses | Checked after the parse | LIB-SEC-005, LIB-SEC-008 |
+| Well-formedness the parser misses | Checked by `sacm` itself; the earlier error is reported | LIB-SEC-005, LIB-SEC-008 |
 | Drift from XML 1.0 | The W3C XML Conformance Test Suite runs in CI | LIB-SEC-006 |
 | A document changed silently on load or save | Conforming content is kept or refused, never dropped | D-PRESERVE, LIB-COMPAT-003, LIB-RT-002, SACM23-XMI-008 |
 

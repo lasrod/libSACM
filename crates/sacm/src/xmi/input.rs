@@ -23,8 +23,13 @@
 //!    namespace copies (LIB-SEC-003) and the attributes of each element (LIB-SEC-007).
 //!    roxmltree then parses with DTDs refused and the node limit: a DOCTYPE is
 //!    `Doctype`, the node limit `LimitExceeded`, and any other error is `Malformed`.
-//! 7. What roxmltree accepts but XML 1.0 or Namespaces 1.0 make a fatal error is
-//!    `Malformed`, at the earliest offending construct; the second table lists them.
+//! 7. A construct that some supported roxmltree accepts but XML 1.0 or Namespaces 1.0
+//!    make a fatal error is `Malformed`; the second table lists them.
+//!
+//! Steps 6 and 7 are ordered by position (ADR 0005 amendment 2): when roxmltree refuses
+//! the text, a construct of step 7 before its error is reported instead, or the DOCTYPE
+//! if the prolog has one. roxmltree 0.21.3 finds some of these constructs itself, and
+//! 0.21.2 does not.
 //!
 //! The declared encoding, in step 3:
 //!
@@ -39,9 +44,9 @@
 //!
 //! | Construct | Detail |
 //! |---|---|
-//! | a character reference to a surrogate or above U+10FFFF | roxmltree would turn it into U+FFFD |
+//! | a character reference to a surrogate or above U+10FFFF | roxmltree 0.21.2 turns it into U+FFFD |
 //! | a declaration of the prefix `xmlns` | `xmlns:xmlns` |
-//! | a namespace declaration repeated in one start tag | `xmlns` or `xmlns:xml` twice; roxmltree refuses other repeated prefixes itself |
+//! | a namespace declaration repeated in one start tag | `xmlns` or `xmlns:xml` twice; every version refuses other repeated prefixes itself |
 //! | a prefix undeclared | `xmlns:p=""` |
 //! | an element or attribute name with an empty prefix | `:c` |
 //! | a processing instruction whose target (the XML Name after `<?`) is not allowed | it is `xml` in any letter case, contains a colon, or is followed by neither white space nor `?>` |
@@ -63,6 +68,8 @@
 //! - **A leading byte order mark** (U+FEFF) takes no column.
 //! - **roxmltree's positions are converted to byte offsets first:** it counts only line
 //!   feeds, and counts the mark as a character.
+//! - **The text located in is the input's,** not the copy `parser_text` may give
+//!   roxmltree. Byte offsets are the same in both.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -230,11 +237,33 @@ fn decode_utf16(input: &[u8], big_endian: bool) -> (String, Option<ReadError>) {
     (text, error)
 }
 
-/// Parses `text` as XML 1.0 with namespaces, with DTDs refused and the node
-/// limit of `limits`, and refuses what roxmltree accepts but XML 1.0 or
-/// Namespaces 1.0 do not.
+/// The text to give roxmltree for `text`: `text` itself, or a copy with a
+/// space after the declaration's `<?xml` where `text` has a tab or a line
+/// end, which roxmltree 0.21.3 refuses there (its issue 182). Byte offsets
+/// are the same in both, but lines are not.
+pub(super) fn parser_text(text: &str) -> Cow<'_, str> {
+    let Some(start) = declaration_start(text) else {
+        return Cow::Borrowed(text);
+    };
+    let space = start + "<?xml".len();
+    if text.as_bytes().get(space) == Some(&b' ') {
+        return Cow::Borrowed(text);
+    }
+    let mut copy = text.to_owned();
+    // `declaration_start` found white space here, a character of one byte.
+    copy.replace_range(space..=space, " ");
+    Cow::Owned(copy)
+}
+
+/// Parses `parsed`, the [`parser_text`] of `text`, as XML 1.0 with
+/// namespaces, with DTDs refused and the node limit of `limits`, and refuses
+/// the constructs of [`check_unrepaired`]. Every location is in `text`.
+///
+/// When roxmltree refuses the text, a construct before its error is reported
+/// instead, or the DOCTYPE if the prolog has one (ADR 0005 amendment 2).
 pub(super) fn parse<'t>(
-    text: &'t str,
+    text: &str,
+    parsed: &'t str,
     limits: &Limits,
 ) -> Result<roxmltree::Document<'t>, ReadError> {
     // DTDs are disabled by default, so a DOCTYPE is refused before its
@@ -243,10 +272,38 @@ pub(super) fn parse<'t>(
         nodes_limit: limits.parser_nodes(),
         ..roxmltree::ParsingOptions::default()
     };
-    let document = roxmltree::Document::parse_with_options(text, options)
-        .map_err(|error| refusal(text, &error, limits))?;
-    check_unrepaired(text)?;
-    Ok(document)
+    match roxmltree::Document::parse_with_options(parsed, options) {
+        Ok(document) => match check_unrepaired(text) {
+            Ok(()) => Ok(document),
+            Err(construct) => Err(construct.refusal(text)),
+        },
+        Err(error) => Err(match construct_before(text, parsed, &error) {
+            Some(_) if doctype_offset(text).is_some() => doctype(text),
+            Some(construct) => construct.refusal(text),
+            None => refusal(text, parsed, &error, limits),
+        }),
+    }
+}
+
+/// The first construct of [`check_unrepaired`] in `text`, if it is reported
+/// instead of `error`, roxmltree's for `parsed`: it comes before the error,
+/// or at the same offset, unless the error is one every roxmltree version
+/// reports alike. A DOCTYPE and a limit have no offset, and are always kept.
+fn construct_before(text: &str, parsed: &str, error: &roxmltree::Error) -> Option<Construct> {
+    use roxmltree::Error as E;
+
+    let error_offset = error_offset(parsed, error)?;
+    let construct = check_unrepaired(text).err()?;
+    let kept_at_a_tie = matches!(
+        error,
+        E::UnexpectedDeclaration(_)
+            | E::InvalidXmlPrefixUri(_)
+            | E::UnexpectedXmlUri(_)
+            | E::UnexpectedXmlnsUri(_)
+    );
+    let reported =
+        construct.offset < error_offset || (construct.offset == error_offset && !kept_at_a_tie);
+    reported.then_some(construct)
 }
 
 /// The refusal of invalid UTF-8 after `text`, the longest valid prefix.
@@ -632,8 +689,25 @@ impl<'a> Cursor<'a, '_> {
     }
 }
 
-/// Refuses the first construct in `text` that XML 1.0 or Namespaces 1.0
-/// make a fatal error but roxmltree lets through (LIB-SEC-005, LIB-SEC-006):
+/// A construct [`check_unrepaired`] refuses.
+#[derive(Debug)]
+struct Construct {
+    /// The byte offset it is located at.
+    offset: usize,
+    /// Why it is refused.
+    reason: Details,
+}
+
+impl Construct {
+    /// The `Malformed` refusal of this construct of `text`.
+    fn refusal(self, text: &str) -> ReadError {
+        malformed(text, self.offset, self.reason)
+    }
+}
+
+/// Finds the first construct in `text` that XML 1.0 or Namespaces 1.0 make a
+/// fatal error but some supported roxmltree lets through (LIB-SEC-005,
+/// LIB-SEC-006; 0.21.3 finds some of them itself):
 /// a character reference to a surrogate or above U+10FFFF, a declaration of
 /// the prefix `xmlns` (`xmlns:xmlns`, Namespaces 1.0 §3), a namespace
 /// declaration repeated in one start tag (XML 1.0 §3.1, LIB-SEC-008), a prefix
@@ -655,12 +729,12 @@ impl<'a> Cursor<'a, '_> {
 /// The scan stays in step with the markup because each construct ends at
 /// the first closing delimiter after its opening one: a comment's text may
 /// start with `>` or `->`, so `-->` is looked for after the `<!--`, not from
-/// its `<`. roxmltree has accepted the text, so every comment, processing
-/// instruction, CDATA section and tag is closed and every attribute value is
-/// quoted, and the scan reaches the end of the text. It stops early, without
-/// a refusal, only on text roxmltree refuses; that path exists so that no
-/// input can make it panic.
-fn check_unrepaired(text: &str) -> Result<(), ReadError> {
+/// its `<`. In text roxmltree accepts, every comment, processing instruction,
+/// CDATA section and tag is closed and every attribute value is quoted, so
+/// the scan reaches the end. In text it refuses, the scan is in step up to
+/// roxmltree's error, and [`construct_before`] ignores what it finds after
+/// that. There it may stop early, never panics, and takes linear time.
+fn check_unrepaired(text: &str) -> Result<(), Construct> {
     let declaration = declaration_start(text);
     let mut offset = 0;
     while let Some(rest) = text.get(offset..).filter(|rest| !rest.is_empty()) {
@@ -670,18 +744,16 @@ fn check_unrepaired(text: &str) -> Result<(), ReadError> {
             closed(rest, "<![CDATA[", "]]>")
         } else if let Some(body) = rest.strip_prefix("<?") {
             if Some(offset) != declaration {
-                check_pi_target(text, offset, body)?;
+                check_pi_target(offset, body)?;
             }
             closed(rest, "<?", "?>")
         } else if let Some(name) = rest.strip_prefix("</") {
             let end = name
-                .find(|c: char| is_xml_space(c) || c == '>')
+                // A `<` ends the name only in text roxmltree refuses. Without it,
+                // each of a run of `</` would be searched to the end of the text.
+                .find(|c: char| is_xml_space(c) || matches!(c, '>' | '<'))
                 .unwrap_or(name.len());
-            check_name(
-                text,
-                offset + "</".len(),
-                name.get(..end).unwrap_or_default(),
-            )?;
+            check_name(offset + "</".len(), name.get(..end).unwrap_or_default())?;
             // After its name, an end tag holds only white space and `>`, so
             // the rest of it is scanned as character data, harmlessly.
             Some("</".len())
@@ -703,34 +775,31 @@ fn check_unrepaired(text: &str) -> Result<(), ReadError> {
 }
 
 /// Checks the target of the processing instruction at byte `offset` of
-/// `text`, whose text after the `<?` is `body`: the XML Name there (\[4\]/\[4a\],
+/// the text, whose text after the `<?` is `body`: the XML Name there (\[4\]/\[4a\],
 /// as roxmltree reads it) must not be `xml` in any letter case (\[17\]), must
 /// not contain a colon (Namespaces 1.0 §7), and must be followed by white
 /// space or `?>` (\[16\]), checked in that order.
-fn check_pi_target(text: &str, offset: usize, body: &str) -> Result<(), ReadError> {
+fn check_pi_target(offset: usize, body: &str) -> Result<(), Construct> {
     let length = body.find(|c| !is_name_char(c)).unwrap_or(body.len());
     let target = body.get(..length).unwrap_or_default();
     if target.eq_ignore_ascii_case("xml") {
-        return Err(malformed(
-            text,
+        return Err(Construct {
             offset,
-            details_of(&template::XML_001_RESERVED_PI_TARGET, "target", target),
-        ));
+            reason: details_of(&template::XML_001_RESERVED_PI_TARGET, "target", target),
+        });
     }
     if target.contains(':') {
-        return Err(malformed(
-            text,
+        return Err(Construct {
             offset,
-            details_of(&template::XML_001_PI_TARGET_COLON, "target", target),
-        ));
+            reason: details_of(&template::XML_001_PI_TARGET_COLON, "target", target),
+        });
     }
     let after = body.get(length..).unwrap_or_default();
     if !(after.starts_with(is_xml_space) || after.starts_with("?>")) {
-        return Err(malformed(
-            text,
-            offset + "<?".len() + length,
-            details_of(&template::XML_001_PI_TARGET_END, "target", target),
-        ));
+        return Err(Construct {
+            offset: offset + "<?".len() + length,
+            reason: details_of(&template::XML_001_PI_TARGET_END, "target", target),
+        });
     }
     Ok(())
 }
@@ -763,15 +832,14 @@ fn closed(rest: &str, open: &str, close: &str) -> Option<usize> {
 }
 
 /// Refuses the element or attribute `name`, as written at byte `offset` of
-/// `text`, if it has an empty prefix (`:c`), which roxmltree reads as no
+/// the text, if it has an empty prefix (`:c`), which roxmltree reads as no
 /// prefix (Namespaces 1.0 §7, `QName`).
-fn check_name(text: &str, offset: usize, name: &str) -> Result<(), ReadError> {
+fn check_name(offset: usize, name: &str) -> Result<(), Construct> {
     if name.starts_with(':') {
-        return Err(malformed(
-            text,
+        return Err(Construct {
             offset,
-            details_of(&template::XML_001_EMPTY_PREFIX, "name", name),
-        ));
+            reason: details_of(&template::XML_001_EMPTY_PREFIX, "name", name),
+        });
     }
     Ok(())
 }
@@ -781,13 +849,13 @@ fn check_name(text: &str, offset: usize, name: &str) -> Result<(), ReadError> {
 /// and the character references in its attribute values.
 /// Returns its length up to its closing `>` or `/>`, which the scan then
 /// reads as character data, or `None` if it does not end.
-fn start_tag(text: &str, offset: usize) -> Result<Option<usize>, ReadError> {
+fn start_tag(text: &str, offset: usize) -> Result<Option<usize>, Construct> {
     let tag = text.get(offset..).unwrap_or_default();
     // Past the `<` and the element name.
     let mut index = tag
         .find(|c: char| is_xml_space(c) || matches!(c, '/' | '>'))
         .unwrap_or(tag.len());
-    check_name(text, offset + 1, tag.get(1..index).unwrap_or_default())?;
+    check_name(offset + 1, tag.get(1..index).unwrap_or_default())?;
     // The namespace declarations of this tag so far, by name as written.
     let mut declared = HashSet::new();
     loop {
@@ -805,26 +873,28 @@ fn start_tag(text: &str, offset: usize) -> Result<Option<usize>, ReadError> {
             return Ok(None);
         };
         let name = trimmed.get(..name_length).unwrap_or_default();
-        check_name(text, offset + index, name)?;
+        check_name(offset + index, name)?;
         // Namespaces 1.0 §3: the prefix `xmlns` "MUST NOT be declared".
         // roxmltree refuses only its binding to the xmlns namespace name, so
         // this comes before the undeclaring check: `xmlns:xmlns=""` is
         // refused for declaring `xmlns`.
         if name == "xmlns:xmlns" {
-            return Err(malformed(
-                text,
-                offset + index,
-                details(&template::XML_001_XMLNS_PREFIX_DECLARED, Vec::new()),
-            ));
+            return Err(Construct {
+                offset: offset + index,
+                reason: details(&template::XML_001_XMLNS_PREFIX_DECLARED, Vec::new()),
+            });
         }
         // XML 1.0 §3.1 Unique Att Spec: roxmltree refuses a repeated `xmlns:p`,
-        // but not a repeated `xmlns` or `xmlns:xml`.
+        // but not a repeated `xmlns:xml`, nor, in 0.21.2, a repeated `xmlns`.
         if (name == "xmlns" || name.starts_with("xmlns:")) && !declared.insert(name) {
             let reason = match name.strip_prefix("xmlns:") {
                 Some(prefix) => details_of(&template::XML_001_DUPLICATE_PREFIX, "prefix", prefix),
                 None => details_of(&template::XML_001_DUPLICATE_ATTRIBUTE, "attribute", name),
             };
-            return Err(malformed(text, offset + index, reason));
+            return Err(Construct {
+                offset: offset + index,
+                reason,
+            });
         }
         let Some(open) = trimmed.find(['"', '\'']) else {
             return Ok(None);
@@ -836,11 +906,10 @@ fn start_tag(text: &str, offset: usize) -> Result<Option<usize>, ReadError> {
         };
         let undeclared = name.strip_prefix("xmlns:").filter(|_| value_length == 0);
         if let Some(prefix) = undeclared {
-            return Err(malformed(
-                text,
-                offset + index,
-                details_of(&template::XML_001_PREFIX_UNDECLARED, "prefix", prefix),
-            ));
+            return Err(Construct {
+                offset: offset + index,
+                reason: details_of(&template::XML_001_PREFIX_UNDECLARED, "prefix", prefix),
+            });
         }
         check_references(text, offset + value_start, value_length)?;
         index = value_start + value_length + 1;
@@ -850,7 +919,7 @@ fn start_tag(text: &str, offset: usize) -> Result<Option<usize>, ReadError> {
 /// Refuses the first character reference in the `length` bytes at `offset`
 /// of `text` that refers to no character: a surrogate, or a code point above
 /// U+10FFFF (XML 1.0 §4.1, WFC Legal Character).
-fn check_references(text: &str, offset: usize, length: usize) -> Result<(), ReadError> {
+fn check_references(text: &str, offset: usize, length: usize) -> Result<(), Construct> {
     let Some(segment) = text.get(offset..offset.saturating_add(length)) else {
         return Ok(());
     };
@@ -862,11 +931,11 @@ fn check_references(text: &str, offset: usize, length: usize) -> Result<(), Read
             Some(hex) => (hex, 16),
             None => (after, 10),
         };
-        let Some(end) = digits.find(';') else {
-            continue;
-        };
-        let digits_only = digits.get(..end).unwrap_or_default();
-        if digits_only.is_empty() || !digits_only.chars().all(|c| c.is_digit(radix)) {
+        let end = digits
+            .find(|c: char| !c.is_digit(radix))
+            .unwrap_or(digits.len());
+        let (digits_only, rest) = digits.split_at(end);
+        if digits_only.is_empty() || !rest.starts_with(';') {
             // Not a character reference; roxmltree refuses these.
             continue;
         }
@@ -883,11 +952,10 @@ fn check_references(text: &str, offset: usize, length: usize) -> Result<(), Read
             .get(..after.len() - digits.len() + end + 1)
             .map(|body| format!("&#{body}"))
             .unwrap_or_default();
-        return Err(malformed(
-            text,
-            offset + index,
-            details_of(what, "reference", &reference),
-        ));
+        return Err(Construct {
+            offset: offset + index,
+            reason: details_of(what, "reference", &reference),
+        });
     }
     Ok(())
 }
@@ -897,7 +965,7 @@ fn check_references(text: &str, offset: usize, length: usize) -> Result<(), Read
 /// space.
 fn doctype_offset(text: &str) -> Option<usize> {
     let (mut offset, mut rest) = after_bom(text);
-    if rest.starts_with("<?xml ") {
+    if declaration_start(text).is_some() {
         let end = declaration_end(rest)?;
         offset += end;
         rest = rest.get(end..)?;
@@ -1031,18 +1099,38 @@ fn offset_of(text: &str, position: roxmltree::TextPos) -> Option<usize> {
     Some(line_start + within)
 }
 
-/// The refusal for a roxmltree error. The location is roxmltree's, converted
-/// to §2.11 lines, except for a DOCTYPE, which roxmltree does not locate,
-/// and for the errors it places at a stand-in 1:1, which are located at the
-/// end of the input. The node limit is `LimitExceeded`, with no location,
-/// when `limits` set it below the parser's own capacity (LIB-SEC-003).
-fn refusal(text: &str, error: &roxmltree::Error, limits: &Limits) -> ReadError {
+/// The byte offset of a roxmltree error for the text `parsed`: the end, for
+/// the errors roxmltree places at a stand-in 1:1. `None` for a DOCTYPE and a
+/// limit, which it does not locate.
+fn error_offset(parsed: &str, error: &roxmltree::Error) -> Option<usize> {
     use roxmltree::Error as E;
 
     match error {
-        E::DtdDetected => ReadError::Doctype {
-            location: doctype_offset(text).and_then(|offset| locate(text, offset)),
-        },
+        E::DtdDetected
+        | E::NodesLimitReached
+        | E::AttributesLimitReached
+        | E::NamespacesLimitReached => None,
+        E::NoRootNode | E::UnclosedRootNode | E::UnexpectedEndOfStream => Some(parsed.len()),
+        _ => offset_of(parsed, error.pos()),
+    }
+}
+
+/// The refusal of the DOCTYPE in the prolog of `text`.
+fn doctype(text: &str) -> ReadError {
+    ReadError::Doctype {
+        location: doctype_offset(text).and_then(|offset| locate(text, offset)),
+    }
+}
+
+/// The refusal for roxmltree's error for `parsed`, the [`parser_text`] of
+/// `text`, located in `text`. The node limit is `LimitExceeded`, with no
+/// location, when `limits` set it below the parser's own capacity
+/// (LIB-SEC-003).
+fn refusal(text: &str, parsed: &str, error: &roxmltree::Error, limits: &Limits) -> ReadError {
+    use roxmltree::Error as E;
+
+    match error {
+        E::DtdDetected => doctype(text),
         E::NodesLimitReached if limits.bounds_the_parser() => limits::exceeded(
             Limit::Nodes,
             limits.max_nodes(),
@@ -1053,11 +1141,8 @@ fn refusal(text: &str, error: &roxmltree::Error, limits: &Limits) -> ReadError {
         E::NodesLimitReached | E::AttributesLimitReached | E::NamespacesLimitReached => {
             unsupported_at(None, Unread::Capacity, reason(error))
         }
-        E::NoRootNode | E::UnclosedRootNode | E::UnexpectedEndOfStream => {
-            ReadError::malformed(locate(text, text.len()), reason(error))
-        }
         _ => ReadError::malformed(
-            offset_of(text, error.pos()).and_then(|offset| locate(text, offset)),
+            error_offset(parsed, error).and_then(|offset| locate(text, offset)),
             reason(error),
         ),
     }
@@ -1338,7 +1423,7 @@ mod tests {
         let owned = text.to_owned();
         std::thread::spawn(move || {
             // The receiver is gone only after a timeout, which already panics.
-            let _ = sender.send(check_unrepaired(&owned));
+            let _ = sender.send(check_unrepaired(&owned).map_err(|found| found.refusal(&owned)));
         });
         match receiver.recv_timeout(std::time::Duration::from_secs(5)) {
             Ok(result) => result,
@@ -1612,8 +1697,49 @@ mod tests {
             doctype_offset("<?xml version='?>'?>\n<!-- <!DOCTYPE x> --><?pi?> <!DOCTYPE r>"),
             Some(49)
         );
+        // Any white space after `<?xml` starts a declaration.
+        for space in [" ", "\t", "\n", "\r"] {
+            for (mark, length) in [("", 0), ("\u{FEFF}", 3)] {
+                let text = format!("{mark}<?xml{space}version='?>'?><!DOCTYPE r>");
+                assert_eq!(doctype_offset(&text), Some(length + 20), "{text:?}");
+            }
+        }
         assert_eq!(doctype_offset("<r/>"), None);
         assert_eq!(doctype_offset("<!-- unclosed"), None);
+    }
+
+    #[test]
+    fn parser_text_is_a_copy_only_for_a_tab_or_line_end_after_xml() {
+        for mark in ["", "\u{FEFF}"] {
+            for space in ["\t", "\n", "\r"] {
+                let text = format!("{mark}<?xml{space}\nversion='1.0'?>\n<r/>");
+                let copy = format!("{mark}<?xml \nversion='1.0'?>\n<r/>");
+                assert!(
+                    matches!(parser_text(&text), Cow::Owned(found) if found == copy),
+                    "{text:?}"
+                );
+            }
+            for rest in [
+                "<?xml \nversion='1.0'?><r/>",
+                "<r/>",
+                "<?xml-x\t?><r/>",
+                "\n<?xml\t?>",
+            ] {
+                let text = format!("{mark}{rest}");
+                assert!(matches!(parser_text(&text), Cow::Borrowed(_)), "{text:?}");
+            }
+        }
+    }
+
+    /// The scan also runs on text roxmltree refuses, where markup may never
+    /// close; it stays linear there (the 5 s deadline of [`check`]).
+    #[test]
+    fn check_unrepaired_is_linear_in_text_the_parser_refuses() {
+        for piece in [
+            "&#", "&#1", "&#x", "&#;", "</", "</a", "<", "<a", "<a ", "<a b=", "<!--",
+        ] {
+            assert_eq!(at(&piece.repeat(1_000_000)), Ok(()), "{piece:?}");
+        }
     }
 
     #[test]
@@ -1715,7 +1841,12 @@ mod tests {
 
         let text = "<r>\n<c/>";
         assert_eq!(
-            located(&refusal(text, &E::UnclosedRootNode, &Limits::default())),
+            located(&refusal(
+                text,
+                text,
+                &E::UnclosedRootNode,
+                &Limits::default()
+            )),
             (
                 SourceLocation::at(2, 5),
                 "the root element is not closed".to_owned()
@@ -1723,6 +1854,7 @@ mod tests {
         );
         assert_eq!(
             located(&refusal(
+                text,
                 text,
                 &E::UnknownNamespace("p\nq".to_owned(), TextPos::new(2, 2)),
                 &Limits::default(),
@@ -1752,7 +1884,7 @@ mod tests {
                 "the document declares more namespaces than the parser can hold",
             ),
         ] {
-            let error = refusal(text, &limit, &unbounded);
+            let error = refusal(text, text, &limit, &unbounded);
             assert!(matches!(error, ReadError::Unsupported { .. }), "{limit:?}");
             // Each limit has its template (LIB-API-017, acceptance 4).
             assert_eq!(
@@ -1785,6 +1917,7 @@ mod tests {
         // A leading UTF-8 BOM takes no column, in converted positions too.
         assert_eq!(
             refusal(
+                "\u{FEFF}<r></s>",
                 "\u{FEFF}<r></s>",
                 &E::UnexpectedCloseTag("r".to_owned(), "s".to_owned(), TextPos::new(1, 5)),
                 &Limits::default(),
@@ -1839,7 +1972,7 @@ mod tests {
             ),
         ];
         for (error, template, english) in cases {
-            let refused = refusal("<r/>", &error, &Limits::default());
+            let refused = refusal("<r/>", "<r/>", &error, &Limits::default());
             assert_eq!(
                 (refused.code(), refused.template(), refused.arguments()),
                 (Code::XML_MALFORMED, template.id, &[][..]),
