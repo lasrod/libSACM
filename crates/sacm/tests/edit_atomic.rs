@@ -2544,11 +2544,10 @@ fn policy_deletes(
             || relationship
                 .reasoning()
                 .is_some_and(|id| deleted.contains(id))
-    } else if policy == ScrubReferences {
-        (!sources.is_empty() && sources.iter().all(|id| deleted.contains(id)))
-            || target.is_some_and(|id| deleted.contains(id))
     } else {
-        false
+        policy == ScrubReferences
+            && ((!sources.is_empty() && sources.iter().all(|id| deleted.contains(id)))
+                || target.is_some_and(|id| deleted.contains(id)))
     }
 }
 
