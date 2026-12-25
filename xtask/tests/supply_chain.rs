@@ -6486,7 +6486,7 @@ cache-mode: none
 env:
   # LIB-QA-034: the toolchain that packages and publishes, as an exact version, so that
   # `check` and `publish` package the same bytes. It overrides rust-toolchain.toml.
-  RUSTUP_TOOLCHAIN: "1.100.1"
+  RUSTUP_TOOLCHAIN: "1.101.0"
 
 concurrency:
   group: release-${{ github.ref }}
@@ -7515,7 +7515,7 @@ fn assert_designed_release_keeps_the_earlier_rows(good: &str) {
 
 /// The unpinned forms of the release toolchain: `(what, text, marker)`.
 fn toolchain_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
-    let pin = r#"RUSTUP_TOOLCHAIN: "1.100.1""#;
+    let pin = r#"RUSTUP_TOOLCHAIN: "1.101.0""#;
     let in_check = "          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}\n      - id: tag\n";
     let in_publish = "          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}\n      - uses: rust-lang/crates-io-auth-action";
     // The whole block, from `env:` to the next top-level key.
@@ -7538,8 +7538,8 @@ fn toolchain_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> 
         ),
         (
             "an unquoted version",
-            swap(good, pin, "RUSTUP_TOOLCHAIN: 1.100.1"),
-            "must be an exact version in quotes, `\"X.Y.Z\"`, not `1.100.1`",
+            swap(good, pin, "RUSTUP_TOOLCHAIN: 1.101.0"),
+            "must be an exact version in quotes, `\"X.Y.Z\"`, not `1.101.0`",
         ),
         (
             "a dated nightly",
