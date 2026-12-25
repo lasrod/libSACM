@@ -15,13 +15,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- An input with two XML errors reports the earlier one. Before, an error the XML parser finds
-  hid an earlier one that only `sacm` checks for [LIB-SEC-005, LIB-SEC-008].
+- An input with two XML errors usually reports the earlier one. Before, an error the XML
+  parser finds hid an earlier one that only `sacm` checks for. The `xmi::read` docs give the
+  exact order [LIB-SEC-005, LIB-SEC-008].
 
 ### Fixed
 
 - A valid file with a tab or line break after `<?xml` is read with roxmltree 0.21.3 too, as
   with 0.21.2 [LIB-SEC-005, LIB-SEC-008].
+- With roxmltree 0.21.2, the ids of a reference attribute with more than 255 characters
+  around its `=` had the wrong column, and a foreign attribute whose name is longer than
+  65,535 bytes could lose its prefix, and was cut short in diagnostics [LIB-SEC-005].
 
 ## [0.7.3] - 2026-12-13
 

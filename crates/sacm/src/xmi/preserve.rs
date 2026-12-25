@@ -224,9 +224,7 @@ fn element_name(text: &str, node: Node<'_, '_>) -> QName {
 /// `attribute` as written, with its value after XML normalisation, and the
 /// bytes of the namespace URI its name keeps.
 pub(super) fn attr(text: &str, attribute: &Attribute<'_, '_>) -> (Attr, u64) {
-    let written = text
-        .get(attribute.range_qname())
-        .unwrap_or(attribute.name());
+    let written = super::input::attribute_written(text, attribute);
     let name = qname(attribute.namespace(), written, attribute.name());
     let bytes = name_bytes(&name);
     (

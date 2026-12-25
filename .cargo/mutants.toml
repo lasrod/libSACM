@@ -39,7 +39,7 @@ exclude_re = [
   '^crates/sacm/src/model/document\.rs:\d+:\d+: replace > with >= in Node::complete_scope$',
   "^crates/sacm/src/model/document\\.rs:\\d+:\\d+: replace SacmElement<'a>::holds_references -> bool with true$",
   "^crates/sacm/src/model/document\\.rs:\\d+:\\d+: replace SacmElement<'a>::holds_hrefs -> bool with true$",
-  '^crates/sacm/src/xmi/roots\.rs:4956:49: replace > with >= in complete_element$', # name.element_count() > 0
+  '^crates/sacm/src/xmi/roots\.rs:4953:49: replace > with >= in complete_element$', # name.element_count() > 0
   '^crates/sacm/src/xmi/output\.rs:\d+:\d+: replace <impl std::ops::Deref for Out>::deref -> &String with Box::leak\(Box::new\("xyzzy"\.into\(\)\)\)$',
   '^crates/sacm/src/xmi/output\.rs:\d+:\d+: replace <impl std::ops::Deref for Out>::deref -> &String with Box::leak\(Box::new\(String::new\(\)\)\)$',
   '^crates/sacm/src/edit/argumentation\.rs:\d+:\d+: replace match guard linked == end with true in plan_linking$',

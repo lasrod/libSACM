@@ -40,7 +40,7 @@ serde = ["dep:serde"]
 [dependencies]
 # The private XML parser of `sacm::xmi` (ADR 0005). 0.21.2 is the first release that
 # parses deep nesting without recursion. DTDs stay disabled, its default.
-# 0.21.2 and 0.21.3 give the same reads (ADR 0005 amendment 2).
+# 0.21.2 and 0.21.3 give the same reads, with the exceptions in ADR 0005 amendment 2.
 roxmltree = { version = "0.21.2", default-features = false, features = ["std", "positions"] }
 # Optional, behind the `serde` feature (ADR 0030). MIT OR Apache-2.0; MSRV below ours.
 serde = { version = "1.0.200", optional = true, default-features = false, features = ["std", "derive"] }

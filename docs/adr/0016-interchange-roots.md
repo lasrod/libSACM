@@ -80,9 +80,9 @@ We deviate from C++ in seven ways:
 - **D7. The empty-wrapper refusal has a location.** C++ gives none (`:2448-2461`). Here it
   is located at the XMI element.
 
-LIB-SEC-005 checks the XML declaration before parsing. Its other checks run after
-roxmltree has parsed the input, so a DOCTYPE refusal can come before an earlier `<?XML?>`
-or surrogate reference. `xmi::read` documents the order.
+LIB-SEC-005 checks the XML declaration before parsing. Its other checks are
+ordered with roxmltree's refusals by position (ADR 0005 amendment 2), except that a DOCTYPE
+is refused before an earlier `<?XML?>`. `xmi::read` documents the order.
 
 ## Consequences
 

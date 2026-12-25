@@ -52,3 +52,9 @@ ours. The maintainer accepted that on 2026-12-25.
 - 2026-12-25 build step 2: implemented; tests pass with both versions; hand mutants killed. The builder
   also made the checks linear on text the parser refuses, where they now run too.
 - 2026-12-25 lead: `main` merged (Rust 1.101 lints, #192); one triage row re-quoted.
+- 2026-12-25 verification round 1: FAIL. The lead's routing: B2 (long names and wide `=` with
+  0.21.2), B3 (a `<?` with no name), B4 (a missing control) and the wording to the builder and
+  the lead. B1 (an attribute `p:xmlns` is taken for a declaration, by both versions and in
+  0.7.3) becomes row LIB-SEC-032 for slice 0133, because its fix is a breaking refusal; the
+  row and ADR 0005 amendment 2 state it as a known difference until then.
+- 2026-12-25 fix round: B2, B3, B4 and the wording done; one mutant pin moved (`roots.rs` 4953).

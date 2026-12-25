@@ -73,6 +73,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::ops::Range;
 
 use crate::diagnostic::template::{self, Template};
 use crate::diagnostic::{Argument, Details, SourceLocation};
@@ -705,6 +706,45 @@ impl Construct {
     }
 }
 
+/// Where an attribute stands in the text, as byte ranges.
+pub(super) struct AttributeSpans {
+    /// Its name as written, `prefix:local` or `local`.
+    pub(super) name: Range<usize>,
+    /// Its value, between the quotes.
+    pub(super) value: Range<usize>,
+}
+
+/// The name and the value of `attribute`, found in `text` from the
+/// attribute's start: the name ends at white space or `=`, and the value is
+/// between the first quote after it and the attribute's last character.
+/// roxmltree's `range_qname` and `range_value` are not used, because 0.21.2
+/// stores the length of the name in 16 bits, and that of `=` with its white
+/// space in 8 (ADR 0005 amendment 2). `None` when `text` is not the text
+/// `attribute` was parsed from.
+pub(super) fn attribute_spans(
+    text: &str,
+    attribute: &roxmltree::Attribute<'_, '_>,
+) -> Option<AttributeSpans> {
+    let Range { start, end } = attribute.range();
+    let written = text.get(start..end)?;
+    let name_length = written.find(|c| is_xml_space(c) || c == '=')?;
+    let open = name_length + written.get(name_length..)?.find(['"', '\''])?;
+    Some(AttributeSpans {
+        name: start..start + name_length,
+        value: start + open + 1..end.checked_sub(1)?,
+    })
+}
+
+/// The name of `attribute` of `text` as written: `prefix:local`, or `local`.
+pub(super) fn attribute_written<'t>(
+    text: &'t str,
+    attribute: &roxmltree::Attribute<'t, '_>,
+) -> &'t str {
+    attribute_spans(text, attribute)
+        .and_then(|spans| text.get(spans.name))
+        .unwrap_or(attribute.name())
+}
+
 /// Finds the first construct in `text` that XML 1.0 or Namespaces 1.0 make a
 /// fatal error but some supported roxmltree lets through (LIB-SEC-005,
 /// LIB-SEC-006; 0.21.3 finds some of them itself):
@@ -778,8 +818,12 @@ fn check_unrepaired(text: &str) -> Result<(), Construct> {
 /// the text, whose text after the `<?` is `body`: the XML Name there (\[4\]/\[4a\],
 /// as roxmltree reads it) must not be `xml` in any letter case (\[17\]), must
 /// not contain a colon (Namespaces 1.0 §7), and must be followed by white
-/// space or `?>` (\[16\]), checked in that order.
+/// space or `?>` (\[16\]), checked in that order. Where no Name starts, there
+/// is no target, and roxmltree refuses the text.
 fn check_pi_target(offset: usize, body: &str) -> Result<(), Construct> {
+    if !body.starts_with(is_name_start_char) {
+        return Ok(());
+    }
     let length = body.find(|c| !is_name_char(c)).unwrap_or(body.len());
     let target = body.get(..length).unwrap_or_default();
     if target.eq_ignore_ascii_case("xml") {

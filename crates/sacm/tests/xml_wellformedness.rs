@@ -838,6 +838,247 @@ fn assert_a_doctype_wins_over_a_parser_error_only_after_a_construct(row: &str) {
     }
 }
 
+/// A refusal by the parser itself, with no arguments, at `line` and `column`,
+/// where the input has `at`.
+fn parsers_own<'a>(
+    line: u32,
+    column: u32,
+    at: &'a str,
+    template: &'a str,
+    reason: &'a str,
+) -> Expected<'a> {
+    Expected {
+        line,
+        column,
+        at,
+        template,
+        arguments: &[],
+        reason,
+        quoted: &[],
+    }
+}
+
+#[test]
+fn lib_sec_005_a_pi_without_a_target_keeps_the_parsers_refusal() {
+    let row = "LIB-SEC-005";
+    // No NameStartChar (XML 1.0 [4]) after the `<?`: there is no target for
+    // these checks to name.
+    let invalid = |line, column, at| {
+        parsers_own(
+            line,
+            column,
+            at,
+            "SACM-XML-001/invalid-name",
+            "a name is not valid",
+        )
+    };
+    let start = format!("{ROOT_START} xmi:id=\"p\">\n  ");
+    for pi in ["<?+?>", "<?-a:b?>", "<?1a:b?>", "<?.xml?>", "<? xml?>"] {
+        let at = &pi["<?".len()..];
+        let in_root = format!("{start}{pi}\n{ROOT_END}");
+        assert_refused(row, pi, &in_root, &invalid(2, 5, at));
+        let in_prolog = format!("\n{pi}\n{ROOT}");
+        assert_refused(row, pi, &in_prolog, &invalid(2, 3, at));
+    }
+    // At the end of the input, where no character follows.
+    let input = format!("{start}<?");
+    let limits = Limits::default();
+    let at_the_end = invalid(2, 5, "");
+    assert_refused_bytes(row, "a final `<?`", input.as_bytes(), limits, &at_the_end);
+}
+
+#[test]
+fn lib_sec_005_an_unclosed_character_reference_keeps_the_parsers_refusal() {
+    let row = "LIB-SEC-005";
+    // Without its `;` it is no reference (XML 1.0 §4.1 [66]), so it refers to
+    // no surrogate and to nothing above U+10FFFF.
+    let start = format!("{ROOT_START} xmi:id=\"p\">\n  ");
+    for (content, column) in [
+        ("&#xD800 x", 3),
+        ("&#xD800", 3),
+        ("&#x110000<c/>", 3),
+        ("&#55296 ;", 3),
+        ("<c a=\"&#xD800 \"/>", 9),
+        ("<c a=\"&#xD800\"/>", 9),
+    ] {
+        let expected = parsers_own(
+            2,
+            column,
+            "&#",
+            "SACM-XML-001/malformed-reference",
+            "a \"&\" does not start an entity or character reference",
+        );
+        let input = format!("{start}{content}{ROOT_END}");
+        assert_refused(row, content, &input, &expected);
+    }
+}
+
+// --- LIB-SEC-005. Where an attribute's name and value stand ----------------------
+//
+// roxmltree 0.21.2 stores the length of an attribute's name in 16 bits, and
+// that of its `=` with the white space around it in 8.
+
+/// The location of byte `offset` of `input`, whose line ends are line feeds.
+fn location_at(row: &str, input: &str, offset: usize) -> SourceLocation {
+    let before = &input[..offset];
+    let line = before.matches('\n').count() + 1;
+    let column = before
+        .rsplit('\n')
+        .next()
+        .map_or(0, |last| last.chars().count())
+        + 1;
+    let (Ok(line), Ok(column)) = (u32::try_from(line), u32::try_from(column)) else {
+        panic!("{row}: setup: byte {offset} has no location");
+    };
+    loc(row, line, column)
+}
+
+#[test]
+fn lib_sec_005_ids_after_wide_white_space_around_the_equals_sign_are_located() {
+    let row = "LIB-SEC-005";
+    for space in [" ", "\t", "\n"] {
+        let wide = space.repeat(300);
+        for (what, before, after) in [
+            ("before", wide.as_str(), ""),
+            ("after", "", wide.as_str()),
+            ("on both sides of", wide.as_str(), wide.as_str()),
+        ] {
+            for quote in ['"', '\''] {
+                let what = format!("300 of {space:?} {what} the `=`, with {quote}");
+                let head = format!(
+                    "{ROOT_START} xmi:id=\"p\">\n<argumentElement xmi:type=\"sacm:AssertedInference\" \
+                     xmi:id=\"r\" reasoning{before}={after}{quote}"
+                );
+                let input = format!("{head}r1 r2{quote}/>{ROOT_END}");
+                let first = location_at(row, &input, head.len());
+                let second = location_at(row, &input, head.len() + "r1 ".len());
+                let Err(error) = read(row, input.as_bytes()) else {
+                    panic!("{row}: {what}: two ids on `reasoning` were read");
+                };
+                assert!(
+                    matches!(
+                        &error,
+                        ReadError::RepeatedValue { element, property, .. }
+                            if element.as_str() == "r" && property == "reasoning"
+                    ),
+                    "{row}: {what}: not RepeatedValue {{ r, reasoning }}: {error:?}"
+                );
+                assert_eq!(
+                    (error.code(), error.locations(), error.location()),
+                    (
+                        Code::MULTIPLICITY_VIOLATION,
+                        [first, second].as_slice(),
+                        Some(second)
+                    ),
+                    "{row}: {what}: not SACM-MULT-001 at each id"
+                );
+            }
+        }
+    }
+}
+
+/// Asserts that a tolerant read keeps the attribute `name`, whose prefix is
+/// `prefix`, of a claim, names it in full and without the white space before
+/// its `=`, and that a tolerant write writes it and its binding back.
+fn assert_attribute_kept(row: &str, what: &str, prefix: &str, name: &str) {
+    let input = format!(
+        "{ROOT_START} xmi:id=\"p\">\n<argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c\" \
+         xmlns:{prefix}=\"urn:v\" {name} = \"1\"/>{ROOT_END}"
+    );
+    let options = || ReadOptions::default().with_mode(Mode::Tolerant);
+    let read_back = |what: &str, text: &str| match read_with(row, text.as_bytes(), options()) {
+        Ok(output) => output,
+        Err(error) => panic!("{row}: {what} was refused: {:?}", error.code()),
+    };
+    let output = read_back(what, &input);
+    let kept: Vec<&Diagnostic> = output
+        .diagnostics()
+        .iter()
+        .filter(|diagnostic| diagnostic.template() == "SACM-XMI-003/attribute-kept")
+        .collect();
+    let [diagnostic] = kept.as_slice() else {
+        panic!("{row}: {what}: {} attributes were kept, not 1", kept.len());
+    };
+    let named = diagnostic
+        .arguments()
+        .iter()
+        .find(|argument| argument.name() == "attribute")
+        .and_then(|argument| argument.value().as_text());
+    // `assert!`, so that a failure does not print the names.
+    assert!(
+        named == Some(name),
+        "{row}: {what}: the diagnostic names {:?} bytes of the {} of the attribute",
+        named.map(str::len),
+        name.len()
+    );
+    let document = output.into_document();
+    let write = |document| {
+        let options = xmi::WriteOptions::default().with_mode(Mode::Tolerant);
+        match xmi::write(document, &options) {
+            Ok(text) => text,
+            Err(error) => panic!("{row}: {what} was not written: {:?}", error.code()),
+        }
+    };
+    let written = write(&document);
+    assert!(
+        written.contains(&format!(" {name}=\"1\"")),
+        "{row}: {what}: the attribute is not written under its name"
+    );
+    assert!(
+        written.contains(&format!(" xmlns:{prefix}=\"urn:v\"")),
+        "{row}: {what}: the binding of the prefix is not written"
+    );
+    let again = read_back("the output", &written).into_document();
+    assert!(
+        again == document && write(&again) == written,
+        "{row}: {what}: the output does not read to an equal document"
+    );
+}
+
+#[test]
+fn lib_sec_005_a_foreign_attribute_with_a_name_over_65535_bytes_is_kept_whole() {
+    let row = "LIB-SEC-005";
+    let long = "v".repeat(65_536);
+    assert_attribute_kept(row, "a long prefix", &long, &format!("{long}:a"));
+    assert_attribute_kept(row, "a long local name", "v", &format!("v:{long}"));
+    // Byte 65,535 of this name is inside a character.
+    let accented = "\u{E9}".repeat(40_000);
+    assert_attribute_kept(
+        row,
+        "a long local name of two-byte characters",
+        "v",
+        &format!("v:{accented}"),
+    );
+}
+
+#[test]
+fn lib_sec_005_a_refused_emf_attribute_with_a_prefix_over_65535_bytes_is_named_in_full() {
+    let row = "LIB-SEC-005";
+    let prefix = "e".repeat(65_536);
+    let head = format!("{ROOT_START} xmlns:{prefix}=\"http://www.omg.org/XMI\" xmi:id=\"p\"\n");
+    let name = format!("{prefix}:label");
+    let input = format!("{head}{name}=\"1\"/>");
+    let Err(error) = read(row, input.as_bytes()) else {
+        panic!("{row}: a strict read read an attribute in EMF's XMI namespace");
+    };
+    assert_eq!(
+        (error.template(), error.location()),
+        ("SACM-XMI-015/emf-xmi-namespace", Some(loc(row, 2, 1))),
+        "{row}: template() and location() of the refusal"
+    );
+    let named = error
+        .arguments()
+        .iter()
+        .find(|argument| argument.name() == "name")
+        .and_then(|argument| argument.value().as_text());
+    assert!(
+        named == Some(name.as_str()),
+        "{row}: the refusal names {:?} bytes of the {} of the attribute",
+        named.map(str::len),
+        name.len()
+    );
+}
+
 // --- LIB-SEC-005. A declaration with other white space after `<?xml` ------------
 //
 // XML 1.0 §2.8 [24] VersionInfo starts with S, any white space. roxmltree
@@ -2264,7 +2505,17 @@ fn generated_element(g: &mut Generator, sweep: Sweep, depth: usize) -> String {
         };
         element.push_str(g.pick(&[" ", "\n", "\t"]));
         element.push_str(attribute);
+        // `Eq` is now and then wider than the 255 bytes roxmltree 0.21.2
+        // stores for it.
+        let (before, after) = match g.below(16) {
+            0 => (300, 0),
+            1 => (0, 300),
+            2 => (1, 1),
+            _ => (0, 0),
+        };
+        element.push_str(&" ".repeat(before));
         element.push('=');
+        element.push_str(&"\n".repeat(after));
         element.push(quote);
         element.push_str(&value);
         element.push(quote);
@@ -2353,7 +2604,7 @@ fn tree_shows_a_refused_construct(document: &roxmltree::Document<'_>, text: &str
                 || node.attributes().any(|attribute| {
                     attribute.value().contains('\u{FFFD}')
                         || text
-                            .get(attribute.range_qname())
+                            .get(attribute.range().start..)
                             .is_some_and(|name| name.starts_with(':'))
                 })
                 || node.namespaces().any(|namespace| {
