@@ -1476,7 +1476,8 @@ fn lib_tool_001_fs_repo_skips_target_directories_and_non_source_files() {
     let tree = TempTree::new("skips");
     let rust_test = "#[test]\nfn lib_cli_001_skipped() {}\n";
     let python_test = "def test_lib_cli_001_skipped(self):\n    pass\n";
-    tree.write("crates/demo/tests/kept.rs", "#[test]\nfn lib_cli_001_kept() {}\n")
+    let kept = "#[test]\nfn lib_cli_001_kept() {}\n";
+    tree.write("crates/demo/tests/kept.rs", kept)
         // Build output is never scanned, at any depth and in every root. A
         // `target` directory is build output when a `Cargo.toml` sits
         // directly beside it (slice 0006, D9).
