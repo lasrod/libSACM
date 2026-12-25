@@ -113,8 +113,10 @@ whether an input is read:
 
 - 0.21.3 refuses an element with more than 65,535 attributes (SACM-SEC-002), and 0.21.2 does
   not. It shows only when `Limits::with_max_attributes` is raised above 65,535 (default 256).
-- Both take an attribute named `p:xmlns` for a declaration of the default namespace, and
-  0.21.3 then refuses one beside `xmlns`. LIB-SEC-032 is to end this.
+- Both take an attribute whose local name is `xmlns`, such as `p:xmlns`, for a declaration of
+  the default namespace. 0.21.3 then refuses a second one in the same start tag, `xmlns` or
+  another such attribute, as a repeated declaration of the prefix `""`, and 0.21.2 reads it.
+  LIB-SEC-032 is to end this.
 
 CI runs the crate's tests with both.
 

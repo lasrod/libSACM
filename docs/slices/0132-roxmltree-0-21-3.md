@@ -1,8 +1,8 @@
 ---
 slice: 0132
 name: roxmltree-0-21-3
-state: in-progress
-step: verify
+state: done
+step: closed
 rows: [LIB-SEC-005, LIB-SEC-008]
 mode: pr
 ---
@@ -16,7 +16,7 @@ Base: `main` at 24b6430. Replaces the Dependabot PRs #190 and #191.
 roxmltree 0.21.3 refuses a valid XML declaration with a tab or line break after `<?xml`
 (roxmltree issue 182), and finds some malformed constructs before our own checks do.
 `sacm` 0.7.3 accepts it, so a fresh install is affected. After this slice `xmi::read` gives
-the same result with both versions, and both lock files hold 0.21.3. The requirement in
+the same result with both versions, with the exceptions in ADR 0005 amendment 2, and both lock files hold 0.21.3. The requirement in
 `Cargo.toml` stays `0.21.2`. No public API changes.
 
 Left out: SACM namespaces of later revisions (issue #193), which is slice 0133: it is a
@@ -58,3 +58,5 @@ ours. The maintainer accepted that on 2026-12-25.
   0.7.3) becomes row LIB-SEC-032 for slice 0133, because its fix is a breaking refusal; the
   row and ADR 0005 amendment 2 state it as a known difference until then.
 - 2026-12-25 fix round: B2, B3, B4 and the wording done; one mutant pin moved (`roots.rs` 4953).
+- 2026-12-25 verification round 2: code and tests pass; the verifier accepted the routing of B1
+  and allowed `verified` once its texts are applied. Applied verbatim.
