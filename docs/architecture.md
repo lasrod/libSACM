@@ -114,9 +114,10 @@ A `Document` is the centre. Each call below takes one or returns one.
 - **Tolerant read.** It keeps most of what a strict read refuses, as preserved content
   with a Warning. So it opens every well-formed file whose roots are SACM packages, with
   the exceptions below.
-- **What a tolerant read still refuses** (LIB-COMPAT-001): a DOCTYPE, a SACM 2.4 root, an
-  `XMI` element in a namespace other than XMI 2.5.1's or EMF's, a repeated `xmi:id`, an
-  encoding it cannot decode, and input over the parser's capacity or the read limits.
+- **What a tolerant read still refuses** (LIB-COMPAT-001): a DOCTYPE, a root of SACM
+  2.4 or a later revision, an `XMI` element in a namespace other than XMI 2.5.1's or EMF's,
+  a repeated `xmi:id`, an encoding it cannot decode, an attribute named `p:xmlns`, and input
+  over the parser's capacity or the read limits.
 - **Strict write.** It checks schema validity only: no preserved content, no `xmi:id`
   that is no `NCName`, no reference to an `xmi:id` it does not write.
 - **No validation on write.** A strict write never runs `validate`, so a draft saves

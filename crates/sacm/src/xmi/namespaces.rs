@@ -2,15 +2,17 @@
 //! ADR 0017 W5 keeps them crate-private). No `xmi:version` is pinned: the XMI
 //! namespace identifies the version (XMI 2.5.1 §7.5.3; ADR 0017 amendment 3).
 //!
-//! And the classes of a root's namespace (LIB-COMPAT-004; ADR 0041 D4, D5). No SACM
-//! revision sets a `Package::URI` (spec defect D7), so files use many namespaces:
+//! And the classes of a root's namespace (LIB-COMPAT-004; ADR 0041 D4, D5, D16). No SACM
+//! revision sets a `Package::URI` (spec defect D7), so files use many namespaces. The
+//! first line that fits decides:
 //!
 //! | A root's namespace | How it is read |
 //! |---|---|
 //! | the pinned one | SACM 2.3 |
-//! | a recognised older revision's | as SACM 2.3, by a tolerant read |
-//! | one whose URI contains `sacm` in any letter case | as SACM 2.3, by a tolerant read |
 //! | SACM 2.4's | refused (LIB-COMPAT-018) |
+//! | a recognised older revision's | as SACM 2.3, by a tolerant read |
+//! | OMG's with a later date or version than SACM 2.3's | refused |
+//! | one whose URI contains `sacm` in any letter case | as SACM 2.3, by a tolerant read |
 //! | anything else | not SACM |
 //!
 //! - **Classified once.** A read classifies each distinct namespace value once, and
@@ -53,17 +55,25 @@ const REVISIONS: [(&str, &str); 10] = [
     ("http://SACM_ACEditor/sacm/2.1", "2.1"),
 ];
 
-/// The bases of SACM 2.4: Beta1's dated URI and the undated one.
+/// The bases of SACM 2.4: one with the date in the address of Beta1's model
+/// file, which declares no namespace, and one with the version.
 const SACM_24: [&str; 2] = [
     "http://www.omg.org/spec/SACM/20260504",
     "http://www.omg.org/spec/SACM/2.4",
 ];
 
+/// What OMG's namespace of a revision starts with, before its date or
+/// version.
+const OMG_SACM: &str = "http://www.omg.org/spec/SACM/";
+
+/// The date in the pinned SACM 2.3 namespace.
+const DATE_23: &str = "20220301";
+
 /// The undated base of SACM 2.3, read as a SACM-like namespace with its
 /// packages.
 const UNDATED_23: &str = "http://www.omg.org/spec/SACM/2.3";
 
-/// The class of a root's namespace (ADR 0041 D4).
+/// The class of a root's namespace (ADR 0041 D4, D16).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RootNamespace<'u> {
     /// The pinned SACM 2.3 namespace.
@@ -77,6 +87,8 @@ pub(super) enum RootNamespace<'u> {
     SacmLike { family: Family<'u> },
     /// SACM 2.4's.
     Sacm24,
+    /// OMG's of a revision later than SACM 2.3 that is not known to be 2.4.
+    LaterRevision,
     /// No namespace, or one that does not name SACM.
     NotSacm,
 }
@@ -87,7 +99,7 @@ impl<'u> RootNamespace<'u> {
         match self {
             Self::Pinned => Some(PINNED),
             Self::OtherRevision { family, .. } | Self::SacmLike { family } => Some(family),
-            Self::Sacm24 | Self::NotSacm => None,
+            Self::Sacm24 | Self::LaterRevision | Self::NotSacm => None,
         }
     }
 }
@@ -128,10 +140,43 @@ fn is_of(uri: &str, base: &str) -> bool {
     uri == base || is_package_of(uri, base)
 }
 
+/// Whether `uri` is OMG's namespace of a revision later than SACM 2.3, alone
+/// or with a package (ADR 0041 D16): [`OMG_SACM`] followed by eight ASCII
+/// digits greater than [`DATE_23`], or by `major.minor` in ASCII digits,
+/// later than 2.3 as two numbers.
+fn is_later_revision(uri: &str) -> bool {
+    let Some(rest) = uri.strip_prefix(OMG_SACM) else {
+        return false;
+    };
+    let revision = rest.split_once('/').map_or(rest, |(revision, _)| revision);
+    if !is_of(rest, revision) {
+        return false;
+    }
+    match revision.split_once('.') {
+        Some((major, minor)) => match (number(major), number(minor)) {
+            (Some(major), Some(minor)) => (major, minor) > ((1, "2"), (1, "3")),
+            _ => false,
+        },
+        // Two dates of eight digits compare as their texts do.
+        None => revision.len() == DATE_23.len() && number(revision).is_some() && revision > DATE_23,
+    }
+}
+
+/// The number `digits` writes in ASCII digits, as its length and its text
+/// without leading zeros, which compare as the numbers do, whatever their
+/// size; `None` if `digits` is not one or more ASCII digits.
+fn number(digits: &str) -> Option<(usize, &str)> {
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let digits = digits.trim_start_matches('0');
+    Some((digits.len(), digits))
+}
+
 /// The class of the namespace `uri` of a root, `None` for no namespace, in
 /// this order: none or empty, the pinned one, SACM 2.4, the recognised
-/// revisions, the undated SACM 2.3 with its packages, any URI containing
-/// `sacm` in any letter case, and anything else.
+/// revisions, OMG's of a later revision, the undated SACM 2.3 with its
+/// packages, any URI containing `sacm` in any letter case, and anything else.
 pub(super) fn classify(uri: Option<&str>) -> RootNamespace<'_> {
     let Some(uri) = uri.filter(|uri| !uri.is_empty()) else {
         return RootNamespace::NotSacm;
@@ -150,6 +195,9 @@ pub(super) fn classify(uri: Option<&str>) -> RootNamespace<'_> {
                 packages: true,
             },
         };
+    }
+    if is_later_revision(uri) {
+        return RootNamespace::LaterRevision;
     }
     if is_of(uri, UNDATED_23) {
         return RootNamespace::SacmLike {
@@ -262,6 +310,34 @@ mod tests {
         assert!(!older("http://omg.sacm/2.22"));
         assert_eq!(classify(Some("")), RootNamespace::NotSacm);
         assert_eq!(classify(None), RootNamespace::NotSacm);
+    }
+
+    #[test]
+    fn a_later_revision_is_compared_by_number() {
+        let later = |revision: &str| {
+            let uri = format!("http://www.omg.org/spec/SACM/{revision}");
+            classify(Some(&uri)) == RootNamespace::LaterRevision
+        };
+        // Leading zeros count for nothing, in either number.
+        for revision in [
+            "02.5",
+            "2.04",
+            "2.010",
+            "3.0",
+            "10.0",
+            "00000000000000000000003.1",
+        ] {
+            assert!(later(revision), "{revision}");
+        }
+        // The first is SACM 2.3 written with zeros, and is read as SACM-like.
+        for revision in [
+            "02.03", "2.003", "0.9", "1.10", "1.99", "0.0", ".5", "3.", "3", "2.5/", "2.5/a1", "",
+        ] {
+            assert!(!later(revision), "{revision}");
+        }
+        // The pinned date is not later than itself, and the next one is.
+        assert!(!later("20220301/Argumentation"));
+        assert!(later("20220302/Argumentation"));
     }
 
     #[test]

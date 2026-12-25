@@ -1759,6 +1759,18 @@
       "english": "the root element {element:?} cannot be held in the document: {error}"
     },
     {
+      "id": "SACM-SEC-002/xmlns-attribute",
+      "code": "SACM-SEC-002",
+      "carrier": "ReadError::Unsupported",
+      "arguments": [
+        {
+          "name": "attribute",
+          "kind": "text"
+        }
+      ],
+      "english": "the attribute {attribute:?} has the local name \"xmlns\", which the parser takes for a namespace declaration"
+    },
+    {
       "id": "SACM-SEC-003/attributes",
       "code": "SACM-SEC-003",
       "carrier": "ReadError::LimitExceeded",
@@ -2522,6 +2534,22 @@
       "carrier": "WriteError::PreservedContent",
       "arguments": [],
       "english": "the document cannot be written in strict mode: the document holds preserved content outside its elements"
+    },
+    {
+      "id": "SACM-XMI-008/later-revision",
+      "code": "SACM-XMI-008",
+      "carrier": "ReadError::Unsupported",
+      "arguments": [
+        {
+          "name": "element",
+          "kind": "text"
+        },
+        {
+          "name": "namespace",
+          "kind": "text"
+        }
+      ],
+      "english": "the root element {element:?} is in the namespace {namespace:?} of a SACM revision later than 2.3, so it is not read as SACM 2.3"
     },
     {
       "id": "SACM-XMI-008/occurence",

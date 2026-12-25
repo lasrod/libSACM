@@ -152,6 +152,19 @@
     "reason": "the declared encoding \"ISO-8859-2\" is not supported: without a UTF-16 byte order mark, only UTF-8, ASCII and ISO-8859-1 are read (a limit of this version)"
   },
   {
+    "type": "Unsupported",
+    "code": "SACM-SEC-002",
+    "template": "SACM-SEC-002/xmlns-attribute",
+    "arguments": {
+      "attribute": "p:xmlns"
+    },
+    "location": {
+      "line": 2,
+      "column": 3
+    },
+    "reason": "the attribute \"p:xmlns\" has the local name \"xmlns\", which the parser takes for a namespace declaration (a limit of this version)"
+  },
+  {
     "type": "RepeatedValue",
     "code": "SACM-MULT-001",
     "template": "SACM-MULT-001/repeated-value",

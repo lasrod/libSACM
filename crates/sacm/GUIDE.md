@@ -531,7 +531,8 @@ assert!(matches!(text.children().next(), Some(PreservedChild::Text("The vehicle"
 - **Known gap.** A namespace prefix used only inside a preserved attribute's value is not
   declared on a tolerant write, so its binding is lost (LIB-COMPAT-013).
 - **Tolerant still refuses some input,** such as malformed XML, a DOCTYPE, a root that is
-  not a SACM package, a SACM 2.4 root, a repeated `xmi:id` and input over the read limits.
+  not a SACM package, a root of SACM 2.4 or a later revision, a repeated `xmi:id` and input
+  over the read limits.
 
 ## Examples
 

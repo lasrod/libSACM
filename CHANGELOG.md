@@ -13,16 +13,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking
+
+- A root in an OMG namespace of a SACM revision later than 2.3 is refused in both modes with
+  SACM-XMI-008 (`SACM-XMI-008/later-revision`): `http://www.omg.org/spec/SACM/` and a date
+  after `20220301` or a version after 2.3, alone or with a package. Before, a tolerant read
+  took it for SACM 2.3, and would have misread a formal SACM 2.4 file. `…/20260504` and
+  `…/2.4` are refused as before. No file in such a namespace is known [LIB-COMPAT-004].
+- An attribute with the local name `xmlns` and a prefix, such as `p:xmlns`, is refused in both
+  modes with SACM-SEC-002, at its name (`SACM-SEC-002/xmlns-attribute`). The XML parser takes
+  it for a namespace declaration, so it was lost without a diagnostic, and a tolerant write
+  could give a preserved element another namespace. To read such a file, rename or remove the
+  attribute [LIB-SEC-032].
+
 ### Changed
 
 - An input with two XML errors usually reports the earlier one. Before, an error the XML
   parser finds hid an earlier one that only `sacm` checks for. The `xmi::read` docs give the
   exact order [LIB-SEC-005, LIB-SEC-008].
-- `Cargo.lock` now holds roxmltree 0.21.3, so `cargo install sacm-cli --locked` uses it. Known
-  issue: with 0.21.3, a start tag with an attribute named `p:xmlns` beside `xmlns`, or beside
-  another such attribute, is refused as malformed, though it is valid XML. With 0.21.2 it is
-  read, but the attribute is lost without a diagnostic, as a single `p:xmlns` is with both
-  versions. An install without `--locked` may already use 0.21.3 [LIB-SEC-032].
+- `Cargo.lock` now holds roxmltree 0.21.3, so `cargo install sacm-cli --locked` uses it. An
+  install without `--locked` may already use it [LIB-SEC-005].
 
 ### Fixed
 

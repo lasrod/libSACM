@@ -1579,7 +1579,10 @@ impl Findings<'_, '_> {
                 &template::XMI_008_OTHER_REVISION
             }
             RootNamespace::SacmLike { .. } => &template::XMI_002_SACM_LIKE,
-            RootNamespace::Pinned | RootNamespace::Sacm24 | RootNamespace::NotSacm => return Ok(()),
+            RootNamespace::Pinned
+            | RootNamespace::Sacm24
+            | RootNamespace::LaterRevision
+            | RootNamespace::NotSacm => return Ok(()),
         };
         let diagnostic =
             Diagnostic::emit(template, Severity::Warning, OTHER_NAMESPACE_ROW, arguments)
@@ -1918,10 +1921,10 @@ fn check_root<'a>(
 }
 
 /// Refuses `root`, a package kind in a SACM namespace, as `Unsupported` if
-/// `mode` does not read its namespace: a SACM 2.4 root in both modes, and in
-/// strict mode one in an older revision's or a SACM-like namespace, which a
-/// tolerant read reads (ADR 0041 D4, D6). The refusal, which copies the
-/// namespace, is built only when the root is refused.
+/// `mode` does not read its namespace: a root of SACM 2.4 or a later revision
+/// in both modes, and in strict mode one in an older revision's or a SACM-like
+/// namespace, which a tolerant read reads (ADR 0041 D4, D6, D16). The refusal,
+/// which copies the namespace, is built only when the root is refused.
 fn check_root_namespace<'a>(
     text: &str,
     root: Node<'a, '_>,
@@ -1933,7 +1936,7 @@ fn check_root_namespace<'a>(
     };
     let class = classes.of(Some(uri));
     let unread = match class {
-        RootNamespace::Sacm24 => Unread::Sacm24,
+        RootNamespace::Sacm24 | RootNamespace::LaterRevision => Unread::Sacm24,
         RootNamespace::OtherRevision { .. } => Unread::OtherRevision,
         RootNamespace::SacmLike { .. } => Unread::OtherSacmNamespace,
         RootNamespace::Pinned | RootNamespace::NotSacm => return Ok(()),
@@ -1953,6 +1956,10 @@ fn check_root_namespace<'a>(
         ),
         RootNamespace::SacmLike { .. } => text_details(
             &template::XMI_002_OTHER_NAMESPACE,
+            &[("element", &element), ("namespace", uri)],
+        ),
+        RootNamespace::LaterRevision => text_details(
+            &template::XMI_008_LATER_REVISION,
             &[("element", &element), ("namespace", uri)],
         ),
         RootNamespace::Sacm24 | RootNamespace::Pinned | RootNamespace::NotSacm => text_details(
@@ -5225,8 +5232,9 @@ fn root_start<'a>(found: &mut Findings<'_, 'a>, root: Node<'a, '_>) -> Result<Pe
 
     // The kind, then the namespace (ADR 0016 D5; ADR 0041 D4). Pass 1 has
     // refused a root of any other name, in a namespace that is not SACM, in
-    // SACM 2.4's, and in strict mode in another SACM namespace. The root's
-    // family is its SACM namespace for types (ADR 0041 D5).
+    // SACM 2.4's or a later revision's, and in strict mode in another SACM
+    // namespace. The root's family is its SACM namespace for types (ADR 0041
+    // D5).
     let Some(kind) = package_kind(&root) else {
         return Err(invalid_root(text, root));
     };

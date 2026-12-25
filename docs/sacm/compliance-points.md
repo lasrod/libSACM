@@ -87,8 +87,8 @@ standard leaves a gap:
 - **Namespace, tolerant.** A document whose roots are in the namespace of SACM 2.0, 2.1 or
   2.2, or in another namespace whose URI contains `sacm`, is read in tolerant mode as
   SACM 2.3, with a SACM-XMI-008 or SACM-XMI-002 Warning (LIB-COMPAT-004).
-- **Namespace, refused.** A SACM 2.4 root, and a root in any other namespace or none, is
-  refused in both modes.
+- **Namespace, refused.** A root of SACM 2.4 or a later revision, and a root in any other
+  namespace or none, is refused in both modes.
 - **What the schema does not check.** Some documents valid against the generated schema
   are not read as they stand, because the schema (ADR 0043 S4 and S8):
   - ignores multiplicities;

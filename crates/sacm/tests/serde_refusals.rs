@@ -3,8 +3,8 @@
 //!
 //! - `tests/data/golden/serde/read-errors.json` and `write-errors.json` hold
 //!   one value per variant, and `Unsupported` once per code an input
-//!   reaches: SACM-XMI-003, -002, -008 (slice 0072), -015 and
-//!   SACM-XML-002 (SACM-SEC-002 has no input of a test's size here,
+//!   reaches: SACM-XMI-003, -002, -008 (slice 0072), -015,
+//!   SACM-XML-002 and SACM-SEC-002 (slice 0133, LIB-SEC-032;
 //!   SACM-XMI-014 none since slice 0073a, which retires it, and
 //!   SACM-XMI-007 none since slice 0073b, which reads its links;
 //!   LIB-SEC-003 reaches `/namespaces`), and `LimitExceeded` last (LIB-SEC-003,
@@ -140,7 +140,7 @@ fn read_samples() -> Vec<ReadError> {
             "<sacm:ArgumentPackage{NS} xmi:id=\"arguments\">\n  \
              <argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"\"/>\n</sacm:ArgumentPackage>"
         ),
-        // Unsupported: SACM-XMI-003, -002, -008, -015, SACM-XML-002.
+        // Unsupported: SACM-XMI-003, -002, -008, -015, SACM-XML-002, SACM-SEC-002.
         // The SACM-XMI-014 sample is gone since slice 0073a read XMI metadata
         // (SACM23-XMI-019, ADR 0042 D9), and the SACM-XMI-007 sample, an
         // XPointer `href` on a metaClaim, since slice 0073b reads it
@@ -166,6 +166,8 @@ fn read_samples() -> Vec<ReadError> {
         ),
         // ISO-8859-1 is read since slice 0072 (LIB-COMPAT-016).
         "<?xml version=\"1.0\" encoding=\"ISO-8859-2\"?>\n<r/>".to_owned(),
+        // An attribute the parser takes for a declaration (LIB-SEC-032).
+        format!("<sacm:ArgumentPackage{NS} xmi:id=\"arguments\"\n  p:xmlns=\"v\"/>"),
         format!(
             "<sacm:ArgumentPackage{NS} xmi:id=\"arguments\">\n  <name content=\"A\">\n    \
              <content>A</content>\n  </name>\n</sacm:ArgumentPackage>"
@@ -325,6 +327,7 @@ fn lib_api_017_read_errors_json_holds_one_value_per_variant_and_reads_back() {
             ("Unsupported", "SACM-XMI-008"),
             ("Unsupported", "SACM-XMI-015"),
             ("Unsupported", "SACM-XML-002"),
+            ("Unsupported", "SACM-SEC-002"),
             ("RepeatedValue", "SACM-MULT-001"),
             ("InvalidLiteral", "SACM-ENUM-001"),
             ("LegacyShape", "SACM-XMI-012"),

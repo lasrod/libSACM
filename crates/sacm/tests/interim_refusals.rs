@@ -22,9 +22,9 @@
 //!
 //! One input (or a few, where the entry covers several constructs) per entry
 //! of the list, read in strict mode, is refused with that entry's label. A
-//! tolerant read refuses only the limits, a SACM 2.4 root, an `XMI` element
-//! in neither XMI namespace, reads what a `Tolerated` entry names, and
-//! keeps the rest as preserved content with a Warning
+//! tolerant read refuses only the limits, a root of SACM 2.4 or a later
+//! revision, an `XMI` element in neither XMI namespace, reads what a
+//! `Tolerated` entry names, and keeps the rest as preserved content with a Warning
 //! (ADR 0035; tested in `tolerant_read.rs`). Two
 //! entries have no input: a parser capacity limit (`Capacity`) and a failed
 //! insert into the document (`Unheld`), which no well-formed input of a
@@ -287,6 +287,13 @@ fn lib_api_011_a_root_outside_the_sacm_2_3_namespace_names_lib_compat_004() {
         &root("http://www.omg.org/spec/SACM/2.4"),
         LIMIT,
     );
+    // The same entry covers every later revision (slice 0133, ADR 0041 D16).
+    assert_text_refused_with(
+        "Sacm24",
+        "a root in a later SACM revision's namespace",
+        &root("http://www.omg.org/spec/SACM/3.0"),
+        LIMIT,
+    );
 }
 
 // --- Tolerated: LIB-COMPAT-002; the spellings SACM23-XMI-009 reads -----------------
@@ -419,6 +426,18 @@ fn lib_api_011_an_unread_encoding_is_a_limit_of_this_version() {
     }
 }
 
+#[test]
+fn lib_api_011_an_attribute_named_xmlns_with_a_prefix_is_a_limit_of_this_version() {
+    // roxmltree takes it for a declaration of the default namespace, so this
+    // version cannot keep it (slice 0133, LIB-SEC-032).
+    assert_text_refused_with(
+        "XmlnsAttribute",
+        "an attribute named p:xmlns on a child",
+        &package("<c xmlns:p=\"urn:p\" p:xmlns=\"v\"/>"),
+        LIMIT,
+    );
+}
+
 // --- Defect: content on the wrapper, and an unwritable prefix -----------------------
 
 /// The `xmi:XMI` wrapper with `attributes` and `body` before its one root.
@@ -477,8 +496,8 @@ fn lib_api_011_a_preserved_attribute_binding_sacm_or_xmi_elsewhere_is_a_defect_i
 
 // --- The entries a tolerant read refuses too (ADR 0035 D1) --------------------------
 
-/// The refused set of `Unread::tolerant()`: an encoding, a SACM 2.4 root
-/// (slice 0072; a root in another SACM namespace is read tolerantly since,
+/// The refused set of `Unread::tolerant()`: an encoding, a root of SACM 2.4
+/// (slice 0072) or a later revision (slice 0133; a root in another SACM namespace is read tolerantly since,
 /// LIB-COMPAT-004) and an `XMI` element outside XMI 2.5.1 are `Unsupported`
 /// in both modes, with the same refusal. An XMI-namespace document element
 /// is `InvalidRoot` since slice 0073a (SACM23-XMI-019, ADR 0042 D4).
@@ -503,6 +522,24 @@ fn lib_api_011_the_refused_entries_are_unsupported_in_both_modes() {
             format!(
                 "<sacm:ArgumentPackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20260504\" \
                  xmlns:xmi=\"{XMI_NS}\" xmi:id=\"p\"><name content=\"p\"/></sacm:ArgumentPackage>"
+            )
+            .into_bytes(),
+            LIMIT.to_owned(),
+        ),
+        (
+            "Sacm24: a root in a later SACM revision's namespace",
+            format!(
+                "<sacm:ArgumentPackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20260901\" \
+                 xmlns:xmi=\"{XMI_NS}\" xmi:id=\"p\"><name content=\"p\"/></sacm:ArgumentPackage>"
+            )
+            .into_bytes(),
+            LIMIT.to_owned(),
+        ),
+        (
+            "XmlnsAttribute: an attribute named p:xmlns",
+            format!(
+                "<sacm:ArgumentPackage{NS} xmi:id=\"p\" p:xmlns=\"v\">\
+                 <name content=\"p\"/></sacm:ArgumentPackage>"
             )
             .into_bytes(),
             LIMIT.to_owned(),

@@ -1,6 +1,6 @@
 //! The input layer of the XMI reader: bytes to a well-formed XML tree, or a
 //! refusal (LIB-SEC-001, LIB-SEC-002, LIB-SEC-005, LIB-SEC-006, LIB-SEC-008,
-//! LIB-API-009, SACM23-XMI-018; ADR 0005, ADR 0015, ADR 0016).
+//! LIB-SEC-032, LIB-API-009, SACM23-XMI-018; ADR 0005, ADR 0015, ADR 0016).
 //!
 //! [`read`](super::read) first refuses input longer than its size limit, on
 //! the bytes (LIB-SEC-003). Then the steps here run in this order:
@@ -24,7 +24,9 @@
 //!    roxmltree then parses with DTDs refused and the node limit: a DOCTYPE is
 //!    `Doctype`, the node limit `LimitExceeded`, and any other error is `Malformed`.
 //! 7. A construct that some supported roxmltree accepts but XML 1.0 or Namespaces 1.0
-//!    make a fatal error is `Malformed`; the second table lists them.
+//!    make a fatal error is `Malformed`; the second table lists them. The same scan
+//!    refuses an attribute named `p:xmlns`, which is well-formed, as `Unsupported`:
+//!    roxmltree takes it for a declaration and drops it (LIB-SEC-032).
 //!
 //! Steps 6 and 7 are ordered by position (ADR 0005 amendment 2): when roxmltree refuses
 //! the text, a construct of step 7 before its error is reported instead, or the DOCTYPE
@@ -40,7 +42,7 @@
 //! | none or UTF-8 | other than `ISO-8859-1`, UTF-8 and ASCII | `Unsupported` |
 //! | UTF-16 | other than UTF-16, UTF-16LE or UTF-16BE | `Malformed` |
 //!
-//! What step 7 refuses:
+//! What step 7 refuses as `Malformed`:
 //!
 //! | Construct | Detail |
 //! |---|---|
@@ -76,7 +78,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 use crate::diagnostic::template::{self, Template};
-use crate::diagnostic::{Argument, Details, SourceLocation};
+use crate::diagnostic::{Argument, Code, Details, SourceLocation};
 
 use super::refusal::{Unread, unsupported, unsupported_at};
 use super::{Limit, Limits, ReadError, limits};
@@ -287,23 +289,35 @@ pub(super) fn parse<'t>(
 }
 
 /// The first construct of [`check_unrepaired`] in `text`, if it is reported
-/// instead of `error`, roxmltree's for `parsed`: it comes before the error,
-/// or at the same offset, unless the error is one every roxmltree version
-/// reports alike. A DOCTYPE and a limit have no offset, and are always kept.
+/// instead of `error`, roxmltree's for `parsed`: it comes before the error, or
+/// at the same offset by the rule below. A DOCTYPE and a limit have no offset,
+/// and are always kept.
+///
+/// At the same offset, an attribute named `p:xmlns` is reported instead of an
+/// error roxmltree gives because it takes it for a declaration (LIB-SEC-032),
+/// and any other construct unless the error is one every roxmltree version
+/// reports alike.
 fn construct_before(text: &str, parsed: &str, error: &roxmltree::Error) -> Option<Construct> {
     use roxmltree::Error as E;
 
     let error_offset = error_offset(parsed, error)?;
     let construct = check_unrepaired(text).err()?;
-    let kept_at_a_tie = matches!(
-        error,
-        E::UnexpectedDeclaration(_)
-            | E::InvalidXmlPrefixUri(_)
-            | E::UnexpectedXmlUri(_)
-            | E::UnexpectedXmlnsUri(_)
-    );
+    let wins_a_tie = if construct.is_xmlns_attribute() {
+        matches!(
+            error,
+            E::UnexpectedXmlUri(_) | E::UnexpectedXmlnsUri(_) | E::DuplicatedNamespace(..)
+        )
+    } else {
+        !matches!(
+            error,
+            E::UnexpectedDeclaration(_)
+                | E::InvalidXmlPrefixUri(_)
+                | E::UnexpectedXmlUri(_)
+                | E::UnexpectedXmlnsUri(_)
+        )
+    };
     let reported =
-        construct.offset < error_offset || (construct.offset == error_offset && !kept_at_a_tie);
+        construct.offset < error_offset || (construct.offset == error_offset && wins_a_tie);
     reported.then_some(construct)
 }
 
@@ -700,9 +714,20 @@ struct Construct {
 }
 
 impl Construct {
-    /// The `Malformed` refusal of this construct of `text`.
+    /// Whether it is an attribute named `p:xmlns`, the one construct that is
+    /// no XML error (LIB-SEC-032).
+    fn is_xmlns_attribute(&self) -> bool {
+        self.reason.code() == Code::PARSER_LIMIT
+    }
+
+    /// The refusal of this construct of `text`: `Unsupported` for an attribute
+    /// named `p:xmlns`, and `Malformed` for every other.
     fn refusal(self, text: &str) -> ReadError {
-        malformed(text, self.offset, self.reason)
+        if self.is_xmlns_attribute() {
+            unsupported(text, self.offset, Unread::XmlnsAttribute, self.reason)
+        } else {
+            malformed(text, self.offset, self.reason)
+        }
     }
 }
 
@@ -745,7 +770,9 @@ pub(super) fn attribute_written<'t>(
         .unwrap_or(attribute.name())
 }
 
-/// Finds the first construct in `text` that XML 1.0 or Namespaces 1.0 make a
+/// Finds the first construct in `text` that is an attribute with the local name
+/// `xmlns` and a prefix other than `xmlns`, which roxmltree drops
+/// (LIB-SEC-032), or that XML 1.0 or Namespaces 1.0 make a
 /// fatal error but some supported roxmltree lets through (LIB-SEC-005,
 /// LIB-SEC-006; 0.21.3 finds some of them itself):
 /// a character reference to a surrogate or above U+10FFFF, a declaration of
@@ -926,6 +953,18 @@ fn start_tag(text: &str, offset: usize) -> Result<Option<usize>, Construct> {
             return Err(Construct {
                 offset: offset + index,
                 reason: details(&template::XML_001_XMLNS_PREFIX_DECLARED, Vec::new()),
+            });
+        }
+        // Namespaces 1.0 §3: only `xmlns` and `xmlns:p` are declarations, but
+        // roxmltree takes every name with the local part `xmlns` for one, and
+        // drops the attribute. The prefix is neither empty nor `xmlns` here.
+        if name
+            .split_once(':')
+            .is_some_and(|(_, local)| local == "xmlns")
+        {
+            return Err(Construct {
+                offset: offset + index,
+                reason: details_of(&template::SEC_002_XMLNS_ATTRIBUTE, "attribute", name),
             });
         }
         // XML 1.0 §3.1 Unique Att Spec: roxmltree refuses a repeated `xmlns:p`,
@@ -1659,7 +1698,6 @@ mod tests {
             "<r xmlns:xmlnsx='urn:x'/>",
             "<r xmlns:xmlfoo='urn:x'/>",
             "<r xmlns:xml='http://www.w3.org/XML/1998/namespace'/>",
-            "<r xmlns='urn:x' p:xmlns='1' xmlns:p='urn:p'/>",
             "<!-- <r xmlns:xmlns='x'/> --><r/>",
             "<r><![CDATA[<c xmlns:xmlns='x'/>]]></r>",
             "<r><?pi xmlns:xmlns='x'?></r>",
@@ -1672,6 +1710,103 @@ mod tests {
             at("<r :xmlns='x' xmlns:xmlns='y'/>"),
             Err(SourceLocation::at(1, 4))
         );
+    }
+
+    /// The template and location of [`parse`]'s refusal of `text`, if any.
+    fn parsed(text: &str) -> Result<(), (&'static str, Option<SourceLocation>)> {
+        match super::parse(text, text, &Limits::default()) {
+            Ok(_) => Ok(()),
+            Err(error) => Err((error.template(), error.location())),
+        }
+    }
+
+    #[test]
+    fn check_unrepaired_refuses_an_attribute_named_xmlns_with_a_prefix() {
+        // At its name, and after the two checks of a name that come first.
+        for (input, column, template) in [
+            (
+                "<r xmlns='urn:x' p:xmlns='1' xmlns:p='urn:p'/>",
+                18,
+                "SACM-SEC-002/xmlns-attribute",
+            ),
+            ("<r p:xmlns=''/>", 4, "SACM-SEC-002/xmlns-attribute"),
+            ("<r :xmlns='x'/>", 4, "SACM-XML-001/empty-prefix"),
+            (
+                "<r xmlns:xmlns='x'/>",
+                4,
+                "SACM-XML-001/xmlns-prefix-declared",
+            ),
+        ] {
+            assert_eq!(
+                check(input).map_err(|error| (error.template(), error.location())),
+                Err((template, SourceLocation::at(1, column))),
+                "{input:?}"
+            );
+        }
+        // Only the whole local name.
+        for input in ["<r p:xmlnsx='1'/>", "<r p:XMLNS='1'/>", "<r p:axmlns='1'/>"] {
+            assert_eq!(at(input), Ok(()), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn a_doctype_and_a_limit_are_kept_over_a_construct_at_the_start() {
+        use roxmltree::Error as E;
+
+        // roxmltree gives these errors the stand-in position 1:1, where this
+        // text has a construct.
+        let text = "<?XML x?><r/>";
+        assert_eq!(at(text), Err(SourceLocation::at(1, 1)));
+        for error in [
+            E::DtdDetected,
+            E::NodesLimitReached,
+            E::AttributesLimitReached,
+            E::NamespacesLimitReached,
+        ] {
+            assert_eq!(error_offset(text, &error), None, "{error:?}");
+            assert!(construct_before(text, text, &error).is_none(), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn parse_orders_a_construct_and_a_parser_error_at_one_offset() {
+        let xml = "http://www.w3.org/XML/1998/namespace";
+        let xmlns = "http://www.w3.org/2000/xmlns/";
+        let attribute = "SACM-SEC-002/xmlns-attribute";
+        for (input, column, template) in [
+            // `p:xmlns` over what roxmltree refuses it for as a declaration.
+            (format!("<r p:xmlns='{xml}'/>"), 4, attribute),
+            (format!("<r p:xmlns='{xmlns}'/>"), 4, attribute),
+            ("<r xmlns='u' p:xmlns='v'/>".to_owned(), 14, attribute),
+            // But not over an error of the text itself.
+            (
+                "<r a='1'p:xmlns='v'/>".to_owned(),
+                9,
+                "SACM-XML-001/unexpected-character",
+            ),
+            (
+                "<r 1p:xmlns='v'/>".to_owned(),
+                4,
+                "SACM-XML-001/invalid-name",
+            ),
+            // Another construct yields to a binding every version refuses.
+            (
+                format!("<r xmlns='u' xmlns='{xml}'/>"),
+                14,
+                "SACM-XML-001/xml-uri-prefix",
+            ),
+            (
+                format!("<r xmlns='u' xmlns='{xmlns}'/>"),
+                14,
+                "SACM-XML-001/xmlns-uri",
+            ),
+        ] {
+            assert_eq!(
+                parsed(&input),
+                Err((template, SourceLocation::at(1, column))),
+                "{input:?}"
+            );
+        }
     }
 
     #[test]

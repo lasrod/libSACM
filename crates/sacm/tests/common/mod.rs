@@ -14,10 +14,12 @@
 /// LIB-COMPAT-002 reads it in tolerant mode)`, SACM-XMI-015, a name in the
 /// XMI namespace EMF writes (ADR 0044 D1); SACM-XMI-003 for `(a defect in
 /// the input)`; and, for `(a limit of this version)`, SACM-XMI-008 for a
-/// SACM 2.4 root, whose reason names LIB-COMPAT-018, SACM-XMI-015 for an
+/// SACM 2.4 root, whose reason names LIB-COMPAT-018, and for a later
+/// revision's, whose reason says it is not read as SACM 2.3, SACM-XMI-015 for an
 /// `XMI` element in another namespace, whose reason says it is not read as
-/// the XMI element, SACM-SEC-002 for a parser capacity limit and
-/// SACM-XML-002 for an encoding.
+/// the XMI element, SACM-SEC-002 for a parser capacity limit and for an
+/// attribute the parser takes for a namespace declaration, and SACM-XML-002
+/// for an encoding.
 ///
 /// # Panics
 ///
@@ -35,11 +37,15 @@ pub(crate) fn unsupported_code(text: &str) -> &'static str {
         "SACM-XMI-015"
     } else if text.ends_with("(a defect in the input)") {
         "SACM-XMI-003"
-    } else if text.ends_with("until LIB-COMPAT-018 decides how (a limit of this version)") {
+    } else if text.ends_with("until LIB-COMPAT-018 decides how (a limit of this version)")
+        || text.ends_with("so it is not read as SACM 2.3 (a limit of this version)")
+    {
         "SACM-XMI-008"
     } else if text.ends_with("so it is not read as the XMI element (a limit of this version)") {
         "SACM-XMI-015"
-    } else if text.ends_with("than the parser can hold (a limit of this version)") {
+    } else if text.ends_with("than the parser can hold (a limit of this version)")
+        || text.ends_with("takes for a namespace declaration (a limit of this version)")
+    {
         "SACM-SEC-002"
     } else if text.ends_with("(a limit of this version)") {
         "SACM-XML-002"

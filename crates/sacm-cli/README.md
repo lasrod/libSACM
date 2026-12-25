@@ -65,8 +65,9 @@ case.sacm.xmi: invalid (1 error, 0 warnings, 0 info)
   `(a limit of this version)` means the check could not confirm the file, not that the
   file breaks SACM 2.3.
 - **`--tolerant` still refuses** (exit 2) a DOCTYPE, malformed XML, a root outside SACM or
-  in SACM 2.4, an XMI element in an XMI namespace it does not read, a repeated `xmi:id`,
-  an encoding it cannot decode and input over the read limits.
+  in SACM 2.4 or later, an XMI element in an XMI namespace it does not read, a repeated
+  `xmi:id`, an encoding it cannot decode, an attribute named `p:xmlns` and input over the
+  read limits.
 - **Both flags together** are a usage error.
 
 ### JSON output
