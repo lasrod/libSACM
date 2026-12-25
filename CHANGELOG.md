@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-26
+
 ### Changed
 
 - An input with two XML errors usually reports the earlier one. Before, an error the XML
