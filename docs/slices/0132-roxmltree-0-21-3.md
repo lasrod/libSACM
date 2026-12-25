@@ -2,7 +2,7 @@
 slice: 0132
 name: roxmltree-0-21-3
 state: in-progress
-step: implementation
+step: verify
 rows: [LIB-SEC-005, LIB-SEC-008]
 mode: pr
 ---
@@ -49,3 +49,6 @@ ours. The maintainer accepted that on 2026-12-25.
 - 2026-12-25 lead: `lib_sec_005_a_doctype_comes_before_an_earlier_parser_error_in_the_prolog`
   (step 1) is dropped: the rule was narrowed, so a parser error before a DOCTYPE stays
   reported, as in 0.7.3.
+- 2026-12-25 build step 2: implemented; tests pass with both versions; hand mutants killed. The builder
+  also made the checks linear on text the parser refuses, where they now run too.
+- 2026-12-25 lead: `main` merged (Rust 1.101 lints, #192); one triage row re-quoted.
