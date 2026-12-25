@@ -1364,6 +1364,25 @@ mod tests {
     }
 
     #[test]
+    fn a_doctype_and_a_limit_are_kept_over_a_construct_at_the_start() {
+        use roxmltree::Error as E;
+
+        // roxmltree gives these errors the stand-in position 1:1, where this
+        // text has a construct.
+        let text = "<?XML x?><r/>";
+        assert_eq!(at(text), Err(SourceLocation::at(1, 1)));
+        for error in [
+            E::DtdDetected,
+            E::NodesLimitReached,
+            E::AttributesLimitReached,
+            E::NamespacesLimitReached,
+        ] {
+            assert_eq!(error_offset(text, &error), None, "{error:?}");
+            assert!(construct_before(text, text, &error).is_none(), "{error:?}");
+        }
+    }
+
+    #[test]
     fn utf16_and_ucs4_are_recognised_with_and_without_a_bom() {
         let with_bom: [(&[u8], Bom); 6] = [
             (b"\x00\x00\xFE\xFF", Bom::Other("UTF-32 (big-endian)")),
