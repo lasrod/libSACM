@@ -227,6 +227,10 @@ impl Limits {
     /// - **Raise it only for trusted input.** The parser compares each attribute
     ///   of an element with the earlier ones, so an element's read time grows
     ///   with the square of its attributes.
+    /// - **Above 65,535,** the parser's own capacity may apply: roxmltree 0.21.3
+    ///   and later refuse an element with more attributes, which is
+    ///   [`ReadError::Unsupported`](super::ReadError::Unsupported)
+    ///   (SACM-SEC-002).
     ///
     /// # Examples
     ///

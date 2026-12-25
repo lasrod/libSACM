@@ -188,7 +188,7 @@ use std::rc::Rc;
 
 use roxmltree::{Attribute, Node};
 
-use super::input::{Locator, is_xml_space, locate};
+use super::input::{Locator, attribute_spans, attribute_written, is_xml_space, locate};
 use super::limits::{Budget, Places, exceeded};
 use super::namespaces::{
     self, Classes, EMF_XMI_NS, RootNamespace, SACM_NS, SACM_PREFIX, Types, XMI_NS, XMI_PREFIX,
@@ -1544,7 +1544,7 @@ impl Findings<'_, '_> {
         diagnostic: Diagnostic,
         attribute: &Attribute<'_, '_>,
     ) -> Result<(), ReadError> {
-        self.push_at(diagnostic, attribute.range_qname().start)
+        self.push_at(diagnostic, attribute.range().start)
     }
 
     /// Adds `diagnostic`, to be located at byte `offset` of the text, after
@@ -1707,7 +1707,7 @@ fn id_tokens(value: &str) -> impl Iterator<Item = &str> {
 /// space, a CRLF counting once, for a space. `None` when that does not give
 /// the tokens of the parsed value, which no well-formed input causes.
 fn token_starts(text: &str, attribute: &Attribute<'_, '_>) -> Option<Vec<usize>> {
-    let range = attribute.range_value();
+    let range = attribute_spans(text, attribute)?.value;
     let raw = text.get(range.clone())?;
     let mut starts = Vec::new();
     let mut token = String::new();
@@ -1877,11 +1877,8 @@ fn emf_name(text: &str, element: Node<'_, '_>) -> Option<(usize, String)> {
             .attributes()
             .find(|attribute| attribute.namespace() == Some(EMF_XMI_NS))
         {
-            let written = text
-                .get(attribute.range_qname())
-                .unwrap_or(attribute.name())
-                .to_owned();
-            return Some((attribute.range_qname().start, written));
+            let written = attribute_written(text, &attribute).to_owned();
+            return Some((attribute.range().start, written));
         }
     }
     None
@@ -2043,7 +2040,7 @@ fn read_wrapper<'a>(
             metadata.take_metadata_attribute(found, wrapper, &attribute)?;
             continue;
         }
-        let at = attribute.range_qname().start;
+        let at = attribute.range().start;
         let arguments = attribute_arguments(text, &attribute, &name);
         let keep = found.refuse_or_keep_in_document(
             at,
@@ -2281,7 +2278,7 @@ impl<H: Holder> Kept<H> {
         binds_value: bool,
     ) -> Result<Option<Keep>, ReadError> {
         let text = found.text;
-        let at = attribute.range_qname().start;
+        let at = attribute.range().start;
         let (mut attr, mut kept) = preserve::attr(text, attribute);
         let bindings = self.namespaces.len();
         let mut renamed = None;
@@ -2590,7 +2587,7 @@ impl<H: Holder> Kept<H> {
         node: Node<'a, '_>,
         attribute: &Attribute<'a, '_>,
     ) -> Result<(), ReadError> {
-        let at = attribute.range_qname().start;
+        let at = attribute.range().start;
         if attribute.namespace() == Some(EMF_XMI_NS) {
             let (mut attr, mut kept) = preserve::attr(found.text, attribute);
             attr.name.namespace = Some(XMI_NS.to_owned());
@@ -2669,7 +2666,7 @@ impl Kept<ElementHolder> {
                 attribute_written(found.text, attribute),
             )];
             found.unknown(
-                attribute.range_qname().start,
+                attribute.range().start,
                 &template::XMI_003_ATTRIBUTE_KEPT,
                 arguments,
                 &self.holder,
@@ -3184,7 +3181,7 @@ impl Pending {
                 (is_unqualified(&attribute, property)
                     || (attribute.namespace().is_none()
                         && spelled_end(self.kind, attribute.name()) == Some(end)))
-                    && !self.kept.holds(attribute.range_qname().start)
+                    && !self.kept.holds(attribute.range().start)
             });
             if !end.is_many() || in_attribute {
                 let at = node.range().start;
@@ -3259,7 +3256,7 @@ impl Pending {
         let Err(earlier) = self.shorthand.read_attribute(text, attribute) else {
             return Ok(());
         };
-        let at = attribute.range_qname().start;
+        let at = attribute.range().start;
         let property = "content.value.content";
         let (id, kind) = (&self.id, self.kind);
         let mut kept = fault(repeat_or_refuse(found.mode, at, id, property, || {
@@ -3270,7 +3267,7 @@ impl Pending {
             keep.template = &template::MULT_001_REPEAT_ATTRIBUTE_KEPT;
             let first = node
                 .attributes()
-                .find(|given| given.range_qname().start == earlier);
+                .find(|given| given.range().start == earlier);
             if let Some(first) = first {
                 self.kept
                     .take_attribute(found, node, &first, earlier, true)?;
@@ -3290,7 +3287,7 @@ impl Pending {
     ) -> Result<(), ReadError> {
         let shape = named(self.kind, self.id.as_str());
         found.legacy_shape(
-            attribute.range_qname().start,
+            attribute.range().start,
             &self.id,
             Shape::KeyAttribute,
             shape,
@@ -3318,7 +3315,7 @@ impl Pending {
             Fault::Refused(error) => Err(error),
             Fault::Keep(keep) => self.kept.keep_attribute(found, node, attribute, keep),
             Fault::Defect => {
-                let at = attribute.range_qname().start;
+                let at = attribute.range().start;
                 self.kept.preserve_attribute(found, node, attribute, at)
             }
         }
@@ -3343,7 +3340,7 @@ impl Pending {
         };
         self.strings
             .push((StringAttribute::Date, Some(attribute.value().to_owned())));
-        found.occurence(attribute.range_qname().start, &self.id, revision)?;
+        found.occurence(attribute.range().start, &self.id, revision)?;
         Ok(true)
     }
 
@@ -3366,7 +3363,7 @@ impl Pending {
         if attribute.namespace().is_some() {
             return Ok(false);
         }
-        let at = attribute.range_qname().start;
+        let at = attribute.range().start;
         let (spelling, resolved) = if spelled_string(self.kind, attribute.name()).is_some() {
             (Spelling::Date, StringAttribute::Date.name())
         } else if spelled_end(self.kind, attribute.name()).is_some() {
@@ -3461,7 +3458,7 @@ impl StartTag {
         if attribute.namespace().is_some() {
             return Ok(Given::Other);
         }
-        let at = attribute.range_qname().start;
+        let at = attribute.range().start;
         let local = attribute.name();
         if let Some(flag) = flag_named(kind, local) {
             let value = parse_flag(found, attribute.value(), at, id, flag);
@@ -3488,7 +3485,7 @@ impl StartTag {
         id: &ElementId,
     ) -> Result<Given, Fault> {
         let text = found.text;
-        let at = attribute.range_qname().start;
+        let at = attribute.range().start;
         let local = attribute.name();
         let value = attribute.value();
         let count = id_tokens(value).count();
@@ -3578,7 +3575,7 @@ impl Shorthand {
     /// Returns the byte offset of an earlier attribute that gave the content,
     /// if this one gives it again.
     fn read_attribute(&mut self, text: &str, attribute: &Attribute<'_, '_>) -> Result<(), usize> {
-        let at = attribute.range_qname().start;
+        let at = attribute.range().start;
         let value = attribute.value().to_owned();
         if attribute.name() == "lang" {
             self.lang = Some(value);
@@ -4462,7 +4459,7 @@ impl Pending {
 fn href_at(node: Node<'_, '_>) -> Option<usize> {
     node.attributes()
         .find(|attribute| is_unqualified(attribute, "href"))
-        .map(|attribute| attribute.range_qname().start)
+        .map(|attribute| attribute.range().start)
 }
 
 /// The root index and the steps of `token`, an EMF fragment path in EMF's
@@ -5322,7 +5319,7 @@ fn root_start<'a>(found: &mut Findings<'_, 'a>, root: Node<'a, '_>) -> Result<Pe
         }
         element
             .kept
-            .preserve_attribute(found, root, &attribute, attribute.range_qname().start)?;
+            .preserve_attribute(found, root, &attribute, attribute.range().start)?;
     }
     element.flags = start.flags;
     element.references = start.references;
@@ -5449,7 +5446,7 @@ fn child_start<'a>(
             element.has_gid = true;
             continue;
         }
-        let at = attribute.range_qname().start;
+        let at = attribute.range().start;
         if is_assertion && is_unqualified(&attribute, DECLARATION) {
             // One that is no literal is kept in tolerant mode, and the
             // Assertion holds the default (ADR 0035).
@@ -5538,7 +5535,7 @@ fn read_name_attribute(
     id: &ElementId,
 ) -> Result<LangString, ReadError> {
     found.legacy_shape(
-        attribute.range_qname().start,
+        attribute.range().start,
         id,
         Shape::NameAttribute,
         named(kind, id.as_str()),
@@ -6288,7 +6285,7 @@ fn read_value_element(
         if is_xsi_nil(&attribute) {
             nil = parse_nil(found, &attribute, owner)?;
         } else if takes_lang && is_unqualified(&attribute, "lang") {
-            let at = attribute.range_qname().start;
+            let at = attribute.range().start;
             lang = Some((attribute.value().to_owned(), at));
         } else {
             return Err(Fault::Defect);
@@ -6328,7 +6325,7 @@ fn parse_nil(
         _ => Err(literal_fault(
             found.text,
             found.mode,
-            attribute.range_qname().start,
+            attribute.range().start,
             owner,
             "xsi:nil",
             attribute.value(),
@@ -6377,7 +6374,7 @@ fn repeated_value(
     let attribute = holder
         .attributes()
         .find(|attribute| is_unqualified(attribute, local))
-        .map(|attribute| attribute.range_qname().start)
+        .map(|attribute| attribute.range().start)
         .filter(|&at| !kept.holds(at));
     let elements = holder
         .children()
@@ -6441,7 +6438,7 @@ fn repeated_field(
         .attributes()
         .find(|attribute| is_unqualified(attribute, field))
     {
-        offsets.push(attribute.range_qname().start);
+        offsets.push(attribute.range().start);
     }
     let mut has_text = false;
     for child in holder.children() {
@@ -6459,7 +6456,7 @@ fn repeated_field(
             .find(|attribute| is_unqualified(attribute, "lang"))
             .filter(|_| is_name && field == "lang" && is_value_element(child, "content"));
         if let Some(attribute) = lang_on_content {
-            offsets.push(attribute.range_qname().start);
+            offsets.push(attribute.range().start);
         } else if is_value_element(child, field)
             || (is_name && is_value_element(child, "value") && gives_field(text, child, field))
         {
@@ -6762,7 +6759,7 @@ fn read_lang_string<'a>(
                 expression = Some(Link::Id(read_expression_attribute(
                     found, node, &attribute, owner, kind, property,
                 )?));
-                path_at = Some(attribute.range_qname().start);
+                path_at = Some(attribute.range().start);
                 Ok(())
             }
             _ if is_xsi_type(&attribute) => {
@@ -6915,7 +6912,7 @@ fn read_expression_attribute(
     let second = offsets
         .get(1)
         .copied()
-        .unwrap_or_else(|| attribute.range_qname().start);
+        .unwrap_or_else(|| attribute.range().start);
     let property = format!("{property}.expression");
     Err(fault(repeat_or_refuse(
         found.mode,
@@ -6966,7 +6963,7 @@ fn expression_occurrences(text: &str, node: Node<'_, '_>) -> Vec<usize> {
         .attributes()
         .find(|attribute| is_unqualified(attribute, "expression"))
     {
-        let at = attribute.range_qname().start;
+        let at = attribute.range().start;
         let count = id_tokens(attribute.value()).count();
         if count > 1 {
             offsets.extend(
@@ -7146,7 +7143,7 @@ fn xmi_attribute<'a, 'i>(node: Node<'a, 'i>, local: &str) -> Option<Attribute<'a
 fn reads_xmi(node: Node<'_, '_>, attribute: &Attribute<'_, '_>, local: &str) -> bool {
     is_xmi(attribute, local)
         && xmi_attribute(node, local)
-            .is_some_and(|read| read.range_qname() == attribute.range_qname())
+            .is_some_and(|read| read.range().start == attribute.range().start)
 }
 
 /// Whether `attribute` of a root or of the XMI element is an `xmi:version`
@@ -7350,7 +7347,7 @@ fn declared_subclass(
     }
     let kind = *found.subclasses.get(namespace)?.get(local)?;
     Some(Declared {
-        at: attribute.range_qname().start,
+        at: attribute.range().start,
         written: value.to_owned(),
         prefix: prefix.map(str::to_owned),
         namespace: namespace.to_owned(),
@@ -7408,12 +7405,6 @@ fn string_attribute_named(kind: ElementKind, local: &str) -> Option<StringAttrib
     StringAttribute::ALL
         .into_iter()
         .find(|attribute| attribute.name() == local && attribute.is_held_by(kind))
-}
-
-/// The name of `attribute` as written: `prefix:local`, or `local`.
-fn attribute_written<'t>(text: &'t str, attribute: &Attribute<'t, '_>) -> &'t str {
-    text.get(attribute.range_qname())
-        .unwrap_or(attribute.name())
 }
 
 /// The arguments of the refusal of `attribute` of the element written as

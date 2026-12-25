@@ -13,6 +13,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- An input with two XML errors usually reports the earlier one. Before, an error the XML
+  parser finds hid an earlier one that only `sacm` checks for. The `xmi::read` docs give the
+  exact order [LIB-SEC-005, LIB-SEC-008].
+- `Cargo.lock` now holds roxmltree 0.21.3, so `cargo install sacm-cli --locked` uses it. Known
+  issue: with 0.21.3, a start tag with an attribute named `p:xmlns` beside `xmlns`, or beside
+  another such attribute, is refused as malformed, though it is valid XML. With 0.21.2 it is
+  read, but the attribute is lost without a diagnostic, as a single `p:xmlns` is with both
+  versions. An install without `--locked` may already use 0.21.3 [LIB-SEC-032].
+
+### Fixed
+
+- A valid file with a tab or line break after `<?xml` is read with roxmltree 0.21.3 too, as
+  with 0.21.2 [LIB-SEC-005, LIB-SEC-008].
+- With roxmltree 0.21.2, the ids of a reference attribute with 255 or more white-space
+  characters around its `=` had the wrong column, and a foreign attribute whose name is longer than
+  65,535 bytes could lose its prefix, and was cut short in diagnostics [LIB-SEC-005].
+
 ## [0.7.3] - 2026-12-13
 
 ### Added

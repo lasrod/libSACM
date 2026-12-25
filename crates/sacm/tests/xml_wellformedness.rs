@@ -6,6 +6,10 @@
 //! (LIB-SEC-006 items 8-10), and a namespace declaration repeated in one
 //! start tag (LIB-SEC-008).
 //!
+//! roxmltree 0.21.3 finds some of these errors itself, and refuses an XML
+//! declaration with a tab or line break after `<?xml`. Every test holds with
+//! 0.21.2 and 0.21.3 (slice 0132).
+//!
 //! Every input is an inline byte string. Most put a readable root after the
 //! construct under test, so an input that is not refused reads `Ok`, and one
 //! that is refused cannot be refused for its root instead.
@@ -26,7 +30,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use sacm::diagnostic::{Code, SourceLocation};
+use sacm::diagnostic::{Code, Diagnostic, SourceLocation};
 use sacm::model::{ElementId, SacmElement};
 use sacm::xmi::{self, Limit, Limits, Mode, ReadError, ReadOptions, ReadOutput};
 
@@ -543,17 +547,799 @@ fn lib_sec_005_a_doctype_comes_before_the_reference_prefix_and_pi_checks() {
     }
 }
 
+/// A construct that LIB-SEC-005 or LIB-SEC-006 refuses, as element content.
+struct Construct {
+    text: &'static str,
+    /// The part of `text` the refusal is located at.
+    at: &'static str,
+    template: &'static str,
+    arguments: &'static [(&'static str, &'static str)],
+    reason: &'static str,
+}
+
+impl Construct {
+    /// The refusal of this construct, whose text starts at `line` and
+    /// `column`.
+    fn refused_at(&self, row: &str, line: u32, column: u32) -> Expected<'static> {
+        Expected {
+            line,
+            column: column + column_of(row, self.text, self.at) - 1,
+            at: self.at,
+            template: self.template,
+            arguments: self.arguments,
+            reason: self.reason,
+            quoted: &[],
+        }
+    }
+}
+
+/// One construct or more of each kind.
+const CONSTRUCTS: [Construct; 11] = [
+    Construct {
+        text: "<?XML x?>",
+        at: "<?XML",
+        template: "SACM-XML-001/reserved-pi-target",
+        arguments: &[("target", "XML")],
+        reason: "a processing instruction has the reserved target \"XML\"",
+    },
+    Construct {
+        text: "<?xml\tx?>",
+        at: "<?xml",
+        template: "SACM-XML-001/reserved-pi-target",
+        arguments: &[("target", "xml")],
+        reason: "a processing instruction has the reserved target \"xml\"",
+    },
+    Construct {
+        text: "<?a:b x?>",
+        at: "<?a:b",
+        template: "SACM-XML-001/pi-target-colon",
+        arguments: &[("target", "a:b")],
+        reason: "the processing instruction target \"a:b\" contains a colon",
+    },
+    Construct {
+        text: "<?pi>x?>",
+        at: ">x?>",
+        template: "SACM-XML-001/pi-target-end",
+        arguments: &[("target", "pi")],
+        reason: "the processing instruction target \"pi\" is not followed by white space or \"?>\"",
+    },
+    Construct {
+        text: "<c a=\"&#xD800;\"/>",
+        at: "&#xD800;",
+        template: "SACM-XML-001/reference-to-surrogate",
+        arguments: &[("reference", "&#xD800;")],
+        reason: "the character reference \"&#xD800;\" refers to a surrogate, which is not a \
+                 character",
+    },
+    Construct {
+        text: "&#x110000;",
+        at: "&#x110000;",
+        template: "SACM-XML-001/reference-above-max",
+        arguments: &[("reference", "&#x110000;")],
+        reason: "the character reference \"&#x110000;\" refers to a code point above U+10FFFF, \
+                 which is not a character",
+    },
+    Construct {
+        text: "<c xmlns:q=\"\"/>",
+        at: "xmlns:q=",
+        template: "SACM-XML-001/prefix-undeclared",
+        arguments: &[("prefix", "q")],
+        reason: "the namespace prefix \"q\" is declared with an empty value, and a prefix \
+                 cannot be undeclared",
+    },
+    Construct {
+        text: "<:c/>",
+        at: ":c",
+        template: "SACM-XML-001/empty-prefix",
+        arguments: &[("name", ":c")],
+        reason: "the name \":c\" has an empty namespace prefix",
+    },
+    Construct {
+        text: "<c></:c>",
+        at: ":c",
+        template: "SACM-XML-001/empty-prefix",
+        arguments: &[("name", ":c")],
+        reason: "the name \":c\" has an empty namespace prefix",
+    },
+    Construct {
+        text: "<c :a=\"1\"/>",
+        at: ":a=",
+        template: "SACM-XML-001/empty-prefix",
+        arguments: &[("name", ":a")],
+        reason: "the name \":a\" has an empty namespace prefix",
+    },
+    Construct {
+        text: "<c xmlns:xmlns=\"u\"/>",
+        at: "xmlns:xmlns=",
+        template: "SACM-XML-001/xmlns-prefix-declared",
+        arguments: &[],
+        reason: XMLNS_DECLARED,
+    },
+];
+
+/// The parser's refusal of the end tag of another element than the root.
+fn mismatched_end_tag(line: u32, column: u32) -> Expected<'static> {
+    Expected {
+        line,
+        column,
+        at: "</sacm:Claim>",
+        template: "SACM-XML-001/end-tag-mismatch",
+        arguments: &[
+            ("end_tag", "sacm:Claim"),
+            ("start_tag", "sacm:ArgumentPackage"),
+        ],
+        reason: "the end tag \"sacm:Claim\" does not match the start tag \"sacm:ArgumentPackage\"",
+        quoted: &[],
+    }
+}
+
+/// Parser errors for the end of a root's content, by name: each with the
+/// rest of the input.
+fn later_parser_errors() -> [(&'static str, String); 8] {
+    [
+        ("a mismatched end tag", "</sacm:Claim>".to_owned()),
+        ("an undeclared entity", format!("&foo;{ROOT_END}")),
+        (
+            "a repeated attribute",
+            format!("<d a=\"1\" a=\"2\"/>{ROOT_END}"),
+        ),
+        (
+            "a misplaced XML declaration",
+            format!("<?xml version=\"1.0\"?>{ROOT_END}"),
+        ),
+        (
+            "a DOCTYPE after the root",
+            format!("{ROOT_END}\n<!DOCTYPE r>"),
+        ),
+        // The parser finds these at the end of the input.
+        ("an unclosed root", String::new()),
+        ("an unclosed start tag", "<d a=\"1".to_owned()),
+        ("an unclosed comment", "<!-- x".to_owned()),
+    ]
+}
+
+/// Parser errors for the start of a root's content, at line 2, column 3,
+/// each with its refusal.
+fn earlier_parser_errors() -> [(&'static str, Expected<'static>); 4] {
+    let in_line_2 = |column, at, template, arguments, reason| Expected {
+        line: 2,
+        column,
+        at,
+        template,
+        arguments,
+        reason,
+        quoted: &[],
+    };
+    [
+        (
+            "<d a=\"1\" a=\"2\"/>",
+            in_line_2(
+                12,
+                "a=\"2\"",
+                "SACM-XML-001/duplicate-attribute",
+                &[("attribute", "a")][..],
+                "an element has the attribute \"a\" more than once",
+            ),
+        ),
+        (
+            "&foo;",
+            in_line_2(
+                3,
+                "&foo;",
+                "SACM-XML-001/unknown-entity",
+                &[("entity", "foo")],
+                "the entity \"foo\" is not declared",
+            ),
+        ),
+        (
+            "<e:d/>",
+            in_line_2(
+                4,
+                "e:d",
+                "SACM-XML-001/unknown-prefix",
+                &[("prefix", "e")],
+                "the namespace prefix \"e\" is not declared",
+            ),
+        ),
+        (
+            "<!-- a -- b -->",
+            in_line_2(
+                3,
+                "<!--",
+                "SACM-XML-001/invalid-comment",
+                &[],
+                "a comment holds \"--\" or ends with \"-\"",
+            ),
+        ),
+    ]
+}
+
 #[test]
-fn lib_sec_005_a_parser_error_comes_before_these_checks() {
+fn lib_sec_005_the_earlier_of_a_parser_error_and_these_checks_is_reported() {
     let row = "LIB-SEC-005";
-    // A mismatched end tag on line 2, after a surrogate reference and an
-    // `xml` PI on line 1: the parser's error, at the end tag, comes first.
-    let after_reference = format!("{ROOT_START} xmi:id=\"&#xD800;\">\n</sacm:Claim>");
-    assert_malformed_at(row, after_reference.as_bytes(), 2, 1);
-    let after_pi = format!("<?XML x?>{ROOT_START} xmi:id=\"p\">\n</sacm:Claim>");
-    assert_malformed_at(row, after_pi.as_bytes(), 2, 1);
-    let after_undeclaring = format!("{ROOT_START} xmlns:p=\"\" xmi:id=\"p\">\n</sacm:Claim>");
-    assert_malformed_at(row, after_undeclaring.as_bytes(), 2, 1);
+    // Each parser error is in another tag than the construct: which of two
+    // errors in one start tag is reported may depend on the parser's version.
+    let (later_errors, earlier_errors) = (later_parser_errors(), earlier_parser_errors());
+    let start = format!("{ROOT_START} xmi:id=\"p\">\n  ");
+    for construct in &CONSTRUCTS {
+        for (what, error) in &later_errors {
+            let input = format!("{start}{}\n{error}", construct.text);
+            assert_refused(
+                row,
+                &format!("{} before {what}", construct.text),
+                &input,
+                &construct.refused_at(row, 2, 3),
+            );
+        }
+        for (error, expected) in &earlier_errors {
+            let input = format!("{start}{error}\n  {}\n{ROOT_END}", construct.text);
+            assert_refused(
+                row,
+                &format!("{error} before {}", construct.text),
+                &input,
+                expected,
+            );
+        }
+    }
+    // In the root's own start tag and in the prolog.
+    let reference = &CONSTRUCTS[4];
+    let in_root = format!("{ROOT_START}\n  a=\"&#xD800;\" xmi:id=\"p\">\n</sacm:Claim>");
+    let mut expected = reference.refused_at(row, 2, 3);
+    expected.column = 6;
+    assert_refused(row, "a reference in the root", &in_root, &expected);
+    let pi = &CONSTRUCTS[0];
+    for rest in [
+        String::new(),
+        format!("\n<!-- a -- b -->\n{ROOT}"),
+        format!("\n{ROOT_START} xmi:id=\"p\">\n</sacm:Claim>"),
+    ] {
+        let input = format!("{}{rest}", pi.text);
+        assert_refused(
+            row,
+            "an `xml` PI in the prolog",
+            &input,
+            &pi.refused_at(row, 1, 1),
+        );
+    }
+    // A construct that ends the root's content after the parser's error.
+    let after_end = format!("{ROOT_START} xmi:id=\"p\">\n</sacm:Claim>\n<?XML x?>");
+    assert_refused(
+        row,
+        "an `xml` PI after a mismatched end tag",
+        &after_end,
+        &mismatched_end_tag(2, 1),
+    );
+    assert_a_doctype_wins_over_a_parser_error_only_after_a_construct(row);
+}
+
+/// Asserts that the parser's error in the prolog, a comment that holds `--`,
+/// is reported before a DOCTYPE after it, and that the DOCTYPE is when one of
+/// these checks' constructs comes before both.
+fn assert_a_doctype_wins_over_a_parser_error_only_after_a_construct(row: &str) {
+    let rest = format!("<!-- a -- b -->\n<!DOCTYPE r>\n{ROOT}");
+    let [.., (_, mut comment)] = earlier_parser_errors();
+    (comment.line, comment.column) = (1, 1);
+    assert_refused(row, "a bad comment before a DOCTYPE", &rest, &comment);
+    for construct in &CONSTRUCTS[..4] {
+        // After a line end, `<?xml\tx?>` is not the XML declaration.
+        let input = format!("\n{}\n{rest}", construct.text);
+        for mode in BOTH_MODES {
+            let options = ReadOptions::default().with_mode(mode);
+            let result = read_with(row, input.as_bytes(), options);
+            let Err(error @ ReadError::Doctype { .. }) = result else {
+                panic!("{row}: {mode:?}: {input:?} is not Doctype: {result:?}");
+            };
+            assert_eq!(
+                (error.template(), error.location()),
+                ("SACM-SEC-001/doctype", Some(loc(row, 4, 1))),
+                "{row}: {mode:?}: template() and location() of {error}"
+            );
+        }
+    }
+}
+
+/// A refusal by the parser itself, with no arguments, at `line` and `column`,
+/// where the input has `at`.
+fn parsers_own<'a>(
+    line: u32,
+    column: u32,
+    at: &'a str,
+    template: &'a str,
+    reason: &'a str,
+) -> Expected<'a> {
+    Expected {
+        line,
+        column,
+        at,
+        template,
+        arguments: &[],
+        reason,
+        quoted: &[],
+    }
+}
+
+#[test]
+fn lib_sec_005_a_pi_without_a_target_keeps_the_parsers_refusal() {
+    let row = "LIB-SEC-005";
+    // No NameStartChar (XML 1.0 [4]) after the `<?`: there is no target for
+    // these checks to name.
+    let invalid = |line, column, at| {
+        parsers_own(
+            line,
+            column,
+            at,
+            "SACM-XML-001/invalid-name",
+            "a name is not valid",
+        )
+    };
+    let start = format!("{ROOT_START} xmi:id=\"p\">\n  ");
+    for pi in ["<?+?>", "<?-a:b?>", "<?1a:b?>", "<?.xml?>", "<? xml?>"] {
+        let at = &pi["<?".len()..];
+        let in_root = format!("{start}{pi}\n{ROOT_END}");
+        assert_refused(row, pi, &in_root, &invalid(2, 5, at));
+        let in_prolog = format!("\n{pi}\n{ROOT}");
+        assert_refused(row, pi, &in_prolog, &invalid(2, 3, at));
+    }
+    // At the end of the input, where no character follows.
+    let input = format!("{start}<?");
+    let limits = Limits::default();
+    let at_the_end = invalid(2, 5, "");
+    assert_refused_bytes(row, "a final `<?`", input.as_bytes(), limits, &at_the_end);
+}
+
+#[test]
+fn lib_sec_005_an_unclosed_character_reference_keeps_the_parsers_refusal() {
+    let row = "LIB-SEC-005";
+    // Without its `;` it is no reference (XML 1.0 §4.1 [66]), so it refers to
+    // no surrogate and to nothing above U+10FFFF.
+    let start = format!("{ROOT_START} xmi:id=\"p\">\n  ");
+    for (content, column) in [
+        ("&#xD800 x", 3),
+        ("&#xD800", 3),
+        ("&#x110000<c/>", 3),
+        ("&#55296 ;", 3),
+        ("<c a=\"&#xD800 \"/>", 9),
+        ("<c a=\"&#xD800\"/>", 9),
+    ] {
+        let expected = parsers_own(
+            2,
+            column,
+            "&#",
+            "SACM-XML-001/malformed-reference",
+            "a \"&\" does not start an entity or character reference",
+        );
+        let input = format!("{start}{content}{ROOT_END}");
+        assert_refused(row, content, &input, &expected);
+    }
+}
+
+// --- LIB-SEC-005. Where an attribute's name and value stand ----------------------
+//
+// roxmltree 0.21.2 stores the length of an attribute's name in 16 bits, and
+// that of its `=` with the white space around it in 8.
+
+/// The location of byte `offset` of `input`, whose line ends are line feeds.
+fn location_at(row: &str, input: &str, offset: usize) -> SourceLocation {
+    let before = &input[..offset];
+    let line = before.matches('\n').count() + 1;
+    let column = before
+        .rsplit('\n')
+        .next()
+        .map_or(0, |last| last.chars().count())
+        + 1;
+    let (Ok(line), Ok(column)) = (u32::try_from(line), u32::try_from(column)) else {
+        panic!("{row}: setup: byte {offset} has no location");
+    };
+    loc(row, line, column)
+}
+
+#[test]
+fn lib_sec_005_ids_after_wide_white_space_around_the_equals_sign_are_located() {
+    let row = "LIB-SEC-005";
+    for space in [" ", "\t", "\n"] {
+        let wide = space.repeat(300);
+        for (what, before, after) in [
+            ("before", wide.as_str(), ""),
+            ("after", "", wide.as_str()),
+            ("on both sides of", wide.as_str(), wide.as_str()),
+        ] {
+            for quote in ['"', '\''] {
+                let what = format!("300 of {space:?} {what} the `=`, with {quote}");
+                let head = format!(
+                    "{ROOT_START} xmi:id=\"p\">\n<argumentElement xmi:type=\"sacm:AssertedInference\" \
+                     xmi:id=\"r\" reasoning{before}={after}{quote}"
+                );
+                let input = format!("{head}r1 r2{quote}/>{ROOT_END}");
+                let first = location_at(row, &input, head.len());
+                let second = location_at(row, &input, head.len() + "r1 ".len());
+                let Err(error) = read(row, input.as_bytes()) else {
+                    panic!("{row}: {what}: two ids on `reasoning` were read");
+                };
+                assert!(
+                    matches!(
+                        &error,
+                        ReadError::RepeatedValue { element, property, .. }
+                            if element.as_str() == "r" && property == "reasoning"
+                    ),
+                    "{row}: {what}: not RepeatedValue {{ r, reasoning }}: {error:?}"
+                );
+                assert_eq!(
+                    (error.code(), error.locations(), error.location()),
+                    (
+                        Code::MULTIPLICITY_VIOLATION,
+                        [first, second].as_slice(),
+                        Some(second)
+                    ),
+                    "{row}: {what}: not SACM-MULT-001 at each id"
+                );
+            }
+        }
+    }
+}
+
+/// Asserts that a tolerant read keeps the attribute `name`, whose prefix is
+/// `prefix`, of a claim, names it in full and without the white space before
+/// its `=`, and that a tolerant write writes it and its binding back.
+fn assert_attribute_kept(row: &str, what: &str, prefix: &str, name: &str) {
+    let input = format!(
+        "{ROOT_START} xmi:id=\"p\">\n<argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c\" \
+         xmlns:{prefix}=\"urn:v\" {name} = \"1\"/>{ROOT_END}"
+    );
+    let options = || ReadOptions::default().with_mode(Mode::Tolerant);
+    let read_back = |what: &str, text: &str| match read_with(row, text.as_bytes(), options()) {
+        Ok(output) => output,
+        Err(error) => panic!("{row}: {what} was refused: {:?}", error.code()),
+    };
+    let output = read_back(what, &input);
+    let kept: Vec<&Diagnostic> = output
+        .diagnostics()
+        .iter()
+        .filter(|diagnostic| diagnostic.template() == "SACM-XMI-003/attribute-kept")
+        .collect();
+    let [diagnostic] = kept.as_slice() else {
+        panic!("{row}: {what}: {} attributes were kept, not 1", kept.len());
+    };
+    let named = diagnostic
+        .arguments()
+        .iter()
+        .find(|argument| argument.name() == "attribute")
+        .and_then(|argument| argument.value().as_text());
+    // `assert!`, so that a failure does not print the names.
+    assert!(
+        named == Some(name),
+        "{row}: {what}: the diagnostic names {:?} bytes of the {} of the attribute",
+        named.map(str::len),
+        name.len()
+    );
+    let document = output.into_document();
+    let write = |document| {
+        let options = xmi::WriteOptions::default().with_mode(Mode::Tolerant);
+        match xmi::write(document, &options) {
+            Ok(text) => text,
+            Err(error) => panic!("{row}: {what} was not written: {:?}", error.code()),
+        }
+    };
+    let written = write(&document);
+    assert!(
+        written.contains(&format!(" {name}=\"1\"")),
+        "{row}: {what}: the attribute is not written under its name"
+    );
+    assert!(
+        written.contains(&format!(" xmlns:{prefix}=\"urn:v\"")),
+        "{row}: {what}: the binding of the prefix is not written"
+    );
+    let again = read_back("the output", &written).into_document();
+    assert!(
+        again == document && write(&again) == written,
+        "{row}: {what}: the output does not read to an equal document"
+    );
+}
+
+#[test]
+fn lib_sec_005_a_foreign_attribute_with_a_name_over_65535_bytes_is_kept_whole() {
+    let row = "LIB-SEC-005";
+    let long = "v".repeat(65_536);
+    assert_attribute_kept(row, "a long prefix", &long, &format!("{long}:a"));
+    assert_attribute_kept(row, "a long local name", "v", &format!("v:{long}"));
+    // Byte 65,535 of this name is inside a character.
+    let accented = "\u{E9}".repeat(40_000);
+    assert_attribute_kept(
+        row,
+        "a long local name of two-byte characters",
+        "v",
+        &format!("v:{accented}"),
+    );
+}
+
+#[test]
+fn lib_sec_005_a_refused_emf_attribute_with_a_prefix_over_65535_bytes_is_named_in_full() {
+    let row = "LIB-SEC-005";
+    let prefix = "e".repeat(65_536);
+    let head = format!("{ROOT_START} xmlns:{prefix}=\"http://www.omg.org/XMI\" xmi:id=\"p\"\n");
+    let name = format!("{prefix}:label");
+    let input = format!("{head}{name}=\"1\"/>");
+    let Err(error) = read(row, input.as_bytes()) else {
+        panic!("{row}: a strict read read an attribute in EMF's XMI namespace");
+    };
+    assert_eq!(
+        (error.template(), error.location()),
+        ("SACM-XMI-015/emf-xmi-namespace", Some(loc(row, 2, 1))),
+        "{row}: template() and location() of the refusal"
+    );
+    let named = error
+        .arguments()
+        .iter()
+        .find(|argument| argument.name() == "name")
+        .and_then(|argument| argument.value().as_text());
+    assert!(
+        named == Some(name.as_str()),
+        "{row}: the refusal names {:?} bytes of the {} of the attribute",
+        named.map(str::len),
+        name.len()
+    );
+}
+
+// --- LIB-SEC-005. A declaration with other white space after `<?xml` ------------
+//
+// XML 1.0 §2.8 [24] VersionInfo starts with S, any white space. roxmltree
+// 0.21.3 takes only a space for it. The same input with a space is the
+// reference here, which either version reads.
+
+/// White space after `<?xml`, and whether it ends a line.
+const DECLARATION_SPACES: [(&str, &str, bool); 4] = [
+    ("a tab", "\t", false),
+    ("a line feed", "\n", true),
+    ("a carriage return", "\r", true),
+    ("a carriage return and line feed", "\r\n", true),
+];
+
+/// `text` as UTF-16 with a byte order mark, big-endian if `big_endian`.
+fn utf16(text: &str, big_endian: bool) -> Vec<u8> {
+    let to_bytes = if big_endian {
+        u16::to_be_bytes
+    } else {
+        u16::to_le_bytes
+    };
+    std::iter::once(0xFEFF)
+        .chain(text.encode_utf16())
+        .flat_map(to_bytes)
+        .collect()
+}
+
+/// `text` in every encoding the test reads.
+fn encoded(text: &str) -> [(&'static str, Vec<u8>); 4] {
+    [
+        ("UTF-8", text.as_bytes().to_vec()),
+        (
+            "UTF-8 with a byte order mark",
+            format!("\u{FEFF}{text}").into_bytes(),
+        ),
+        ("UTF-16LE", utf16(text, false)),
+        ("UTF-16BE", utf16(text, true)),
+    ]
+}
+
+/// A valid declaration with `space` after its `<?xml`, then `rest`.
+fn spaced_declaration(space: &str, rest: &str) -> String {
+    format!("<?xml{space}version=\"1.0\"?>{rest}")
+}
+
+/// Where `location`, after the space of `<?xml `, is when a line end
+/// replaces that space (`ends_line`) or a tab does.
+fn relocated(row: &str, location: SourceLocation, ends_line: bool) -> SourceLocation {
+    let (line, column) = (location.line(), location.column());
+    match (ends_line, line) {
+        (false, _) => location,
+        // `<?xml ` is 6 characters, which are on the line before now.
+        (true, 1) => loc(row, 2, column - 6),
+        (true, _) => loc(row, line + 1, column),
+    }
+}
+
+/// One form of a declaration, in one encoding and mode.
+struct DeclarationForm {
+    /// The form, encoding, mode and rest of the input, for messages.
+    case: String,
+    /// Whether its white space ends a line.
+    ends_line: bool,
+    options: ReadOptions,
+    input: Vec<u8>,
+    /// The same input with a space.
+    reference: Vec<u8>,
+}
+
+/// Each form of a declaration before `rest`.
+fn declaration_forms(rest: &str) -> Vec<DeclarationForm> {
+    let mut forms = Vec::new();
+    for (what, space, ends_line) in DECLARATION_SPACES {
+        let inputs = encoded(&spaced_declaration(space, rest));
+        let references = encoded(&spaced_declaration(" ", rest));
+        for ((encoding, input), (_, reference)) in inputs.into_iter().zip(references) {
+            for mode in BOTH_MODES {
+                forms.push(DeclarationForm {
+                    case: format!("{what}, {encoding}, {mode:?}, before {rest:?}"),
+                    ends_line,
+                    options: ReadOptions::default().with_mode(mode),
+                    input: input.clone(),
+                    reference: reference.clone(),
+                });
+            }
+        }
+    }
+    forms
+}
+
+/// `diagnostics` without their locations, for comparison.
+fn without_locations(diagnostics: &[Diagnostic]) -> Vec<String> {
+    diagnostics
+        .iter()
+        .map(|d| {
+            format!(
+                "{} {:?} {} {:?} {:?} {:?} {}",
+                d.code(),
+                d.severity(),
+                d.template(),
+                d.clause(),
+                d.arguments(),
+                d.affected(),
+                d.message()
+            )
+        })
+        .collect()
+}
+
+/// Asserts that every form of a declaration before `rest` reads to the
+/// document and the diagnostics of the form with a space, which has a
+/// diagnostic at `line` and `column`, with the locations moved.
+fn assert_read_as_with_a_space(row: &str, rest: &str, line: u32, column: u32) {
+    for form in declaration_forms(rest) {
+        let DeclarationForm {
+            case,
+            ends_line,
+            options,
+            input,
+            reference,
+        } = form;
+        let wanted = read_with(row, &reference, options.clone())
+            .unwrap_or_else(|error| panic!("{row}: setup: {case}: {error}"));
+        assert!(
+            wanted
+                .diagnostics()
+                .iter()
+                .any(|d| d.location() == Some(loc(row, line, column))),
+            "{row}: setup: {case}: no diagnostic at line {line}, column {column}: {:?}",
+            wanted.diagnostics()
+        );
+        let found = read_with(row, &input, options)
+            .unwrap_or_else(|error| panic!("{row}: {case}: refused: {error}"));
+        assert!(
+            found.document() == wanted.document(),
+            "{row}: {case}: the document is not the one read with a space"
+        );
+        assert_eq!(
+            without_locations(found.diagnostics()),
+            without_locations(wanted.diagnostics()),
+            "{row}: {case}: the diagnostics"
+        );
+        let found_at: Vec<_> = found
+            .diagnostics()
+            .iter()
+            .map(Diagnostic::location)
+            .collect();
+        let wanted_at: Vec<_> = wanted
+            .diagnostics()
+            .iter()
+            .map(|d| d.location().map(|l| relocated(row, l, ends_line)))
+            .collect();
+        assert_eq!(
+            found_at, wanted_at,
+            "{row}: {case}: the locations of the diagnostics"
+        );
+    }
+}
+
+/// Asserts that every form of a declaration before `rest` is refused as the
+/// form with a space, which is refused with `template` at `line` and
+/// `column`, with the location moved.
+fn assert_refused_as_with_a_space(row: &str, rest: &str, template: &str, line: u32, column: u32) {
+    for form in declaration_forms(rest) {
+        let DeclarationForm {
+            case,
+            ends_line,
+            options,
+            input,
+            reference,
+        } = form;
+        let refusal = |input: &[u8]| match read_with(row, input, options.clone()) {
+            Ok(_) => panic!("{row}: {case}: read returned a document"),
+            Err(error) => error,
+        };
+        let (wanted, wanted_at) = (refusal(&reference), loc(row, line, column));
+        assert_eq!(
+            (wanted.template(), wanted.location()),
+            (template, Some(wanted_at)),
+            "{row}: setup: {case}: the refusal with a space: {wanted}"
+        );
+        let found = refusal(&input);
+        assert_eq!(
+            (found.code(), found.template(), found.arguments()),
+            (wanted.code(), wanted.template(), wanted.arguments()),
+            "{row}: {case}: code(), template() and arguments() of {found}"
+        );
+        assert_eq!(
+            found.location(),
+            Some(relocated(row, wanted_at, ends_line)),
+            "{row}: {case}: the location of {found}"
+        );
+    }
+}
+
+/// Asserts that a second declaration of each form, or one after white space,
+/// is refused as a PI with the reserved target.
+fn assert_misplaced_declarations_are_reserved_targets(row: &str) {
+    for (what, space, ends_line) in DECLARATION_SPACES {
+        let misplaced = spaced_declaration(space, "");
+        let cases = [
+            (
+                spaced_declaration(space, &format!("\n{ROOT}\n{misplaced}")),
+                if ends_line { 4 } else { 3 },
+                1,
+            ),
+            (
+                spaced_declaration(" ", &format!("\n{misplaced}\n{ROOT}")),
+                2,
+                1,
+            ),
+            (format!(" {misplaced}\n{ROOT}"), 1, 2),
+        ];
+        for (text, line, column) in &cases {
+            for (encoding, input) in encoded(text) {
+                assert_refused_bytes(
+                    row,
+                    &format!("{what}, {encoding}, a misplaced declaration in {text:?}"),
+                    &input,
+                    Limits::default(),
+                    &CONSTRUCTS[1].refused_at(row, *line, *column),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn lib_sec_005_a_declaration_with_other_white_space_reads_as_with_a_space() {
+    let row = "LIB-SEC-005";
+    // Each location is the one of the form with a space, whose declaration
+    // `<?xml version="1.0"?>` is 21 characters. First an unknown attribute, on
+    // line 3 after CRLF, a comment and a LF, then on the declaration's line.
+    let root_tag = u32::try_from(ROOT_START.len()).expect("a short start tag");
+    let line_3 = format!(
+        "\r\n<!-- \u{e9} -->{ROOT_START} xmi:id=\"p\"\n  foo=\"1\">\r\n  \
+         <bar>x\ty</bar>\r{ROOT_END}\n"
+    );
+    assert_read_as_with_a_space(row, &line_3, 3, 3);
+    let line_1 = format!("{ROOT_START} foo=\"1\" xmi:id=\"p\"/>");
+    assert_read_as_with_a_space(row, &line_1, 1, 21 + root_tag + 2);
+
+    // The parser's errors; ` xmi:id="p">` is 12 characters.
+    let mismatch = format!("\n{ROOT_START} xmi:id=\"p\">\r\n</sacm:Claim>");
+    assert_refused_as_with_a_space(row, &mismatch, "SACM-XML-001/end-tag-mismatch", 3, 1);
+    let entity = format!("{ROOT_START} xmi:id=\"p\">&foo;{ROOT_END}");
+    let column = 21 + root_tag + 12 + 1;
+    assert_refused_as_with_a_space(row, &entity, "SACM-XML-001/unknown-entity", 1, column);
+    let unclosed = format!("\n{ROOT_START} xmi:id=\"p\">\r");
+    assert_refused_as_with_a_space(row, &unclosed, "SACM-XML-001/unclosed-root", 3, 1);
+    // A construct of these checks.
+    let surrogate = format!("\n{ROOT_START}\n  xmi:id=\"&#xD800;\"/>");
+    let template = "SACM-XML-001/reference-to-surrogate";
+    assert_refused_as_with_a_space(row, &surrogate, template, 3, 11);
+    // A DOCTYPE, on its own line and on the declaration's.
+    let doctype = format!("<!DOCTYPE r>\n{ROOT}");
+    let own_line = format!("\n{doctype}");
+    assert_refused_as_with_a_space(row, &own_line, "SACM-SEC-001/doctype", 2, 1);
+    assert_refused_as_with_a_space(row, &doctype, "SACM-SEC-001/doctype", 1, 22);
+
+    assert_misplaced_declarations_are_reserved_targets(row);
 }
 
 #[test]
@@ -1719,7 +2505,17 @@ fn generated_element(g: &mut Generator, sweep: Sweep, depth: usize) -> String {
         };
         element.push_str(g.pick(&[" ", "\n", "\t"]));
         element.push_str(attribute);
+        // `Eq` is now and then wider than the 255 bytes roxmltree 0.21.2
+        // stores for it.
+        let (before, after) = match g.below(16) {
+            0 => (300, 0),
+            1 => (0, 300),
+            2 => (1, 1),
+            _ => (0, 0),
+        };
+        element.push_str(&" ".repeat(before));
         element.push('=');
+        element.push_str(&"\n".repeat(after));
         element.push(quote);
         element.push_str(&value);
         element.push(quote);
@@ -1808,7 +2604,7 @@ fn tree_shows_a_refused_construct(document: &roxmltree::Document<'_>, text: &str
                 || node.attributes().any(|attribute| {
                     attribute.value().contains('\u{FFFD}')
                         || text
-                            .get(attribute.range_qname())
+                            .get(attribute.range().start..)
                             .is_some_and(|name| name.starts_with(':'))
                 })
                 || node.namespaces().any(|namespace| {
@@ -1832,6 +2628,8 @@ fn tree_shows_a_refused_construct(document: &roxmltree::Document<'_>, text: &str
 /// What one sweep saw.
 #[derive(Debug, Default)]
 struct SweepCounts {
+    /// Inputs roxmltree refused, which `read` refused as `Malformed` too.
+    parser_refused: usize,
     /// Inputs roxmltree parsed.
     accepted: usize,
     /// Of those, the ones `read` refused as `Malformed`.
@@ -1845,9 +2643,12 @@ struct SweepCounts {
     xmlns_text_only: usize,
 }
 
-/// Generates `inputs` documents of `kind` from `seed` and reads each one
-/// roxmltree parses. Fails the test, citing `row`, when `read` refuses one
-/// as `Malformed` and the tree oracle does not, or the other way round.
+/// Generates `inputs` documents of `kind` from `seed` and reads each one.
+/// Fails the test, citing `row`, when `read` does not refuse as `Malformed`
+/// one that roxmltree refuses, and when it refuses one that roxmltree parses
+/// and the tree oracle does not, or the other way round. Which inputs
+/// roxmltree refuses depends on its version: 0.21.3 finds some of the
+/// constructs itself.
 fn sweep(row: &str, kind: Sweep, seed: u64, inputs: usize) -> SweepCounts {
     let mut g = Generator(seed);
     let mut counts = SweepCounts::default();
@@ -1874,6 +2675,12 @@ fn sweep(row: &str, kind: Sweep, seed: u64, inputs: usize) -> SweepCounts {
             "{prolog}{ROOT_START} xmi:id=\"p\" xmlns:p=\"u\"{on_root}>{content}{ROOT_END}{epilog}"
         );
         let Ok(document) = roxmltree::Document::parse(&text) else {
+            let result = read(row, text.as_bytes());
+            assert!(
+                matches!(result, Err(ReadError::Malformed { .. })),
+                "{row}: the parser refuses {text:?}, and read gives {result:?}"
+            );
+            counts.parser_refused += 1;
             continue;
         };
         counts.accepted += 1;
@@ -2312,8 +3119,57 @@ fn lib_sec_008_the_parsers_own_refusals_of_a_repeat_are_kept() {
     }
 }
 
+/// Asserts that the parser's error, in another tag, does not hide an earlier
+/// repeat, and is reported instead of a later one.
+fn assert_a_repeat_and_a_parser_error_are_in_order(row: &str) {
+    let double = xml_declaration('"');
+    for (what, repeat, expected) in [
+        (
+            "xmlns",
+            "xmlns=\"\" xmlns=\"\"".to_owned(),
+            repeated_xmlns(2, 12),
+        ),
+        (
+            "xmlns:xml",
+            format!("{double} {double}"),
+            repeated_xmlns_xml(2, 52),
+        ),
+    ] {
+        for (error, rest) in [
+            (
+                "a misplaced XML declaration",
+                format!("<?xml x?>{ROOT_END}"),
+            ),
+            ("a mismatched end tag", "\n</sacm:Claim>".to_owned()),
+            ("the end of the input", String::new()),
+        ] {
+            assert_refused(
+                row,
+                &format!("{what} before {error}"),
+                &l2(&format!("{repeat}>{rest}")),
+                &expected,
+            );
+        }
+        let earlier = format!("{ROOT_START} xmi:id=\"p\">\n  &foo;\n  <c {repeat}/>\n{ROOT_END}");
+        assert_refused(
+            row,
+            &format!("an undeclared entity before {what}"),
+            &earlier,
+            &Expected {
+                line: 2,
+                column: 3,
+                at: "&foo;",
+                template: "SACM-XML-001/unknown-entity",
+                arguments: &[("entity", "foo")],
+                reason: "the entity \"foo\" is not declared",
+                quoted: &[],
+            },
+        );
+    }
+}
+
 #[test]
-fn lib_sec_008_the_limits_and_the_parser_come_first() {
+fn lib_sec_008_a_limit_a_doctype_and_an_earlier_parser_error_come_first() {
     let row = "LIB-SEC-008";
     let double = xml_declaration('"');
     let cases = [
@@ -2381,22 +3237,7 @@ fn lib_sec_008_the_limits_and_the_parser_come_first() {
             );
         }
     }
-    // A parser error later in the input wins over the repeat.
-    let later = l2(&format!("xmlns=\"\" xmlns=\"\"><?xml x?>{ROOT_END}"));
-    assert_refused(
-        row,
-        "a later misplaced XML declaration",
-        &later,
-        &Expected {
-            line: 2,
-            column: 21,
-            at: "<?xml x?>",
-            template: "SACM-XML-001/misplaced-declaration",
-            arguments: &[],
-            reason: "an XML declaration is not at the start of the document",
-            quoted: &[],
-        },
-    );
+    assert_a_repeat_and_a_parser_error_are_in_order(row);
 }
 
 #[test]
