@@ -329,7 +329,7 @@ mod tests {
         ] {
             assert!(later(revision), "{revision}");
         }
-        // The first is SACM 2.3 written with zeros, and is read as SACM-like.
+        // The first two are SACM 2.3 written with zeros, and are read as SACM-like.
         for revision in [
             "02.03", "2.003", "0.9", "1.10", "1.99", "0.0", ".5", "3.", "3", "2.5/", "2.5/a1", "",
         ] {

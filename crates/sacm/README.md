@@ -103,8 +103,8 @@ Reading and writing are strict by default.
 
 - **Open another tool's file:** read with `with_mode(Mode::Tolerant)`. It keeps most of
   what a strict read refuses, as preserved content with a Warning. It still refuses
-  malformed XML, a DOCTYPE, a root of SACM 2.4 or a later revision, a repeated `xmi:id` and
-  input over the read limits.
+  some input, such as malformed XML, a DOCTYPE, a root of SACM 2.4 or a later revision, a
+  repeated `xmi:id` and input over the read limits.
 - **Hand a file on:** write in strict mode. It refuses output that would not be
   schema-valid, and a document that holds preserved content.
 - **Check the model:** call `validation::validate`. A strict write never validates, so a

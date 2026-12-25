@@ -1,8 +1,8 @@
 ---
 slice: 0133
 name: later-sacm-revisions
-state: in-progress
-step: verify
+state: done
+step: closed
 rows: [LIB-COMPAT-004, LIB-SEC-032]
 mode: pr
 ---
@@ -48,3 +48,4 @@ public API changes. It is a breaking change by the CHANGELOG's rule.
   the builder's finding: a missing space between attributes stays the parser's error.
 - 2026-12-25 build step 2: implemented; 34 hand mutants killed; tests pass with both parser versions.
   A survivor from PR #194 (`error_offset`, deleted arm) gets a unit test here.
+- 2026-12-25 verification: no behaviour finding; its wording for seven rows and four docs applied.
