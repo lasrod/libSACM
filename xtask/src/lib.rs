@@ -41,8 +41,8 @@
 //!                                 into third_party/corpus
 //! cargo xtask schema [--out DIR]            generate the SACM 2.3 XML Schema from ptc/22-03-13
 //!                                           into DIR (default: target/schema); needs fetch-spec
-//! cargo xtask schema validate [--out DIR]   generate it, then check the strict golden files and
-//!                                           DIR/outputs with xmllint
+//! cargo xtask schema validate [--out DIR]   run target/debug/sacm roundtrip on fixtures and
+//!                                           corpus, then check goldens and fresh outputs with xmllint
 //! cargo xtask catalog             Write crates/sacm/src/diagnostic/catalog.json from the
 //!                                 crate's codes and templates
 //! cargo xtask semver              Check sacm's public API against the last release
@@ -100,8 +100,8 @@ commands:
   schema [--out DIR]      generate the SACM 2.3 XML Schema from ptc/22-03-13
                           into DIR (default: target/schema); needs fetch-spec
   schema validate [--out DIR]
-                          generate it, then check the strict golden files and
-                          DIR/outputs with xmllint
+                          run target/debug/sacm roundtrip on fixtures and
+                          corpus, then check goldens and fresh outputs with xmllint
   catalog   write crates/sacm/src/diagnostic/catalog.json from the crate's codes and templates
   semver                  check sacm's public API against the last release (cargo-semver-checks)
 

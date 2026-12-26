@@ -55,9 +55,33 @@ schema OMG does not publish.
   conformant. The schema ignores multiplicities and checks no IDREF target (XMI defaults and
   libxml2), and it accepts more than a strict read does. `validate()` (LIB-COMPAT-007) and the
   strict reader remain the model checks.
-- **CI.** The `SACM XML Schema` job (LIB-TOOL-023) generates the schema and runs
-  `xmllint --schema` on every strict golden file and on the strict output of every fixture and
-  corpus file. It is a required check. It runs on Linux only and is not part of the local gate.
+- **CI.** The required Linux job `SACM XML Schema` (LIB-TOOL-023) checks each conversion
+  against [its reviewed expectation](../../xtask/schema-expectations.toml). It runs
+  `xmllint --schema` on each strict golden file and every required output from this run.
+  This job runs separately from the local gate.
+
+### Checking the conversions
+
+With xmllint installed, run the same steps as CI.
+
+```sh
+cargo xtask fetch-spec
+cargo xtask fetch-corpus
+cargo build -p sacm-cli
+cargo xtask schema validate
+```
+
+When changing fixtures or the corpus, review each affected path in the manifest. Include
+every XMI file under `crates/sacm/tests/data/sacm23` and `crates/sacm/tests/data/compat`
+and every file under `third_party/corpus`, whatever its extension.
+
+- `valid` requires a successful `sacm roundtrip` and a schema-valid output. Each run writes
+  to a new directory under `target/schema/outputs` (or `DIR/outputs` with `--out DIR`).
+- `metadata` requires a successful round trip and exactly the exception described in S7.
+- `read:SACM-XMI-001` records a tolerant read refusal. `write:SACM-XMI-006` and
+  `write:SACM-XMI-016` record strict save refusals. The library must confirm the code,
+  the CLI must report that refusal and there must be no output. An I/O error, a reload
+  failure or a semantic difference fails the job.
 
 ## Alternatives
 

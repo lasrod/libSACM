@@ -72,9 +72,9 @@ standard leaves a gap:
 
 ## How it is checked
 
-- CI generates the schema and validates, with xmllint, every strict golden file and every
-  strict output the `sacm` tool writes from the test fixtures and the corpus
-  (LIB-TOOL-023).
+- CI checks each fixture and corpus file against its expected strict output or refusal.
+  It validates every strict golden file and every required output from that run against
+  the generated schema with xmllint (LIB-TOOL-023).
 - Four unit documents, one per point, hold every concrete class and every property of the
   point's packages (the Assurance Case one, of the whole model), read and validate with no
   diagnostic, and are their own strict output (SACM23-CP-001 to -004).
