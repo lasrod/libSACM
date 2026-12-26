@@ -316,6 +316,10 @@ jobs:
           SACM_TEST_XSD: ${{ github.workspace }}/target/schema/SACM-2.3.xsd
         run: cargo test -p sacm-cli --test validate --test roundtrip metadata_
       - run: cargo test -p xtask --test metamodel --test schema --test compliance
+      - name: Time the namespace scan in isolation (LIB-SEC-008)
+        env:
+          SACM_ISOLATED_NAMESPACE_SCAN: '1'
+        run: cargo test --locked -p sacm --lib --all-features check_unrepaired_refuses_a_repeated_namespace_declaration_after_300000 -- --test-threads=1
 
   # LIB-QA-006 (ADR 0046 D4): sacm's public API, with the `serde` feature only, against the
   # newest release tag. Before 1.0 a break must be listed under `[Unreleased] ### Breaking`
