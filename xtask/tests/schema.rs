@@ -1654,6 +1654,7 @@ fn lib_tool_023_a_previous_run_cannot_supply_a_missing_output() {
     use xtask::schema::fixtures::produce_with;
     let (root, out_dir) = validation_tree("schema-stale", &["a.golden.sacm.xmi"], &[]);
     let file = "crates/sacm/tests/data/sacm23/xmi/test.xmi";
+    root.write(file, b"<p/>");
     let run = |write: bool, code: Option<i32>| {
         produce_with(
             root.path(),
@@ -1688,4 +1689,230 @@ fn lib_tool_023_a_previous_run_cannot_supply_a_missing_output() {
     for status in [None, Some(1), Some(2)] {
         assert!(run(true, status).unwrap_err().contains(file));
     }
+}
+
+#[cfg(unix)]
+fn small_inventory(root: &TempDir) {
+    root.mkdir("crates/sacm/tests/data/compat");
+    root.mkdir("third_party/corpus");
+    for name in METADATA_ONLY {
+        root.write(name, b"<p/>");
+    }
+    root.write(
+        "xtask/schema-expectations.toml",
+        format!(
+            "\"{}\" = \"metadata\"\n\"{}\" = \"metadata\"\n",
+            METADATA_ONLY[0], METADATA_ONLY[1]
+        )
+        .as_bytes(),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn lib_tool_023_rejects_linked_inputs_and_output_ancestors() {
+    use std::os::unix::fs::symlink;
+    use xtask::schema::fixtures::{inventory, produce_with};
+    for rel in [
+        "xtask/schema-expectations.toml",
+        "crates/sacm/tests/data",
+        "third_party/corpus",
+        METADATA_ONLY[0],
+    ] {
+        let root = TempDir::new("schema-link");
+        small_inventory(&root);
+        let path = root.path().join(rel);
+        let moved = root.path().join("elsewhere");
+        fs::rename(&path, &moved).unwrap();
+        symlink(&moved, &path).unwrap();
+        let problem = inventory(root.path()).unwrap_err();
+        assert!(problem.contains(rel), "{ROW}: {problem}");
+    }
+
+    let root = TempDir::new("schema-output-link");
+    root.mkdir("elsewhere");
+    symlink(root.path().join("elsewhere"), root.path().join("out")).unwrap();
+    let result = produce_with(
+        root.path(),
+        &root.path().join("out/outputs"),
+        &BTreeMap::new(),
+        &mut |_, _| unreachable!(),
+        &mut Vec::new(),
+    );
+    assert!(result.unwrap_err().contains("out"));
+    assert!(!root.path().join("elsewhere/outputs").exists());
+}
+
+#[test]
+fn lib_tool_023_conversions_require_fixture_paths_and_unique_output_names() {
+    use xtask::schema::fixtures::produce_with;
+    let root = TempDir::new("schema-paths");
+    let base = "crates/sacm/tests/data/sacm23";
+    root.write(&format!("{base}/a.xmi"), b"valid");
+    root.mkdir(&format!("{base}/sub"));
+    for file in [
+        "../a.xmi",
+        "/a.xmi",
+        "a.xmi",
+        "third_party/corpus/../a.xmi",
+        "crates/sacm/tests/data/sacm23/sub/../a.xmi",
+        "crates/sacm/tests/data/sacm23/sub\\a.xmi",
+        "crates/sacm/tests/data/sacm23/a.xmi:stream",
+        "crates/sacm/tests/data/sacm23/a\n.xmi",
+        "crates/sacm/tests/data/sacm23/sub",
+    ] {
+        let result = produce_with(
+            root.path(),
+            &root.path().join("outputs"),
+            &BTreeMap::from([(file.to_owned(), "valid".to_owned())]),
+            &mut |_, _| panic!("{ROW}: passed {file:?} to sacm"),
+            &mut Vec::new(),
+        );
+        let expected = if file.ends_with("/sub") {
+            "expected a regular file"
+        } else {
+            "invalid fixture path"
+        };
+        let problem = result.unwrap_err();
+        assert!(problem.contains(expected), "{ROW}: {file:?}: {problem}");
+    }
+    let cases: BTreeMap<_, _> = ["sub/a.xmi", "sub__a.xmi"]
+        .into_iter()
+        .map(|name| {
+            let file = format!("{base}/{name}");
+            root.write(&file, b"valid");
+            (file, "valid".to_owned())
+        })
+        .collect();
+    let problem = produce_with(
+        root.path(),
+        &root.path().join("outputs"),
+        &cases,
+        &mut |_, _| panic!("{ROW}: collision must be caught before conversion"),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+    assert!(
+        problem.contains("duplicate output name"),
+        "{ROW}: {problem}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn lib_tool_023_validation_uses_the_cli_beside_xtask_and_single_path_arguments() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::process::Command;
+    let Some(dir) = spec_dir(ROW, &[MODEL_FILE, XMI_XSD]) else {
+        return;
+    };
+    let root = root_with_spec("schema-other-checkout", &dir, &[MODEL_FILE, XMI_XSD]);
+    small_inventory(&root);
+    let tools = TempDir::new("schema-tools");
+    let xtask = tools.path().join("xtask");
+    fs::copy(env!("CARGO_BIN_EXE_xtask"), &xtask).unwrap();
+    let script = |tree: &TempDir, name: &str, body: &str| {
+        tree.write(name, format!("#!/bin/sh\n{body}\n").as_bytes());
+        fs::set_permissions(tree.path().join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    script(
+        &root,
+        "target/debug/sacm",
+        "echo wrong-executable >&2; exit 42",
+    );
+    script(
+        &tools,
+        "xmllint",
+        r#"
+case "$5" in
+  *xmi-metadata*) echo "Schemas validity error : Element '{http://www.omg.org/spec/XMI/20131001}exporter'" >&2; exit 3 ;;
+esac
+exit 0"#,
+    );
+    script(
+        &tools,
+        "sacm",
+        r#"
+[ "$#" = 4 ] && [ "$1" = roundtrip ] && [ -f "$2" ] && [ "$3" = -o ] || exit 55
+case "$4" in
+  /*) printf '%s' "$2" > "$4" ;;
+  *) exit 56 ;;
+esac"#,
+    );
+    let unusual = "third_party/corpus/-case $(sample) & 'two words'.model";
+    root.write(unusual, b"<p/>");
+    let manifest = root.path().join("xtask/schema-expectations.toml");
+    let baseline = fs::read_to_string(&manifest).unwrap();
+    fs::write(manifest, format!("{baseline}\"{unusual}\" = \"valid\"\n")).unwrap();
+    let run = || {
+        Command::new(&xtask)
+            .env("XTASK_ROOT", root.path())
+            .env("PATH", tools.path())
+            .args(["schema", "validate", "--out", "my output"])
+            .output()
+            .unwrap()
+    };
+    let output = run();
+    assert!(output.status.success(), "{ROW}: {output:?}");
+    let outputs = root.path().join("my output/outputs");
+    let fresh = fs::read_dir(outputs)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let saved = fresh.join(
+        unusual
+            .strip_prefix("third_party/")
+            .unwrap()
+            .replace('/', "__"),
+    );
+    assert_eq!(fs::read_to_string(saved).unwrap(), unusual);
+    fs::rename(tools.path().join("sacm"), tools.path().join("other")).unwrap();
+    symlink(tools.path().join("other"), tools.path().join("sacm")).unwrap();
+    let output = run();
+    assert!(
+        !output.status.success() && String::from_utf8_lossy(&output.stderr).contains("sacm"),
+        "{ROW}: {output:?}"
+    );
+    let schema = root.path().join("my output").join(SCHEMA_FILE);
+    fs::rename(&schema, root.path().join("original")).unwrap();
+    symlink(root.path().join("original"), &schema).unwrap();
+    let output = run();
+    assert!(
+        !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(SCHEMA_FILE),
+        "{ROW}: {output:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn lib_tool_023_refusal_check_enforces_the_input_limit() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{ExitStatus, Output};
+    use xtask::schema::fixtures::produce_with;
+    let root = TempDir::new("schema-limit");
+    let file = "third_party/corpus/test.model";
+    root.write(file, b"<p/>");
+    let max = sacm::xmi::Limits::default().max_input_bytes();
+    let input = fs::File::create(root.path().join(file)).unwrap();
+    let check = |size| {
+        input.set_len(size).unwrap();
+        produce_with(
+            root.path(),
+            &root.path().join("outputs"),
+            &BTreeMap::from([(file.to_owned(), "read:SACM-XMI-001".to_owned())]),
+            &mut |_, _| {
+                Ok(Output {
+                    status: ExitStatus::from_raw(2 << 8),
+                    stdout: vec![],
+                    stderr: vec![],
+                })
+            },
+            &mut Vec::new(),
+        )
+        .unwrap_err()
+    };
+    assert!(check(max).contains("expected read:SACM-XMI-001"));
+    assert!(check(max + 1).contains("input exceeds"));
 }

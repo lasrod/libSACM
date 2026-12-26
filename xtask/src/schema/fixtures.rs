@@ -16,6 +16,69 @@ const MANIFEST: &str = "xtask/schema-expectations.toml";
 const SACM: &str = "crates/sacm/tests/data/sacm23";
 const COMPAT: &str = "crates/sacm/tests/data/compat";
 
+/// The caller selects the checkout and may explicitly select an external
+/// output directory. Walk existing components from the trusted root out,
+/// before creating or reading anything below them. The checkout must stay
+/// private to this build for the duration of validation.
+pub(super) fn checked_path(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    let (mut current, rest) = match path.strip_prefix(root) {
+        Ok(relative) => (root.to_path_buf(), relative),
+        Err(_) => (PathBuf::new(), path),
+    };
+    for part in rest.components() {
+        current.push(part);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.is_symlink() => {
+                return Err(format!("refusing symbolic link: {}", current.display()));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("inspect {}: {e}", current.display())),
+        }
+    }
+    Ok(current)
+}
+
+/// A file selected from a fixture tree. Only this constructor derives the
+/// native file path and the single output filename from its manifest key.
+struct Fixture<'a> {
+    name: &'a str,
+    path: PathBuf,
+    output: String,
+}
+
+impl<'a> Fixture<'a> {
+    fn new(root: &Path, name: &'a str) -> Result<Self, String> {
+        let invalid = || format!("invalid fixture path {name:?}");
+        if name.contains(['\\', ':'])
+            || name.chars().any(char::is_control)
+            || name.split('/').any(|part| matches!(part, "" | "." | ".."))
+        {
+            return Err(invalid());
+        }
+        let source = Path::new(name);
+        if ![SACM, COMPAT, CORPUS_DEST]
+            .iter()
+            .any(|base| source.starts_with(base))
+        {
+            return Err(invalid());
+        }
+        let relative = name
+            .strip_prefix("crates/sacm/tests/data/sacm23/")
+            .or_else(|| name.strip_prefix("third_party/"))
+            .unwrap_or(name);
+        let path = checked_path(root, &root.join(name))?;
+        if !path.is_file() {
+            return Err(format!("expected a regular file: {name}"));
+        }
+        Ok(Self {
+            name,
+            path,
+            output: relative.replace('/', "__"),
+        })
+    }
+}
+
 /// Discover the same inputs as the schema job: XMI fixtures and the entire
 /// fetched corpus (which includes .model, .sacm and other extensions).
 fn inputs(root: &Path) -> Result<BTreeSet<String>, String> {
@@ -23,7 +86,8 @@ fn inputs(root: &Path) -> Result<BTreeSet<String>, String> {
     let mut dirs = vec![SACM.to_owned(), COMPAT.to_owned(), CORPUS_DEST.to_owned()];
     while let Some(dir) = dirs.pop() {
         let read_error = |e| format!("read {dir}: {e}");
-        for entry in fs::read_dir(root.join(&dir)).map_err(read_error)? {
+        let directory = checked_path(root, &root.join(&dir))?;
+        for entry in fs::read_dir(directory).map_err(read_error)? {
             let entry = entry.map_err(read_error)?;
             let name = entry
                 .file_name()
@@ -54,8 +118,8 @@ fn inputs(root: &Path) -> Result<BTreeSet<String>, String> {
 /// Rejects a malformed manifest, missing or unlisted inputs, and any change
 /// to the two metadata exceptions without a corresponding change to S7.
 pub fn inventory(root: &Path) -> Result<BTreeMap<String, String>, String> {
-    let text =
-        fs::read_to_string(root.join(MANIFEST)).map_err(|e| format!("read {MANIFEST}: {e}"))?;
+    let manifest = checked_path(root, &root.join(MANIFEST))?;
+    let text = fs::read_to_string(manifest).map_err(|e| format!("read {MANIFEST}: {e}"))?;
     let cases: BTreeMap<String, String> =
         toml::from_str(&text).map_err(|e| format!("{MANIFEST}: {e}"))?;
     let mut files = inputs(root)?;
@@ -99,14 +163,16 @@ pub fn inventory(root: &Path) -> Result<BTreeMap<String, String>, String> {
 
 /// Exit 1 also covers reload failures and differences. Exit 2 also covers
 /// I/O. Require both the typed refusal and its report from the CLI.
-fn check_refusal(root: &Path, name: &str, expected: &str, run: &Output) -> Result<(), String> {
+fn check_refusal(input: &Fixture<'_>, expected: &str, run: &Output) -> Result<(), String> {
+    let name = input.name;
+    let max = Limits::default().max_input_bytes();
     let mut bytes = Vec::new();
-    fs::File::open(root.join(name))
-        .and_then(|f| {
-            f.take(Limits::default().max_input_bytes() + 1)
-                .read_to_end(&mut bytes)
-        })
+    fs::File::open(&input.path)
+        .and_then(|f| f.take(max.saturating_add(1)).read_to_end(&mut bytes))
         .map_err(|e| format!("read {name}: {e}"))?;
+    if bytes.len() as u64 > max {
+        return Err(format!("{name}: input exceeds {max} bytes"));
+    }
     let options = ReadOptions::default().with_mode(Mode::Tolerant);
     let matches = match xmi::read(&bytes, &options) {
         Err(error) => {
@@ -159,7 +225,20 @@ pub fn produce_with(
     convert: &mut dyn FnMut(&str, &Path) -> io::Result<Output>,
     out: &mut dyn Write,
 ) -> Result<(PathBuf, BTreeMap<String, String>), String> {
-    fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    let mut plan = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (name, expected) in cases {
+        let input = Fixture::new(root, name)?;
+        if !seen.insert(input.output.clone()) {
+            return Err(format!("{name}: duplicate output name {}", input.output));
+        }
+        plan.push((input, expected));
+    }
+    let parent = checked_path(root, parent)?;
+    fs::create_dir_all(&parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    let parent = parent
+        .canonicalize()
+        .map_err(|e| format!("resolve {}: {e}", parent.display()))?;
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| e.to_string())?
@@ -167,25 +246,17 @@ pub fn produce_with(
     let dir = parent.join(format!("{}-{nonce}", std::process::id()));
     fs::create_dir(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     let mut required = BTreeMap::new();
-    let mut seen = BTreeSet::new();
-    for (name, expected) in cases {
-        let relative = name
-            .strip_prefix("crates/sacm/tests/data/sacm23/")
-            .or_else(|| name.strip_prefix("third_party/"))
-            .unwrap_or(name);
-        let file = relative.replace('/', "__");
-        if !seen.insert(file.clone()) {
-            return Err(format!("{name}: duplicate output name {file}"));
-        }
-        let path = dir.join(&file);
+    for (input, expected) in plan {
+        let name = input.name;
+        let path = dir.join(&input.output);
         let run = convert(name, &path).map_err(|e| format!("run sacm roundtrip on {name}: {e}"))?;
         if matches!(expected.as_str(), "valid" | "metadata") {
             if !run.status.success() {
                 return Err(unexpected(name, expected, &run));
             }
-            required.insert(file, name.clone());
+            required.insert(input.output, name.to_owned());
         } else {
-            check_refusal(root, name, expected, &run)?;
+            check_refusal(&input, expected, &run)?;
             if path.try_exists().map_err(|e| format!("{name}: {e}"))? {
                 return Err(format!("{name}: unexpected output after refusal"));
             }

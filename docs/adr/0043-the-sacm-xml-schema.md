@@ -71,6 +71,15 @@ cargo build -p sacm-cli
 cargo xtask schema validate
 ```
 
+Build `sacm` and `xtask` together in a trusted Cargo target directory. Validation runs the
+regular `sacm` executable beside `xtask`. Setting `XTASK_ROOT` selects the checkout to
+validate. It does not select the executable. Use a trusted `PATH` for xmllint.
+
+Keep the checkout and the selected output directory private to the build. Validation
+rejects symbolic links below the checkout root on the manifest and fixture paths, and
+in the schema and conversion output paths. The checks assume no concurrent replacement
+of files or directories. An explicit `--out` can select an external directory.
+
 When changing fixtures or the corpus, review each affected path in the manifest. Include
 every XMI file under `crates/sacm/tests/data/sacm23` and `crates/sacm/tests/data/compat`
 and every file under `third_party/corpus`, whatever its extension.

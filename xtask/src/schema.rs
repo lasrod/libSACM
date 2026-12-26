@@ -763,14 +763,18 @@ fn spawn_error(error: std::io::Error) -> String {
 
 /// `cargo xtask schema validate [--out DIR]`: [`cmd_schema`], then the first
 /// line of `xmllint --version` as xmllint writes it (it names the tool and
-/// the libxml2 version), then run the reviewed conversions with the debug
-/// build of `sacm` and check their outputs with [`validate_with`] and [`xmllint`].
+/// the libxml2 version), then run the reviewed conversions with `sacm`
+/// beside this binary and check their outputs with [`validate_with`] and [`xmllint`].
+/// The caller controls the checkout and output tree throughout the run.
 ///
 /// # Errors
 ///
 /// As [`cmd_schema`], [`fixtures::inventory`], [`fixtures::produce_with`] and
 /// [`validate_with`], and when xmllint cannot be run.
 pub fn cmd_validate(root: &Path, out_dir: &Path, out: &mut dyn Write) -> Result<(), String> {
+    for file in [SCHEMA_FILE, XMI_SCHEMA_FILE] {
+        fixtures::checked_path(root, &out_dir.join(file))?;
+    }
     cmd_schema(root, out_dir, out)?;
     let version = Command::new("xmllint")
         .arg("--version")
@@ -784,14 +788,28 @@ pub fn cmd_validate(root: &Path, out_dir: &Path, out: &mut dyn Write) -> Result<
     let text = String::from_utf8_lossy(&text);
     writeln!(out, "{}", text.lines().next().unwrap_or("").trim_end()).map_err(output_error)?;
     let cases = fixtures::inventory(root)?;
-    let cli = std::path::absolute(root.join("target/debug"))
-        .map_err(|e| format!("locate sacm: {e}"))?
-        .join(format!("sacm{}", std::env::consts::EXE_SUFFIX));
+    // XTASK_ROOT selects data, never a program. Use the same Cargo target
+    // directory and profile as this xtask, including shared target dirs.
+    let cli = std::env::current_exe()
+        .map_err(|e| format!("locate xtask: {e}"))?
+        .with_file_name(format!("sacm{}", std::env::consts::EXE_SUFFIX));
+    let metadata = fs::symlink_metadata(&cli).map_err(|e| {
+        format!(
+            "locate {}: {e}; run `cargo build -p sacm-cli`",
+            cli.display()
+        )
+    })?;
+    if !metadata.is_file() {
+        return Err(format!(
+            "expected a regular sacm executable: {}",
+            cli.display()
+        ));
+    }
     let mut convert = |name: &str, path: &Path| {
         Command::new(&cli)
             .current_dir(root)
             .args(["roundtrip", name, "-o"])
-            .arg(std::path::absolute(path)?)
+            .arg(path)
             .output()
     };
     let (outputs, required) =
