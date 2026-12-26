@@ -1729,6 +1729,14 @@ fn lib_tool_023_rejects_linked_inputs_and_output_ancestors() {
         assert!(problem.contains(rel), "{ROW}: {problem}");
     }
 
+    let root = TempDir::new("schema-manifest-dir");
+    root.mkdir("xtask/schema-expectations.toml");
+    let problem = inventory(root.path()).unwrap_err();
+    assert!(
+        problem.contains("expected a regular file"),
+        "{ROW}: {problem}"
+    );
+
     let root = TempDir::new("schema-output-link");
     root.mkdir("elsewhere");
     symlink(root.path().join("elsewhere"), root.path().join("out")).unwrap();

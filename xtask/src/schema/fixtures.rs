@@ -22,7 +22,14 @@ const COMPAT: &str = "crates/sacm/tests/data/compat";
 /// private to this build for the duration of validation.
 pub(super) fn checked_path(root: &Path, path: &Path) -> Result<PathBuf, String> {
     let (mut current, rest) = match path.strip_prefix(root) {
-        Ok(relative) => (root.to_path_buf(), relative),
+        // Resolve only the caller's checkout. Resolving a complete path here
+        // would follow a link below the checkout before we could reject it.
+        Ok(relative) => {
+            let anchor = root
+                .canonicalize()
+                .map_err(|e| format!("resolve {}: {e}", root.display()))?;
+            (anchor, relative)
+        }
         Err(_) => (PathBuf::new(), path),
     };
     for part in rest.components() {
@@ -37,6 +44,16 @@ pub(super) fn checked_path(root: &Path, path: &Path) -> Result<PathBuf, String> 
         }
     }
     Ok(current)
+}
+
+/// Only regular files can supply a manifest or fixture. In particular,
+/// do not open a pipe while waiting for an expected file.
+fn checked_file(root: &Path, name: &str) -> Result<PathBuf, String> {
+    let path = checked_path(root, &root.join(name))?;
+    if !path.is_file() {
+        return Err(format!("expected a regular file: {name}"));
+    }
+    Ok(path)
 }
 
 /// A file selected from a fixture tree. Only this constructor derives the
@@ -67,13 +84,9 @@ impl<'a> Fixture<'a> {
             .strip_prefix("crates/sacm/tests/data/sacm23/")
             .or_else(|| name.strip_prefix("third_party/"))
             .unwrap_or(name);
-        let path = checked_path(root, &root.join(name))?;
-        if !path.is_file() {
-            return Err(format!("expected a regular file: {name}"));
-        }
         Ok(Self {
             name,
-            path,
+            path: checked_file(root, name)?,
             output: relative.replace('/', "__"),
         })
     }
@@ -118,7 +131,7 @@ fn inputs(root: &Path) -> Result<BTreeSet<String>, String> {
 /// Rejects a malformed manifest, missing or unlisted inputs, and any change
 /// to the two metadata exceptions without a corresponding change to S7.
 pub fn inventory(root: &Path) -> Result<BTreeMap<String, String>, String> {
-    let manifest = checked_path(root, &root.join(MANIFEST))?;
+    let manifest = checked_file(root, MANIFEST)?;
     let text = fs::read_to_string(manifest).map_err(|e| format!("read {MANIFEST}: {e}"))?;
     let cases: BTreeMap<String, String> =
         toml::from_str(&text).map_err(|e| format!("{MANIFEST}: {e}"))?;
