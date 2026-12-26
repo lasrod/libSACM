@@ -46,6 +46,9 @@ All notable changes to this project are documented here. The format follows
 - `Document::reserve_ids` renews the revision before it reserves the first new id. When the
   caller's iterator panics, the ids reserved before the panic stay reserved, and a preview taken
   before is expired [LIB-SEC-037].
+- `cargo xtask schema validate` now runs `sacm` from beside `xtask` on every fixture and
+  corpus file and checks each expected output or refusal. Run `cargo xtask fetch-corpus`
+  and `cargo build -p sacm-cli` first [LIB-TOOL-023].
 
 ### Fixed
 

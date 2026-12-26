@@ -20,6 +20,7 @@ mod sample;
 mod spec;
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -727,27 +728,28 @@ fn lib_tool_023_a_multi_valued_data_property_is_no_attribute_and_enumerations_ar
 }
 
 /// A missing golden or output directory holds no files: the check then
-/// fails on the count, not on reading the directory.
+/// reports a missing file rather than a directory read error.
 #[test]
 fn lib_tool_023_validate_reads_a_missing_directory_as_empty() {
     let (root, out_dir) = validation_tree("lib-tool-023-no-outputs", &["a.golden.sacm.xmi"], &[]);
     let outputs = out_dir.join(OUTPUTS_DIR);
     fs::remove_dir(&outputs)
         .unwrap_or_else(|e| panic!("{ROW}: setup: remove {}: {e}", outputs.display()));
-    let (result, _, _) = validate_fake(root.path(), &out_dir, &|name: &str| Ok(passing(name)));
+    let (result, _, _) = validate_fake(root.path(), &out_dir, &["needed.xmi"], &|name: &str| {
+        Ok(passing(name))
+    });
     assert_eq!(
         result,
-        Err(format!(
-            "fewer outputs (0) than golden files (1) in {}; run the strict-output step first",
-            outputs.display()
-        )),
+        Err("missing strict output for crates/sacm/tests/data/sacm23/needed.xmi".to_owned()),
         "{ROW}: a missing outputs directory holds no output"
     );
     let empty = TempDir::new("lib-tool-023-no-goldens-dir");
-    let (result, _, calls) =
-        validate_fake(empty.path(), &empty.path().join("out"), &|name: &str| {
-            Ok(passing(name))
-        });
+    let (result, _, calls) = validate_fake(
+        empty.path(),
+        &empty.path().join("out"),
+        &[],
+        &|name: &str| Ok(passing(name)),
+    );
     assert_eq!(
         (result, calls),
         (Err(format!("no golden files in {GOLDEN_DIR}")), vec![]),
@@ -765,7 +767,9 @@ fn lib_tool_023_validate_stops_on_a_directory_it_cannot_read() {
         .and_then(|()| fs::write(&outputs, b"not a directory\n"))
         .unwrap_or_else(|e| panic!("{ROW}: setup: replace {} by a file: {e}", outputs.display()));
     let (result, report, calls) =
-        validate_fake(root.path(), &out_dir, &|name: &str| Ok(passing(name)));
+        validate_fake(root.path(), &out_dir, &["needed.xmi"], &|name: &str| {
+            Ok(passing(name))
+        });
     let read = format!("read {}: ", outputs.display());
     assert!(
         result.as_ref().is_err_and(|e| e.starts_with(&read))
@@ -1245,21 +1249,15 @@ fn lib_tool_023_a_metadata_only_file_must_fail_and_only_on_xmi_elements() {
     assert_eq!(
         METADATA_ONLY,
         [
-            "xmi-metadata-valid.sacm.xmi",
-            "xmi-metadata.golden.sacm.xmi"
+            "crates/sacm/tests/data/sacm23/xmi/xmi-metadata-valid.sacm.xmi",
+            "crates/sacm/tests/data/sacm23/xmi/golden/xmi-metadata.golden.sacm.xmi"
         ],
         "{ROW}: the two listed fixtures"
     );
     let path = "/tmp/outputs/listed.xmi";
     let metadata = failing(path, &[xmi_error(path)]);
     let mixed = failing(path, &[xmi_error(path), sacm_error(path, 9)]);
-    for listed in [
-        "xmi-metadata.golden.sacm.xmi",
-        "xmi-metadata-valid.sacm.xmi",
-        // A strict output's name ends with the fixture's.
-        "xmi__golden__xmi-metadata.golden.sacm.xmi",
-        "xmi__xmi-metadata-valid.sacm.xmi",
-    ] {
+    for &listed in METADATA_ONLY {
         assert_eq!(
             judge(listed, &passing(path)),
             Err(format!(
@@ -1280,6 +1278,9 @@ fn lib_tool_023_a_metadata_only_file_must_fail_and_only_on_xmi_elements() {
     }
     for unlisted in [
         "named.golden.sacm.xmi",
+        "unlisted__xmi-metadata-valid.sacm.xmi",
+        "third_party/corpus/xmi-metadata-valid.sacm.xmi",
+        "other__xmi-metadata.golden.sacm.xmi",
         "xmi__xmi-metadata-schema-valid.sacm.xmi",
     ] {
         assert_eq!(
@@ -1288,8 +1289,7 @@ fn lib_tool_023_a_metadata_only_file_must_fail_and_only_on_xmi_elements() {
             "{ROW}: {unlisted} is not listed, so an XMI-namespace error makes it Invalid"
         );
     }
-    // A name that merely ends with a listed one is not listed: only the name
-    // itself, or `__` and the name (a strict output's), is.
+    // A suffix alone never grants an exception.
     assert_eq!(
         judge("foo-xmi-metadata-valid.sacm.xmi", &metadata),
         Ok(Verdict::Invalid(vec![xmi_error(path)])),
@@ -1323,6 +1323,7 @@ fn validation_tree(test: &str, goldens: &[&str], outputs: &[&str]) -> (TempDir, 
 fn validate_fake(
     root: &Path,
     out_dir: &Path,
+    expected: &[&str],
     answer: &dyn Fn(&str) -> Result<Lint, String>,
 ) -> (Result<(), String>, String, Vec<(PathBuf, PathBuf)>) {
     let calls = RefCell::new(Vec::new());
@@ -1337,7 +1338,23 @@ fn validate_fake(
         answer(&name)
     };
     let mut out = Vec::new();
-    let result = validate_with(root, out_dir, &mut lint, &mut out);
+    let expected: BTreeMap<_, _> = expected
+        .iter()
+        .map(|name| {
+            (
+                (*name).to_owned(),
+                format!("crates/sacm/tests/data/sacm23/{}", name.replace("__", "/")),
+            )
+        })
+        .collect();
+    let result = validate_with(
+        root,
+        out_dir,
+        &out_dir.join(OUTPUTS_DIR),
+        &expected,
+        &mut lint,
+        &mut out,
+    );
     let report =
         String::from_utf8(out).unwrap_or_else(|e| panic!("{ROW}: validate wrote non-UTF-8: {e}"));
     (result, report, calls.into_inner())
@@ -1393,7 +1410,7 @@ fn lib_tool_023_validate_checks_goldens_then_outputs_in_name_order() {
             passing(name)
         })
     };
-    let (result, report, calls) = validate_fake(root.path(), &out_dir, &answer);
+    let (result, report, calls) = validate_fake(root.path(), &out_dir, &outputs, &answer);
     assert_eq!(
         result,
         Ok(()),
@@ -1430,7 +1447,7 @@ fn assert_one_invalid_file_fails(goldens: &[&str]) {
             passing(name)
         })
     };
-    let (result, _, _) = validate_fake(root.path(), &out_dir, &answer);
+    let (result, _, _) = validate_fake(root.path(), &out_dir, &outputs, &answer);
     assert_eq!(
         result,
         Err(format!(
@@ -1441,35 +1458,37 @@ fn assert_one_invalid_file_fails(goldens: &[&str]) {
     );
 }
 
-/// The count check's boundary (test 12): as many outputs as golden files
-/// pass it, one fewer fails it.
-fn assert_the_count_check_boundary() {
-    let goldens = ["a.golden.sacm.xmi", "b.golden.sacm.xmi"];
+/// Two outputs still exceed the old minimum of one golden. Adding another
+/// file cannot stand in for the missing assurance case either.
+#[test]
+fn lib_tool_023_a_missing_required_output_names_its_input_even_above_the_old_minimum() {
     let (root, out_dir) = validation_tree(
-        "lib-tool-023-equal",
-        &goldens,
-        &["x.sacm.xmi", "y.sacm.xmi"],
+        "lib-tool-023-missing-case",
+        &["a.golden.sacm.xmi"],
+        &["one.xmi", "two.xmi"],
     );
-    let (result, _, _) = validate_fake(root.path(), &out_dir, &|name: &str| Ok(passing(name)));
+    let check = || {
+        validate_fake(
+            root.path(),
+            &out_dir,
+            &["one.xmi", "two.xmi", "cp__assurance-case-unit.sacm.xmi"],
+            &|name| Ok(passing(name)),
+        )
+        .0
+        .unwrap_err()
+    };
+    let missing =
+        "missing strict output for crates/sacm/tests/data/sacm23/cp/assurance-case-unit.sacm.xmi";
+    assert_eq!(check(), missing, "{ROW}: name the missing input");
+    fs::write(out_dir.join(OUTPUTS_DIR).join("extra.xmi"), b"extra").unwrap();
     assert_eq!(
-        result,
-        Ok(()),
-        "{ROW}: as many outputs as golden files pass the count check"
-    );
-    let (root, out_dir) = validation_tree("lib-tool-023-one-fewer", &goldens, &["x.sacm.xmi"]);
-    let (result, _, _) = validate_fake(root.path(), &out_dir, &|name: &str| Ok(passing(name)));
-    assert_eq!(
-        result,
-        Err(format!(
-            "fewer outputs (1) than golden files (2) in {}; run the strict-output step first",
-            out_dir.join(OUTPUTS_DIR).display()
-        )),
-        "{ROW}: one output fewer than golden files fails the count check"
+        check(),
+        format!("unexpected strict output extra.xmi\n{missing}")
     );
 }
 
 #[test]
-fn lib_tool_023_validate_fails_on_an_invalid_file_on_too_few_outputs_and_without_goldens() {
+fn lib_tool_023_validate_fails_on_an_invalid_file_and_without_goldens() {
     // Invalid files: all problems in the error, every file still checked.
     let goldens = ["a.golden.sacm.xmi", "b.golden.sacm.xmi"];
     let outputs = ["p.sacm.xmi", "q.sacm.xmi", "r.sacm.xmi"];
@@ -1481,7 +1500,7 @@ fn lib_tool_023_validate_fails_on_an_invalid_file_on_too_few_outputs_and_without
             _ => passing(name),
         })
     };
-    let (result, _, calls) = validate_fake(root.path(), &out_dir, &answer);
+    let (result, _, calls) = validate_fake(root.path(), &out_dir, &outputs, &answer);
     let b = "b.golden.sacm.xmi";
     assert_eq!(
         result,
@@ -1509,8 +1528,10 @@ fn lib_tool_023_validate_fails_on_an_invalid_file_on_too_few_outputs_and_without
         "xmi__xmi-metadata-valid.sacm.xmi",
     ];
     let (root, out_dir) = validation_tree("lib-tool-023-stale", &goldens, &outputs);
-    let (result, _, calls) = validate_fake(root.path(), &out_dir, &|name: &str| Ok(passing(name)));
-    let stale = "xmi__xmi-metadata-valid.sacm.xmi is listed in METADATA_ONLY but is valid; remove it from the list";
+    let (result, _, calls) = validate_fake(root.path(), &out_dir, &outputs, &|name: &str| {
+        Ok(passing(name))
+    });
+    let stale = "crates/sacm/tests/data/sacm23/xmi/xmi-metadata-valid.sacm.xmi is listed in METADATA_ONLY but is valid; remove it from the list";
     assert!(
         result.as_ref().is_err_and(|e| e.contains(stale)),
         "{ROW}: a listed file that is valid fails the check, got {result:?}"
@@ -1521,32 +1542,12 @@ fn lib_tool_023_validate_fails_on_an_invalid_file_on_too_few_outputs_and_without
         "{ROW}: every file is checked"
     );
 
-    // Too few outputs: the strict-output step did not run.
-    let goldens = [
-        "a.golden.sacm.xmi",
-        "b.golden.sacm.xmi",
-        "c.golden.sacm.xmi",
-    ];
-    let outputs = ["x.sacm.xmi", "y.sacm.xmi"];
-    let (root, out_dir) = validation_tree("lib-tool-023-few", &goldens, &outputs);
-    let (result, _, calls) = validate_fake(root.path(), &out_dir, &|name: &str| Ok(passing(name)));
-    assert_eq!(
-        result,
-        Err(format!(
-            "fewer outputs (2) than golden files (3) in {}; run the strict-output step first",
-            out_dir.join(OUTPUTS_DIR).display()
-        )),
-        "{ROW}: fewer outputs than golden files fail, so the check cannot pass vacuously"
-    );
-    assert_eq!(
-        calls,
-        expected_calls(root.path(), &out_dir, &goldens, &outputs),
-        "{ROW}: every file is checked"
-    );
-
     // No golden files.
-    let (root, out_dir) = validation_tree("lib-tool-023-no-goldens", &[], &["x.sacm.xmi"]);
-    let (result, _, calls) = validate_fake(root.path(), &out_dir, &|name: &str| Ok(passing(name)));
+    let outputs = ["x.sacm.xmi"];
+    let (root, out_dir) = validation_tree("lib-tool-023-no-goldens", &[], &outputs);
+    let (result, _, calls) = validate_fake(root.path(), &out_dir, &outputs, &|name: &str| {
+        Ok(passing(name))
+    });
     assert_eq!(
         result,
         Err(format!("no golden files in {GOLDEN_DIR}")),
@@ -1565,11 +1566,455 @@ fn lib_tool_023_validate_fails_on_an_invalid_file_on_too_few_outputs_and_without
         &["x.sacm.xmi"],
     );
     let spawn = "could not run xmllint (is libxml2-utils installed?): not found";
-    let (result, _, _) = validate_fake(root.path(), &out_dir, &|_: &str| Err(spawn.to_owned()));
+    let (result, _, _) = validate_fake(root.path(), &out_dir, &["x.sacm.xmi"], &|_: &str| {
+        Err(spawn.to_owned())
+    });
     assert!(
         result.as_ref().is_err_and(|e| e.contains(spawn)),
         "{ROW}: a lint that cannot run fails the check with its error, got {result:?}"
     );
+}
 
-    assert_the_count_check_boundary();
+/// Manifest and discovered inputs must name exactly the same files, once each.
+#[test]
+fn lib_tool_023_inventory_rejects_missing_extra_duplicate_and_unknown_expectations() {
+    use std::fmt::Write;
+    use xtask::schema::fixtures::inventory;
+    let root = TempDir::new("schema-inventory");
+    for dir in [
+        "crates/sacm/tests/data/compat",
+        GOLDEN_DIR,
+        "third_party/corpus",
+    ] {
+        root.mkdir(dir);
+    }
+    let file = "crates/sacm/tests/data/sacm23/xmi/a.xmi";
+    root.write(file, b"<p/>");
+    let entry = format!("\"{file}\" = \"valid\"\n");
+    root.write("xtask/schema-expectations.toml", entry.as_bytes());
+    assert!(
+        inventory(root.path())
+            .unwrap_err()
+            .contains(METADATA_ONLY[0])
+    );
+    let mut metadata = String::new();
+    for &name in METADATA_ONLY {
+        root.write(name, b"<p/>");
+        writeln!(metadata, "\"{name}\" = \"metadata\"").unwrap();
+    }
+    root.write(
+        "xtask/schema-expectations.toml",
+        format!("{metadata}{entry}").as_bytes(),
+    );
+    assert_eq!(inventory(root.path()).unwrap().len(), 3);
+    root.write("third_party/corpus/model.sacm", b"<p/>");
+    for (manifest, expected) in [
+        (
+            entry.clone(),
+            "unlisted input third_party/corpus/model.sacm",
+        ),
+        (String::new(), file),
+        (format!("{entry}\"absent.xmi\" = \"valid\""), "absent.xmi"),
+        (entry.repeat(2), "duplicate"),
+        (entry.replace("valid", "skip"), "skip"),
+        (entry.replace("valid", "metadata"), file),
+    ] {
+        root.write(
+            "xtask/schema-expectations.toml",
+            format!("{metadata}{manifest}").as_bytes(),
+        );
+        let error = inventory(root.path()).unwrap_err();
+        assert!(error.contains(expected), "{ROW}: {error}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn lib_tool_023_only_the_expected_refusal_can_replace_an_output() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{ExitStatus, Output};
+    use xtask::schema::fixtures::produce_with;
+    let root = TempDir::new("schema-refusal");
+    let file = "crates/sacm/tests/data/sacm23/xmi/invalid/wrapper-empty-no-package.sacm.xmi";
+    let input = include_bytes!(
+        "../../crates/sacm/tests/data/sacm23/xmi/invalid/wrapper-empty-no-package.sacm.xmi"
+    );
+    root.write(file, input);
+    let stale = root.path().join("outputs");
+    root.write("outputs/stale.xmi", b"unrelated");
+    let reason = sacm::xmi::read(
+        input,
+        &sacm::xmi::ReadOptions::default().with_mode(sacm::xmi::Mode::Tolerant),
+    )
+    .unwrap_err();
+    let refusal = format!("sacm: {file}: SACM-XMI-001 {reason}\n");
+    let run = |status, stderr: &str, write: bool| {
+        produce_with(
+            root.path(),
+            &stale,
+            &BTreeMap::from([(file.to_owned(), "read:SACM-XMI-001".to_owned())]),
+            &mut |_, path| {
+                assert_ne!(path.parent(), Some(stale.as_path()));
+                if write {
+                    fs::write(path, b"unexpected").unwrap();
+                }
+                Ok(Output {
+                    status: ExitStatus::from_raw(status),
+                    stdout: Vec::new(),
+                    stderr: stderr.as_bytes().to_vec(),
+                })
+            },
+            &mut Vec::new(),
+        )
+    };
+    run(2 << 8, &refusal, false).unwrap();
+    for (status, error, wrote) in [
+        (2 << 8, "could not read file", false),
+        (2 << 8, &refusal, true),
+        (1 << 8, "", false),
+        (0, "", true),
+        (9, "", false),
+    ] {
+        let problem = run(status, error, wrote).unwrap_err();
+        assert!(problem.contains(file), "{ROW}: {problem}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn lib_tool_023_save_refusal_requires_the_expected_code_and_report() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{ExitStatus, Output};
+    use xtask::schema::fixtures::produce_with;
+    let root = TempDir::new("schema-save");
+    let file = "crates/sacm/tests/data/compat/emf-subclasses.xmi";
+    let input = include_bytes!("../../crates/sacm/tests/data/compat/emf-subclasses.xmi");
+    root.write(file, input);
+    let doc = sacm::xmi::read(
+        input,
+        &sacm::xmi::ReadOptions::default().with_mode(sacm::xmi::Mode::Tolerant),
+    )
+    .unwrap();
+    let reason = sacm::xmi::write(doc.document(), &sacm::xmi::WriteOptions::default()).unwrap_err();
+    let run = |expected: &str, message: &str| {
+        produce_with(
+            root.path(),
+            &root.path().join("outputs"),
+            &BTreeMap::from([(file.to_owned(), expected.to_owned())]),
+            &mut |_, _| {
+                Ok(Output {
+                    status: ExitStatus::from_raw(1 << 8),
+                    stdout: format!("{file}: round trip failed: {message}\n").into_bytes(),
+                    stderr: vec![],
+                })
+            },
+            &mut Vec::new(),
+        )
+    };
+    run("write:SACM-XMI-006", &reason.to_string()).unwrap();
+    for (expected, message) in [
+        ("write:SACM-XMI-006", "1 difference"),
+        ("write:SACM-XMI-016", &reason.to_string()),
+        ("valid", &reason.to_string()),
+    ] {
+        let problem = run(expected, message).unwrap_err();
+        assert!(
+            problem.contains(file) && problem.contains(expected),
+            "{ROW}: {problem}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn lib_tool_023_a_previous_run_cannot_supply_a_missing_output() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{ExitStatus, Output};
+    use xtask::schema::fixtures::produce_with;
+    let (root, out_dir) = validation_tree("schema-stale", &["a.golden.sacm.xmi"], &[]);
+    let file = "crates/sacm/tests/data/sacm23/xmi/test.xmi";
+    root.write(file, b"<p/>");
+    let run = |write: bool, code: Option<i32>| {
+        produce_with(
+            root.path(),
+            &out_dir.join(OUTPUTS_DIR),
+            &BTreeMap::from([(file.to_owned(), "valid".to_owned())]),
+            &mut |_, path| {
+                if write {
+                    fs::write(path, b"<p/>")?;
+                }
+                let status = code.ok_or_else(|| std::io::Error::other("cannot start"))?;
+                Ok(Output {
+                    status: ExitStatus::from_raw(status << 8),
+                    stdout: vec![],
+                    stderr: vec![],
+                })
+            },
+            &mut Vec::new(),
+        )
+    };
+    let (first, _) = run(true, Some(0)).unwrap();
+    let (second, required) = run(false, Some(0)).unwrap();
+    assert_ne!(first, second);
+    let result = validate_with(
+        root.path(),
+        &out_dir,
+        &second,
+        &required,
+        &mut |_, _| Ok(passing("valid")),
+        &mut Vec::new(),
+    );
+    assert_eq!(result, Err(format!("missing strict output for {file}")));
+    for status in [None, Some(1), Some(2)] {
+        assert!(run(true, status).unwrap_err().contains(file));
+    }
+}
+
+#[cfg(unix)]
+fn small_inventory(root: &TempDir) {
+    root.mkdir("crates/sacm/tests/data/compat");
+    root.mkdir("third_party/corpus");
+    for name in METADATA_ONLY {
+        root.write(name, b"<p/>");
+    }
+    root.write(
+        "xtask/schema-expectations.toml",
+        format!(
+            "\"{}\" = \"metadata\"\n\"{}\" = \"metadata\"\n",
+            METADATA_ONLY[0], METADATA_ONLY[1]
+        )
+        .as_bytes(),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn lib_tool_023_rejects_linked_inputs_and_output_ancestors() {
+    use std::os::unix::fs::symlink;
+    use xtask::schema::fixtures::{inventory, produce_with};
+    for rel in [
+        "xtask/schema-expectations.toml",
+        "crates/sacm/tests/data",
+        "third_party/corpus",
+        METADATA_ONLY[0],
+    ] {
+        let root = TempDir::new("schema-link");
+        small_inventory(&root);
+        let path = root.path().join(rel);
+        let moved = root.path().join("elsewhere");
+        fs::rename(&path, &moved).unwrap();
+        symlink(&moved, &path).unwrap();
+        let problem = inventory(root.path()).unwrap_err();
+        assert!(problem.contains(rel), "{ROW}: {problem}");
+    }
+
+    // A regular file in place of a directory gives ENOTDIR, even as root.
+    // Only NotFound permits walking on to a component still to be created.
+    let root = TempDir::new("schema-blocked-parent");
+    root.write("xtask", b"not a directory");
+    let problem = inventory(root.path()).unwrap_err();
+    let manifest = root
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("xtask/schema-expectations.toml");
+    assert!(
+        problem.starts_with(&format!("inspect {}: ", manifest.display())),
+        "{ROW}: path inspection failed, got {problem}"
+    );
+
+    let root = TempDir::new("schema-manifest-dir");
+    root.mkdir("xtask/schema-expectations.toml");
+    let problem = inventory(root.path()).unwrap_err();
+    assert!(
+        problem.contains("expected a regular file"),
+        "{ROW}: {problem}"
+    );
+
+    let root = TempDir::new("schema-output-link");
+    root.mkdir("elsewhere");
+    symlink(root.path().join("elsewhere"), root.path().join("out")).unwrap();
+    let result = produce_with(
+        root.path(),
+        &root.path().join("out/outputs"),
+        &BTreeMap::new(),
+        &mut |_, _| unreachable!(),
+        &mut Vec::new(),
+    );
+    assert!(result.unwrap_err().contains("out"));
+    assert!(!root.path().join("elsewhere/outputs").exists());
+}
+
+#[test]
+fn lib_tool_023_conversions_require_fixture_paths_and_unique_output_names() {
+    use xtask::schema::fixtures::produce_with;
+    let root = TempDir::new("schema-paths");
+    let base = "crates/sacm/tests/data/sacm23";
+    root.write(&format!("{base}/a.xmi"), b"valid");
+    root.mkdir(&format!("{base}/sub"));
+    for file in [
+        "../a.xmi",
+        "/a.xmi",
+        "a.xmi",
+        "third_party/corpus/../a.xmi",
+        "crates/sacm/tests/data/sacm23/sub/../a.xmi",
+        "crates/sacm/tests/data/sacm23/sub\\a.xmi",
+        "crates/sacm/tests/data/sacm23/a.xmi:stream",
+        "crates/sacm/tests/data/sacm23/a\n.xmi",
+        "crates/sacm/tests/data/sacm23/sub",
+    ] {
+        let result = produce_with(
+            root.path(),
+            &root.path().join("outputs"),
+            &BTreeMap::from([(file.to_owned(), "valid".to_owned())]),
+            &mut |_, _| panic!("{ROW}: passed {file:?} to sacm"),
+            &mut Vec::new(),
+        );
+        let expected = if file.ends_with("/sub") {
+            "expected a regular file"
+        } else {
+            "invalid fixture path"
+        };
+        let problem = result.unwrap_err();
+        assert!(problem.contains(expected), "{ROW}: {file:?}: {problem}");
+    }
+    let cases: BTreeMap<_, _> = ["sub/a.xmi", "sub__a.xmi"]
+        .into_iter()
+        .map(|name| {
+            let file = format!("{base}/{name}");
+            root.write(&file, b"valid");
+            (file, "valid".to_owned())
+        })
+        .collect();
+    let problem = produce_with(
+        root.path(),
+        &root.path().join("outputs"),
+        &cases,
+        &mut |_, _| panic!("{ROW}: collision must be caught before conversion"),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+    assert!(
+        problem.contains("duplicate output name"),
+        "{ROW}: {problem}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn lib_tool_023_validation_uses_the_cli_beside_xtask_and_single_path_arguments() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::process::Command;
+    let Some(dir) = spec_dir(ROW, &[MODEL_FILE, XMI_XSD]) else {
+        return;
+    };
+    let root = root_with_spec("schema-other-checkout", &dir, &[MODEL_FILE, XMI_XSD]);
+    small_inventory(&root);
+    let tools = TempDir::new("schema-tools");
+    let xtask = tools.path().join("xtask");
+    fs::copy(env!("CARGO_BIN_EXE_xtask"), &xtask).unwrap();
+    let script = |tree: &TempDir, name: &str, body: &str| {
+        tree.write(name, format!("#!/bin/sh\n{body}\n").as_bytes());
+        fs::set_permissions(tree.path().join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    script(
+        &root,
+        "target/debug/sacm",
+        "echo wrong-executable >&2; exit 42",
+    );
+    script(
+        &tools,
+        "xmllint",
+        r#"
+case "$5" in
+  *xmi-metadata*) echo "Schemas validity error : Element '{http://www.omg.org/spec/XMI/20131001}exporter'" >&2; exit 3 ;;
+esac
+exit 0"#,
+    );
+    script(
+        &tools,
+        "sacm",
+        r#"
+[ "$#" = 4 ] && [ "$1" = roundtrip ] && [ -f "$2" ] && [ "$3" = -o ] || exit 55
+case "$4" in
+  /*) printf '%s' "$2" > "$4" ;;
+  *) exit 56 ;;
+esac"#,
+    );
+    let unusual = "third_party/corpus/-case $(sample) & 'two words'.model";
+    root.write(unusual, b"<p/>");
+    let manifest = root.path().join("xtask/schema-expectations.toml");
+    let baseline = fs::read_to_string(&manifest).unwrap();
+    fs::write(manifest, format!("{baseline}\"{unusual}\" = \"valid\"\n")).unwrap();
+    let run = || {
+        Command::new(&xtask)
+            .env("XTASK_ROOT", root.path())
+            .env("PATH", tools.path())
+            .args(["schema", "validate", "--out", "my output"])
+            .output()
+            .unwrap()
+    };
+    let output = run();
+    assert!(output.status.success(), "{ROW}: {output:?}");
+    let outputs = root.path().join("my output/outputs");
+    let fresh = fs::read_dir(outputs)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let saved = fresh.join(
+        unusual
+            .strip_prefix("third_party/")
+            .unwrap()
+            .replace('/', "__"),
+    );
+    assert_eq!(fs::read_to_string(saved).unwrap(), unusual);
+    fs::rename(tools.path().join("sacm"), tools.path().join("other")).unwrap();
+    symlink(tools.path().join("other"), tools.path().join("sacm")).unwrap();
+    let output = run();
+    assert!(
+        !output.status.success() && String::from_utf8_lossy(&output.stderr).contains("sacm"),
+        "{ROW}: {output:?}"
+    );
+    let schema = root.path().join("my output").join(SCHEMA_FILE);
+    fs::rename(&schema, root.path().join("original")).unwrap();
+    symlink(root.path().join("original"), &schema).unwrap();
+    let output = run();
+    assert!(
+        !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(SCHEMA_FILE),
+        "{ROW}: {output:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn lib_tool_023_refusal_check_enforces_the_input_limit() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{ExitStatus, Output};
+    use xtask::schema::fixtures::produce_with;
+    let root = TempDir::new("schema-limit");
+    let file = "third_party/corpus/test.model";
+    root.write(file, b"<p/>");
+    let max = sacm::xmi::Limits::default().max_input_bytes();
+    let input = fs::File::create(root.path().join(file)).unwrap();
+    let check = |size| {
+        input.set_len(size).unwrap();
+        produce_with(
+            root.path(),
+            &root.path().join("outputs"),
+            &BTreeMap::from([(file.to_owned(), "read:SACM-XMI-001".to_owned())]),
+            &mut |_, _| {
+                Ok(Output {
+                    status: ExitStatus::from_raw(2 << 8),
+                    stdout: vec![],
+                    stderr: vec![],
+                })
+            },
+            &mut Vec::new(),
+        )
+        .unwrap_err()
+    };
+    assert!(check(max).contains("expected read:SACM-XMI-001"));
+    assert!(check(max + 1).contains("input exceeds"));
 }
