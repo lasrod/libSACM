@@ -1729,6 +1729,21 @@ fn lib_tool_023_rejects_linked_inputs_and_output_ancestors() {
         assert!(problem.contains(rel), "{ROW}: {problem}");
     }
 
+    // A regular file in place of a directory gives ENOTDIR, even as root.
+    // Only NotFound permits walking on to a component still to be created.
+    let root = TempDir::new("schema-blocked-parent");
+    root.write("xtask", b"not a directory");
+    let problem = inventory(root.path()).unwrap_err();
+    let manifest = root
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("xtask/schema-expectations.toml");
+    assert!(
+        problem.starts_with(&format!("inspect {}: ", manifest.display())),
+        "{ROW}: path inspection failed, got {problem}"
+    );
+
     let root = TempDir::new("schema-manifest-dir");
     root.mkdir("xtask/schema-expectations.toml");
     let problem = inventory(root.path()).unwrap_err();
