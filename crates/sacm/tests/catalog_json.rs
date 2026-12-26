@@ -473,7 +473,7 @@ mod with_serde {
         let catalog = catalog();
         let severities = severities(&catalog);
         let templates = list(&catalog, "templates");
-        assert_eq!(templates.len(), 221, "{ROW}: the number of templates");
+        assert_eq!(templates.len(), 223, "{ROW}: the number of templates");
         let mut switched_count = 0;
         for entry in templates {
             let id = string(entry, "id");

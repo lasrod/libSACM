@@ -25,7 +25,8 @@
 //!   ADR 0041 D4, D6): a root in an older SACM revision's namespace and one
 //!   in a SACM-like namespace are `Tolerated("LIB-COMPAT-004")`, refused
 //!   strictly and read tolerantly with a Warning of the strict code at the
-//!   strict location; a SACM 2.4 root is a `Limit`, refused in both modes.
+//!   strict location; a root of SACM 2.4 or a later revision is a `Limit`,
+//!   refused in both modes.
 
 use std::fs;
 use std::path::Path;
@@ -567,6 +568,23 @@ mod api {
                 root_in("http://www.omg.org/spec/SACM/20260504").into_bytes(),
                 "SACM-XMI-008",
             ),
+            // An attribute the parser takes for a declaration (slice 0133,
+            // LIB-SEC-032).
+            (
+                "XmlnsAttribute",
+                format!(
+                    "<sacm:ArgumentPackage xmlns:sacm=\"{SACM_NS}\" xmlns:xmi=\"{XMI_NS}\" \
+                     xmi:id=\"p\" p:xmlns=\"v\"><name content=\"p\"/></sacm:ArgumentPackage>"
+                )
+                .into_bytes(),
+                "SACM-SEC-002",
+            ),
+            // A later revision's root is the same entry (slice 0133).
+            (
+                "Sacm24",
+                root_in("http://www.omg.org/spec/SACM/20260901").into_bytes(),
+                "SACM-XMI-008",
+            ),
         ];
         for (entry, input, code) in cases {
             let strict = strict_unsupported(entry, &input);
@@ -682,38 +700,52 @@ mod api {
                  refusal's code at its location"
             );
         }
-        // `Sacm24`: a Limit, refused in both modes alike with SACM-XMI-008,
-        // with no row and the label of a limit.
-        let input = root_in("http://www.omg.org/spec/SACM/2.4");
-        let strict = strict_unsupported("Sacm24", input.as_bytes());
-        let tolerant = match xmi::read(
-            input.as_bytes(),
-            &ReadOptions::default().with_mode(Mode::Tolerant),
-        ) {
-            Ok(output) => panic!(
-                "{ROW_004}: Sacm24: a tolerant read accepts it, with {:?}",
-                output.diagnostics()
+        assert_sacm_2_4_and_later_are_limits(ROW_004);
+    }
+
+    /// `Sacm24`: a Limit, refused in both modes alike with SACM-XMI-008, with
+    /// no row and the label of a limit. It covers SACM 2.4 and, since slice
+    /// 0133, every later revision, each with its own template.
+    fn assert_sacm_2_4_and_later_are_limits(row: &str) {
+        for (uri, template) in [
+            ("http://www.omg.org/spec/SACM/2.4", "SACM-XMI-008/sacm-2-4"),
+            (
+                "http://www.omg.org/spec/SACM/2.5",
+                "SACM-XMI-008/later-revision",
             ),
-            Err(error) => error,
-        };
-        assert_eq!(
-            tolerant, strict,
-            "{ROW_004}: Sacm24: the modes refuse differently"
-        );
-        assert_eq!(
-            (strict.code().as_str(), strict.template()),
-            ("SACM-XMI-008", "SACM-XMI-008/sacm-2-4"),
-            "{ROW_004}: Sacm24: code() and template()"
-        );
-        assert_eq!(
-            row_argument(&strict),
-            None,
-            "{ROW_004}: Sacm24: a Limit names no row"
-        );
-        assert!(
-            strict.to_string().ends_with(" (a limit of this version)"),
-            "{ROW_004}: Sacm24: the Display does not end with the label of a limit: {strict}"
-        );
+        ] {
+            let input = root_in(uri);
+            let strict = strict_unsupported("Sacm24", input.as_bytes());
+            let tolerant = match xmi::read(
+                input.as_bytes(),
+                &ReadOptions::default().with_mode(Mode::Tolerant),
+            ) {
+                Ok(output) => panic!(
+                    "{row}: Sacm24: {uri}: a tolerant read accepts it, with {:?}",
+                    output.diagnostics()
+                ),
+                Err(error) => error,
+            };
+            assert_eq!(
+                tolerant, strict,
+                "{row}: Sacm24: {uri}: the modes refuse differently"
+            );
+            assert_eq!(
+                (strict.code().as_str(), strict.template()),
+                ("SACM-XMI-008", template),
+                "{row}: Sacm24: {uri}: code() and template()"
+            );
+            assert_eq!(
+                row_argument(&strict),
+                None,
+                "{row}: Sacm24: {uri}: a Limit names no row"
+            );
+            assert!(
+                strict.to_string().ends_with(" (a limit of this version)"),
+                "{row}: Sacm24: {uri}: the Display does not end with the label of a limit: \
+                 {strict}"
+            );
+        }
     }
 
     /// The strict write refusal of `document`.

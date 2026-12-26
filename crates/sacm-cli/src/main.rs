@@ -98,8 +98,9 @@ struct ValidateArgs {
     /// Read in tolerant mode, which also opens a file a strict read refuses
     /// for a bad value or an untyped child, reporting it as Warnings; it
     /// still refuses a DOCTYPE, malformed XML, a root outside SACM or in SACM
-    /// 2.4, an XMI element in an XMI namespace it does not read, a repeated
-    /// `xmi:id`, an encoding it cannot decode and input over the read limits. The summary says
+    /// 2.4 or later, an XMI element in an XMI namespace it does not read, a
+    /// repeated `xmi:id`, an encoding it cannot decode, an attribute named
+    /// `p:xmlns` and input over the read limits. The summary says
     /// "readable", never "valid".
     #[arg(long, conflicts_with = "strict")]
     tolerant: bool,

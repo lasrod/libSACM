@@ -1,5 +1,6 @@
 //! Roots in another SACM revision's namespace or a SACM-like one
-//! (LIB-COMPAT-004; D-VERSION; D-NS-PIN; M6 decision Q5; ADR 0041 D4, D5).
+//! (LIB-COMPAT-004; D-VERSION; D-NS-PIN; M6 decision Q5; ADR 0041 D4, D5,
+//! D16).
 //!
 //! XMI 2.5.1 §7.8.1 (p. 16): "the schema generator must use the namespace URI
 //! specified by the `Package::URI` property on the package representing the
@@ -10,7 +11,8 @@
 //!   `occurence` (the 2.0 to 2.2 spelling) as its `date`, with one more;
 //! - reads one in any other namespace whose URI contains `sacm` in any letter
 //!   case with one SACM-XMI-002 Warning per root;
-//! - refuses a SACM 2.4 root (LIB-COMPAT-018), as a strict read does, and a
+//! - refuses a SACM 2.4 root (LIB-COMPAT-018) and one in an OMG namespace with
+//!   a later date or version than SACM 2.3's, as a strict read does, and a
 //!   root in no namespace or a non-SACM one as `InvalidRoot` (SACM-XMI-001).
 //!
 //! A strict read refuses the older revisions and the SACM-like namespaces as
@@ -79,6 +81,57 @@ const SACM_24: [&str; 4] = [
     "http://www.omg.org/spec/SACM/20260504/Argumentation",
     "http://www.omg.org/spec/SACM/2.4",
     "http://www.omg.org/spec/SACM/2.4/Argumentation",
+];
+
+/// OMG namespaces of a revision later than SACM 2.3, by date or by version,
+/// that are not SACM 2.4's (ADR 0041 D16).
+const LATER: [&str; 8] = [
+    "http://www.omg.org/spec/SACM/20220302",
+    "http://www.omg.org/spec/SACM/20260901",
+    "http://www.omg.org/spec/SACM/20270101/Argumentation",
+    "http://www.omg.org/spec/SACM/99999999",
+    "http://www.omg.org/spec/SACM/2.5",
+    "http://www.omg.org/spec/SACM/2.10",
+    "http://www.omg.org/spec/SACM/3.0",
+    "http://www.omg.org/spec/SACM/3.0/Argumentation",
+];
+
+/// SACM-like namespaces that resemble a later revision's: an earlier or
+/// equal date or version, or a form that is neither eight ASCII digits nor
+/// `major.minor` in ASCII digits, alone or with a package, after OMG's base.
+const RESEMBLING: [&str; 20] = [
+    // Earlier dates, and dates that are not eight digits.
+    "http://www.omg.org/spec/SACM/20220228",
+    "http://www.omg.org/spec/SACM/20190101",
+    "http://www.omg.org/spec/SACM/2026090",
+    "http://www.omg.org/spec/SACM/202609011",
+    "http://www.omg.org/spec/SACM/2026-09-01",
+    // Equal and earlier versions, and versions that are not `major.minor`.
+    "http://www.omg.org/spec/SACM/2.3",
+    "http://www.omg.org/spec/SACM/1.9",
+    "http://www.omg.org/spec/SACM/2",
+    "http://www.omg.org/spec/SACM/2.",
+    "http://www.omg.org/spec/SACM/2.5.1",
+    "http://www.omg.org/spec/SACM/2.x",
+    "http://www.omg.org/spec/SACM/v2.5",
+    // What follows a later date is no package name.
+    "http://www.omg.org/spec/SACM/20260901/",
+    "http://www.omg.org/spec/SACM/20260901/a/b",
+    "http://www.omg.org/spec/SACM/20260901/2",
+    // Full-width digits: eight of them, eight bytes with one of them, and in
+    // a version.
+    "http://www.omg.org/spec/SACM/\u{FF12}\u{FF10}\u{FF12}\u{FF16}\u{FF10}\u{FF19}\u{FF10}\u{FF11}",
+    "http://www.omg.org/spec/SACM/20260\u{FF19}",
+    "http://www.omg.org/spec/SACM/2.\u{FF15}",
+    // Another base than OMG's.
+    "https://www.omg.org/spec/SACM/20260901",
+    "http://omg.sacm/2.5",
+];
+
+/// Later versions with a number no machine integer holds.
+const LATER_BEYOND_INTEGERS: [&str; 2] = [
+    "http://www.omg.org/spec/SACM/99999999999999999999.0",
+    "http://www.omg.org/spec/SACM/2.99999999999999999999",
 ];
 
 /// Golden 1, input: an ArgumentPackage in SACM 2.2's
@@ -322,9 +375,16 @@ fn lib_compat_004_a_strict_read_refuses_an_older_revision_with_sacm_xmi_008() {
 
 #[test]
 fn lib_compat_004_a_sacm_like_namespace_reads_with_sacm_xmi_002_in_tolerant_mode_only() {
+    assert_sacm_like(&SACM_LIKE);
+}
+
+/// Asserts that a tolerant read reads `R` in each of `uris` as it does in the
+/// pinned namespace, with one SACM-XMI-002 Warning at the root, and that a
+/// strict read refuses it as `Unsupported` with SACM-XMI-002.
+fn assert_sacm_like(uris: &[&str]) {
     let pinned =
         read_ok("R in the pinned namespace", &r_in(SACM_NS), Mode::Tolerant).into_document();
-    for uri in SACM_LIKE {
+    for &uri in uris {
         let input = r_in(uri);
         let output = read_ok(uri, &input, Mode::Tolerant);
         let found: Vec<Seen> = output.diagnostics().iter().map(seen).collect();
@@ -493,6 +553,105 @@ fn lib_compat_004_sacm_2_4_is_refused_in_both_modes() {
             ),
             "{ROW}: {uri}: the Display does not end with the 2.4 reason: {strict}"
         );
+    }
+}
+
+/// Asserts that both modes refuse `R` in the namespace `uri` alike, as one of
+/// a revision later than SACM 2.3.
+fn assert_refused_as_later(uri: &str) {
+    let input = r_in(uri);
+    let strict = refusal(uri, &input, Mode::Strict);
+    let tolerant = refusal(uri, &input, Mode::Tolerant);
+    assert_eq!(
+        tolerant, strict,
+        "{ROW}: {uri}: the modes refuse differently"
+    );
+    assert!(
+        matches!(strict, ReadError::Unsupported { .. }),
+        "{ROW}: {uri}: not Unsupported: {strict:?}"
+    );
+    assert_eq!(
+        (strict.code().as_str(), strict.template(), strict.location()),
+        (
+            "SACM-XMI-008",
+            "SACM-XMI-008/later-revision",
+            Some(loc(1, 1))
+        ),
+        "{ROW}: {uri}: the code, template and location"
+    );
+    assert_eq!(
+        arguments_of(strict.arguments()),
+        owned(&[("element", "p:ArgumentPackage"), ("namespace", uri)]),
+        "{ROW}: {uri}: the arguments, with no row"
+    );
+    assert_eq!(
+        strict.to_string(),
+        format!(
+            "the reader cannot represent the input at line 1, column 1: the root element \
+             \"p:ArgumentPackage\" is in the namespace \"{uri}\" of a SACM revision later than \
+             2.3, so it is not read as SACM 2.3 (a limit of this version)"
+        ),
+        "{ROW}: {uri}: the Display"
+    );
+}
+
+#[test]
+fn lib_compat_004_a_later_sacm_revision_is_refused_in_both_modes() {
+    // First, so that one failure names every namespace that is read.
+    let read_tolerantly: Vec<&str> = LATER
+        .into_iter()
+        .filter(|uri| xmi::read(r_in(uri).as_bytes(), &options(Mode::Tolerant)).is_ok())
+        .collect();
+    assert!(
+        read_tolerantly.is_empty(),
+        "{ROW}: a tolerant read reads a later revision as SACM 2.3: {read_tolerantly:?}"
+    );
+    for uri in LATER {
+        assert_refused_as_later(uri);
+    }
+    // In a wrapper, a later root is refused at its own start tag.
+    let after_pinned = format!(
+        "<xmi:XMI xmlns:xmi=\"{XMI_NS}\">\n  \
+         <s:ArgumentPackage xmlns:s=\"{SACM_NS}\" xmi:id=\"p1\"/>\n  \
+         <l:ArgumentPackage xmlns:l=\"http://www.omg.org/spec/SACM/20260901\" xmi:id=\"p2\"/>\n\
+         </xmi:XMI>"
+    );
+    let at = position_of(&after_pinned, "<l:ArgumentPackage");
+    for mode in MODES {
+        let error = refusal("[pinned, later]", &after_pinned, mode);
+        assert!(
+            matches!(error, ReadError::Unsupported { .. }),
+            "{ROW}: [pinned, later]: a {mode:?} read is not Unsupported: {error:?}"
+        );
+        assert_eq!(
+            (error.template(), error.location()),
+            ("SACM-XMI-008/later-revision", Some(at)),
+            "{ROW}: [pinned, later]: the template and location of a {mode:?} read"
+        );
+    }
+    // InvalidRoot takes precedence: a root in no SACM namespace after a
+    // later one is still the one refused.
+    let before_foreign = after_pinned.replace(
+        "</xmi:XMI>",
+        "  <x:ArgumentPackage xmlns:x=\"urn:x\" xmi:id=\"p3\"/>\n</xmi:XMI>",
+    );
+    let at = position_of(&before_foreign, "<x:ArgumentPackage");
+    for mode in MODES {
+        let error = refusal("[pinned, later, urn:x]", &before_foreign, mode);
+        assert!(
+            matches!(error, ReadError::InvalidRoot { .. }) && error.location() == Some(at),
+            "{ROW}: [pinned, later, urn:x]: a {mode:?} read is not InvalidRoot at the third \
+             root: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn lib_compat_004_a_namespace_that_only_resembles_a_later_revision_stays_sacm_like() {
+    assert_sacm_like(&RESEMBLING);
+    // A version with a number too large to compare as an integer is later.
+    for uri in LATER_BEYOND_INTEGERS {
+        assert_refused_as_later(uri);
     }
 }
 

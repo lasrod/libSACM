@@ -5,6 +5,7 @@
 - Date: 2026-11-19
 - Matrix rows: LIB-SEC-003, LIB-COMPAT-004, LIB-COMPAT-016; LIB-SEC-007 (amendment 2);
   LIB-COMPAT-024 (amendment 3); LIB-SEC-022 (amendment 4); LIB-SEC-023 (amendment 5).
+- Issue: https://github.com/lasrod/libSACM/issues/193 (amendment 6).
 - Amends: ADR 0005 B2, ADR 0016 D6 (closed here), ADR 0030 amendment 3 (labels) and ADR 0035 D1.
 
 ## Context
@@ -244,3 +245,27 @@ where amendment 1's one budget suffices. Stating the bound and changing nothing:
 times a plain read from 29 MB, and amendment 1 promises that what a read keeps is counted.
 
 *Amendment 5 status: accepted (the maintainer, 2026-12-09).*
+
+## Amendment 6 (2026-12-25): every later SACM revision is refused (LIB-COMPAT-004, slice 0133)
+
+D4 refuses SACM 2.4 in two namespaces, `…/SACM/20260504` and `…/SACM/2.4`. SACM 2.4 Beta1
+declares neither: its documents and model file give no package `URI`, and `20260504` is only
+the folder of the model file's address, the inference D-NS-PIN makes for 2.3. OMG dates each
+version's folder, so a formal SACM 2.4 file will probably have another date. It would be
+SACM-like, so a tolerant read would take it for SACM 2.3 and a write would turn it into 2.3.
+
+- **D16. Later revisions are refused in both modes.** A root in
+  `http://www.omg.org/spec/SACM/` followed by eight digits greater than `20220301`, or by a
+  version `major.minor` later than 2.3, alone or with a package, is `Unsupported` with
+  SACM-XMI-008. The template is new, `SACM-XMI-008/later-revision`, because only the date or
+  version is known. The two namespaces of D4 keep theirs, `SACM-XMI-008/sacm-2-4`.
+- **Unchanged.** An earlier date or version that is not recognised stays SACM-like, as does a
+  URI of any other form.
+
+Consequences: breaking for a tolerant read of a root in such a namespace. No such file is known.
+
+Alternatives considered: adding the formal date once OMG publishes it (rejected: releases
+already in use would misread the file until then); refusing every unrecognised OMG namespace
+(rejected: older ones are read without known loss, with a Warning).
+
+*Amendment 6 status: accepted (the maintainer, 2026-12-25).*

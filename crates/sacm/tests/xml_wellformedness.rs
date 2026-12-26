@@ -4,7 +4,10 @@
 //! ADR 0005 B1, ADR 0016), and the declaration of the namespace prefix
 //! `xmlns` that the W3C XML Conformance Test Suite case rmt-ns10-032 found
 //! (LIB-SEC-006 items 8-10), and a namespace declaration repeated in one
-//! start tag (LIB-SEC-008).
+//! start tag (LIB-SEC-008). An attribute with the local name `xmlns` and a
+//! prefix, which roxmltree takes for a declaration, is no error, but is
+//! refused as `ReadError::Unsupported` (SACM-SEC-002) rather than lost
+//! (LIB-SEC-032).
 //!
 //! roxmltree 0.21.3 finds some of these errors itself, and refuses an XML
 //! declaration with a tab or line break after `<?xml`. Every test holds with
@@ -2276,7 +2279,8 @@ fn lib_sec_006_prefixes_that_only_start_with_xml_are_not_refused() {
     let xml =
         format!("{ROOT_START} xmi:id=\"p\" xmlns:xml=\"http://www.w3.org/XML/1998/namespace\"/>");
     assert_ok_with_id(row, xml.as_bytes(), "p");
-    // An attribute whose local name is `xmlns` but whose prefix is not.
+    // An attribute whose local name is `xmlns` but whose prefix is not: it is
+    // well-formed, and refused as Unsupported (LIB-SEC-032).
     let local = format!("{ROOT_START} xmlns:q=\"urn:q\" xmi:id=\"p\"><c q:xmlns=\"1\"/>{ROOT_END}");
     assert_not_malformed(row, local.as_bytes());
 }
@@ -2309,11 +2313,44 @@ fn lib_sec_006_xmlns_xmlns_text_in_a_comment_cdata_pi_or_value_is_not_refused() 
 /// inputs stay as they were; [`Sweep::WithXmlnsXmlns`] also declares the
 /// prefix `xmlns` on elements (LIB-SEC-006 item 10), and writes
 /// `xmlns:xmlns` as text in comments, PIs, CDATA sections, text and
-/// attribute values.
+/// attribute values; [`Sweep::WithPrefixedXmlns`] writes attributes named
+/// `p:xmlns` and `xml:xmlns` on elements (LIB-SEC-032), and that text in the
+/// same places.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sweep {
     Sec005,
     WithXmlnsXmlns,
+    WithPrefixedXmlns,
+}
+
+impl Sweep {
+    /// What the sweep adds to comments, PIs, CDATA sections, text and
+    /// attribute values.
+    fn text_tokens(self) -> &'static [&'static str] {
+        match self {
+            Self::Sec005 => &[],
+            Self::WithXmlnsXmlns => XMLNS_TEXT_TOKENS,
+            Self::WithPrefixedXmlns => PREFIXED_XMLNS_TEXT_TOKENS,
+        }
+    }
+
+    /// The attribute names the sweep adds to elements.
+    fn attribute_names(self) -> &'static [&'static str] {
+        match self {
+            Self::Sec005 => &[],
+            Self::WithXmlnsXmlns => &["xmlns:xmlns", "xmlns:xmlns", "xmlns:xmlnsx"],
+            Self::WithPrefixedXmlns => &["p:xmlns", "xml:xmlns", "p:xmlnsx"],
+        }
+    }
+
+    /// The attributes the sweep adds to the root, now and then.
+    fn root_attributes(self) -> &'static [&'static str] {
+        match self {
+            Self::Sec005 => &[],
+            Self::WithXmlnsXmlns => &[" xmlns:xmlns=\"u\"", " xmlns:xmlns=''", " xmlns:xmlnsx='u'"],
+            Self::WithPrefixedXmlns => &[" p:xmlns=\"u\"", " xml:xmlns=''", " p:xmlnsx='u'"],
+        }
+    }
 }
 
 /// A xorshift64 generator with a fixed seed, so the sweep is the same on
@@ -2340,8 +2377,8 @@ impl Generator {
         choices[self.below(choices.len())]
     }
 
-    /// One of `choices`, or under [`Sweep::WithXmlnsXmlns`] one of `choices`
-    /// and `extra`. Under [`Sweep::Sec005`] it draws exactly as
+    /// One of `choices`, or under another sweep than [`Sweep::Sec005`] one of
+    /// `choices` and `extra`. Under [`Sweep::Sec005`] it draws exactly as
     /// [`pick`](Self::pick) does, so LIB-SEC-005's inputs are unchanged.
     fn pick_in<'a>(&mut self, sweep: Sweep, choices: &[&'a str], extra: &[&'a str]) -> &'a str {
         if sweep == Sweep::Sec005 {
@@ -2421,6 +2458,9 @@ const CDATA_TOKENS: &[&str] = &[
 /// What [`Sweep::WithXmlnsXmlns`] adds to comments, PIs, CDATA sections,
 /// text and attribute values: `xmlns:xmlns` that declares nothing.
 const XMLNS_TEXT_TOKENS: &[&str] = &["xmlns:xmlns='x'", " xmlns:xmlns=\"\"", "xmlns:xmlnsx"];
+/// What [`Sweep::WithPrefixedXmlns`] adds to the same places: `p:xmlns` that
+/// is no attribute.
+const PREFIXED_XMLNS_TEXT_TOKENS: &[&str] = &["p:xmlns='x'", " p:xmlns=\"\"", "xml:xmlns"];
 
 /// Character data, with references.
 const TEXT_TOKENS: &[&str] = &[
@@ -2439,7 +2479,7 @@ const TEXT_TOKENS: &[&str] = &[
 fn generated_comment(g: &mut Generator, sweep: Sweep) -> String {
     format!(
         "<!--{}-->",
-        g.tokens_in(sweep, COMMENT_TOKENS, XMLNS_TEXT_TOKENS, 5)
+        g.tokens_in(sweep, COMMENT_TOKENS, sweep.text_tokens(), 5)
     )
 }
 
@@ -2448,14 +2488,14 @@ fn generated_pi(g: &mut Generator, sweep: Sweep) -> String {
     let separator = g.pick(PI_SEPARATORS);
     format!(
         "<?{target}{separator}{}?>",
-        g.tokens_in(sweep, PI_TOKENS, XMLNS_TEXT_TOKENS, 4)
+        g.tokens_in(sweep, PI_TOKENS, sweep.text_tokens(), 4)
     )
 }
 
 fn generated_cdata(g: &mut Generator, sweep: Sweep) -> String {
     format!(
         "<![CDATA[{}]]>",
-        g.tokens_in(sweep, CDATA_TOKENS, XMLNS_TEXT_TOKENS, 5)
+        g.tokens_in(sweep, CDATA_TOKENS, sweep.text_tokens(), 5)
     )
 }
 
@@ -2479,7 +2519,7 @@ fn generated_value(g: &mut Generator, sweep: Sweep, quote: char) -> String {
         "&amp;#xD800;",
         "&#x110000;",
     ];
-    g.tokens_in(sweep, &choices, XMLNS_TEXT_TOKENS, 4)
+    g.tokens_in(sweep, &choices, sweep.text_tokens(), 4)
 }
 
 /// A child element with attributes and, at depth 0, content.
@@ -2491,7 +2531,7 @@ fn generated_element(g: &mut Generator, sweep: Sweep, depth: usize) -> String {
         let attribute = g.pick_in(
             sweep,
             &["a", "b", ":a", "xmlns:p", "xmlns:q", "xmlns"],
-            &["xmlns:xmlns", "xmlns:xmlns", "xmlns:xmlnsx"],
+            sweep.attribute_names(),
         );
         if used.contains(&attribute) {
             continue;
@@ -2545,7 +2585,7 @@ fn generated_content(g: &mut Generator, sweep: Sweep, depth: usize) -> String {
             1 => generated_cdata(g, sweep),
             2 => generated_pi(g, sweep),
             3 => generated_element(g, sweep, depth),
-            _ => g.tokens_in(sweep, TEXT_TOKENS, XMLNS_TEXT_TOKENS, 3),
+            _ => g.tokens_in(sweep, TEXT_TOKENS, sweep.text_tokens(), 3),
         })
         .collect()
 }
@@ -2643,6 +2683,29 @@ struct SweepCounts {
     xmlns_text_only: usize,
 }
 
+/// Input `index` of a sweep of `kind`: a readable root that binds `p`, with
+/// generated content, and now and then something before and after it.
+fn generated_input(g: &mut Generator, kind: Sweep, index: usize) -> String {
+    let prolog = if index % 2 == 0 {
+        generated_misc(g, kind)
+    } else {
+        String::new()
+    };
+    let content = generated_content(g, kind, 0);
+    let epilog = if g.below(4) == 0 {
+        generated_misc(g, kind)
+    } else {
+        String::new()
+    };
+    // Every sweep but LIB-SEC-005's also adds to the root, now and then.
+    let on_root = if kind != Sweep::Sec005 && g.below(8) == 0 {
+        g.pick(kind.root_attributes())
+    } else {
+        ""
+    };
+    format!("{prolog}{ROOT_START} xmi:id=\"p\" xmlns:p=\"u\"{on_root}>{content}{ROOT_END}{epilog}")
+}
+
 /// Generates `inputs` documents of `kind` from `seed` and reads each one.
 /// Fails the test, citing `row`, when `read` does not refuse as `Malformed`
 /// one that roxmltree refuses, and when it refuses one that roxmltree parses
@@ -2654,26 +2717,7 @@ fn sweep(row: &str, kind: Sweep, seed: u64, inputs: usize) -> SweepCounts {
     let mut counts = SweepCounts::default();
     let (mut mismatches, mut disagreements) = (0_usize, Vec::new());
     for index in 0..inputs {
-        let prolog = if index % 2 == 0 {
-            generated_misc(&mut g, kind)
-        } else {
-            String::new()
-        };
-        let content = generated_content(&mut g, kind, 0);
-        let epilog = if g.below(4) == 0 {
-            generated_misc(&mut g, kind)
-        } else {
-            String::new()
-        };
-        // LIB-SEC-006 also declares `xmlns` on the root, now and then.
-        let on_root = if kind == Sweep::WithXmlnsXmlns && g.below(8) == 0 {
-            g.pick(&[" xmlns:xmlns=\"u\"", " xmlns:xmlns=''", " xmlns:xmlnsx='u'"])
-        } else {
-            ""
-        };
-        let text = format!(
-            "{prolog}{ROOT_START} xmi:id=\"p\" xmlns:p=\"u\"{on_root}>{content}{ROOT_END}{epilog}"
-        );
+        let text = generated_input(&mut g, kind, index);
         let Ok(document) = roxmltree::Document::parse(&text) else {
             let result = read(row, text.as_bytes());
             assert!(
@@ -3369,4 +3413,463 @@ fn lib_sec_008_declarations_that_do_not_repeat_in_one_start_tag_are_not_refused(
             );
         }
     }
+}
+
+// --- LIB-SEC-032. An attribute with the local name `xmlns` and a prefix ------------
+//
+// Namespaces 1.0 §3 makes only `xmlns` and `xmlns:p` declarations, so `p:xmlns`
+// is an ordinary attribute. roxmltree takes it for a declaration of the default
+// namespace: the attribute is lost, and the names in its scope change. `read`
+// refuses it in both modes, at its name, as Unsupported (ADR 0005 amendment 3).
+
+/// The template of the refusal.
+const XMLNS_ATTRIBUTE: &str = "SACM-SEC-002/xmlns-attribute";
+
+/// The namespace name of the prefix `xmlns`.
+const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
+
+/// The line and column of the attribute `name` in `text`: of the first
+/// `name` that follows white space.
+fn attribute_position(row: &str, text: &str, name: &str) -> (u32, u32) {
+    let found = text
+        .match_indices(name)
+        .map(|(offset, _)| offset)
+        .find(|&offset| text[..offset].ends_with(is_xml_white_space));
+    let Some(offset) = found else {
+        panic!("{row}: setup: {text:?} has no attribute {name:?}");
+    };
+    let before = &text[..offset];
+    let line = before.matches('\n').count() + 1;
+    let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+    (
+        u32::try_from(line).unwrap_or(u32::MAX),
+        u32::try_from(column).unwrap_or(u32::MAX),
+    )
+}
+
+/// Asserts that both modes refuse `input` alike, as Unsupported for the
+/// attribute `name` at `line` and `column`.
+fn assert_xmlns_attribute(row: &str, what: &str, input: &[u8], name: &str, at: (u32, u32)) {
+    let (line, column) = at;
+    for mode in BOTH_MODES {
+        let result = read_with(row, input, ReadOptions::default().with_mode(mode));
+        let Err(error) = result else {
+            panic!(
+                "{row}: {what} ({mode:?}): read returned a document for {}",
+                preview(input)
+            );
+        };
+        assert!(
+            matches!(error, ReadError::Unsupported { .. }),
+            "{row}: {what} ({mode:?}): not Unsupported: {error:?}"
+        );
+        assert_eq!(
+            (error.code(), error.template(), error.location()),
+            (
+                Code::PARSER_LIMIT,
+                XMLNS_ATTRIBUTE,
+                Some(loc(row, line, column))
+            ),
+            "{row}: {what} ({mode:?}): code(), template() and location() of {error}"
+        );
+        let arguments: Vec<(&str, Option<&str>)> = error
+            .arguments()
+            .iter()
+            .map(|argument| (argument.name(), argument.value().as_text()))
+            .collect();
+        assert_eq!(
+            arguments,
+            [("attribute", Some(name))],
+            "{row}: {what} ({mode:?}): the arguments"
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "the reader cannot represent the input at line {line}, column {column}: the \
+                 attribute {name:?} has the local name \"xmlns\", which the parser takes for a \
+                 namespace declaration (a limit of this version)"
+            ),
+            "{row}: {what} ({mode:?}): the Display"
+        );
+    }
+}
+
+/// [`assert_xmlns_attribute`] for the first attribute `name` in `text`.
+fn assert_xmlns_attribute_found(row: &str, what: &str, text: &str, name: &str) {
+    let at = attribute_position(row, text, name);
+    assert_xmlns_attribute(row, what, text.as_bytes(), name, at);
+}
+
+#[test]
+fn lib_sec_032_an_attribute_named_xmlns_with_a_prefix_is_refused_in_both_modes() {
+    let row = "LIB-SEC-032";
+    // `p` is declared on the root, unless a case says otherwise.
+    let on_root = |rest: &str| l2(&format!("xmlns:p=\"urn:p\" {rest}/>"));
+    let in_root = |content: &str| {
+        format!("{ROOT_START} xmi:id=\"p\" xmlns:p=\"urn:p\">\n  {content}\n{ROOT_END}")
+    };
+    let cases: Vec<(&str, String, &str)> = vec![
+        ("alone", on_root("p:xmlns=\"v\""), "p:xmlns"),
+        (
+            "before xmlns",
+            on_root("p:xmlns=\"v\" xmlns=\"urn:x\""),
+            "p:xmlns",
+        ),
+        (
+            "after xmlns",
+            on_root("xmlns=\"urn:x\" p:xmlns=\"v\""),
+            "p:xmlns",
+        ),
+        (
+            "beside q:xmlns: the first one",
+            on_root("xmlns:q=\"urn:q\" q:xmlns=\"1\" p:xmlns=\"2\""),
+            "q:xmlns",
+        ),
+        (
+            "twice: the first one",
+            on_root("p:xmlns=\"1\" p:xmlns=\"2\""),
+            "p:xmlns",
+        ),
+        ("single quotes", on_root("p:xmlns='v'"), "p:xmlns"),
+        (
+            "white space around =",
+            on_root("p:xmlns\t\n =\n 'v'"),
+            "p:xmlns",
+        ),
+        (
+            "the XML namespace as its value",
+            on_root(&format!("p:xmlns=\"{XML_NAMESPACE}\"")),
+            "p:xmlns",
+        ),
+        (
+            "the xmlns namespace as its value",
+            on_root(&format!("p:xmlns=\"{XMLNS_NAMESPACE}\"")),
+            "p:xmlns",
+        ),
+        ("an empty value", on_root("p:xmlns=\"\""), "p:xmlns"),
+        ("xml:xmlns", on_root("xml:xmlns=\"v\""), "xml:xmlns"),
+        ("an undeclared prefix", l2("z:xmlns=\"v\"/>"), "z:xmlns"),
+        (
+            "a prefix declared after it",
+            l2("z:xmlns=\"v\" xmlns:z=\"urn:z\"/>"),
+            "z:xmlns",
+        ),
+        (
+            "after characters of more than one byte",
+            on_root("p:a=\"\u{E9}\u{1F600}\" p:xmlns=\"v\""),
+            "p:xmlns",
+        ),
+        (
+            "on a SACM child",
+            in_root("<argumentElement xmi:type=\"sacm:Claim\" xmi:id=\"c1\" p:xmlns=\"v\"/>"),
+            "p:xmlns",
+        ),
+        (
+            "on a foreign child",
+            in_root("<c p:xmlns=\"v\"/>"),
+            "p:xmlns",
+        ),
+        (
+            "on a foreign grandchild",
+            in_root("<p:c><d a=\"1\" p:xmlns=\"v\">x</d></p:c>"),
+            "p:xmlns",
+        ),
+        (
+            "on an xmi:XMI element",
+            format!(
+                "<xmi:XMI xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" \
+                 xmlns:p=\"urn:p\"\n  p:xmlns=\"v\">{ROOT}</xmi:XMI>"
+            ),
+            "p:xmlns",
+        ),
+    ];
+    for (what, input, name) in &cases {
+        assert_xmlns_attribute_found(row, what, input, name);
+    }
+    // The position by hand, and in every encoding read: line 2, after two
+    // spaces; a byte order mark is on line 1.
+    let text = l2("p:xmlns=\"v\" xmlns:p=\"urn:p\"/>");
+    for (encoding, input) in encoded(&text) {
+        assert_xmlns_attribute(row, encoding, &input, "p:xmlns", (2, 3));
+    }
+}
+
+#[test]
+fn lib_sec_032_text_and_names_that_only_resemble_it_are_not_refused() {
+    let row = "LIB-SEC-032";
+    // Each as content of a root that binds `p`, with what a tolerant write
+    // of the document must still hold: the foreign element and its attribute.
+    let cases = [
+        ("a comment", "<!-- <c p:xmlns='v'/> -->", None),
+        ("a PI", "<?pi <c p:xmlns='v'/>?>", None),
+        (
+            "a CDATA section",
+            "<c><![CDATA[<c p:xmlns='v'/>]]></c>",
+            Some("p:xmlns='v'"),
+        ),
+        ("text", "<c> p:xmlns='v' </c>", Some("p:xmlns='v'")),
+        (
+            "an attribute value",
+            "<c a=\" p:xmlns='v'\"/>",
+            Some("p:xmlns="),
+        ),
+        ("xmlns", "<c xmlns=\"urn:x\"/>", Some("urn:x")),
+        (
+            "xmlns:p",
+            "<c xmlns:p=\"urn:other\" p:a=\"1\"/>",
+            Some("urn:other"),
+        ),
+        ("p:xmlnsx", "<c p:xmlnsx=\"1\"/>", Some("p:xmlnsx=\"1\"")),
+        ("p:XMLNS", "<c p:XMLNS=\"1\"/>", Some("p:XMLNS=\"1\"")),
+        ("xmlns1", "<c xmlns1=\"1\"/>", Some("xmlns1=\"1\"")),
+        ("an element p:xmlns", "<p:xmlns/>", Some("<p:xmlns")),
+        (
+            "an element p:xmlns with an end tag",
+            "<p:xmlns a=\"1\"></p:xmlns >",
+            Some("<p:xmlns"),
+        ),
+    ];
+    for (what, content, kept) in cases {
+        let input =
+            format!("{ROOT_START} xmi:id=\"p\" xmlns:p=\"urn:p\">\n  {content}\n{ROOT_END}");
+        for mode in BOTH_MODES {
+            let options = ReadOptions::default().with_mode(mode);
+            let output = match read_with(row, input.as_bytes(), options) {
+                Ok(output) => output,
+                Err(error) => panic!("{row}: {what} ({mode:?}): refused: {error:?} ({error})"),
+            };
+            let options = xmi::WriteOptions::default().with_mode(Mode::Tolerant);
+            let written = match xmi::write(output.document(), &options) {
+                Ok(written) => written,
+                Err(error) => panic!("{row}: {what} ({mode:?}): not written: {error}"),
+            };
+            if let Some(kept) = kept {
+                assert!(
+                    written.contains(kept),
+                    "{row}: {what} ({mode:?}): the document does not keep {kept:?}: {written}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn lib_sec_032_its_order_among_the_other_refusals() {
+    let row = "LIB-SEC-032";
+    // The names that have a refusal of their own keep it.
+    for (what, input, template, arguments, reason) in [
+        (
+            ":xmlns",
+            ":xmlns=\"urn:x\"/>",
+            "SACM-XML-001/empty-prefix",
+            &[("name", ":xmlns")][..],
+            "the name \":xmlns\" has an empty namespace prefix",
+        ),
+        (
+            "xmlns:xmlns",
+            "xmlns:xmlns=\"urn:x\"/>",
+            "SACM-XML-001/xmlns-prefix-declared",
+            &[][..],
+            XMLNS_DECLARED,
+        ),
+    ] {
+        let expected = Expected {
+            line: 2,
+            column: 3,
+            at: what,
+            template,
+            arguments,
+            reason,
+            quoted: &[],
+        };
+        assert_refused(row, what, &l2(input), &expected);
+    }
+    // Beside a construct of LIB-SEC-005 or LIB-SEC-006, or a parser error,
+    // in another tag: the earlier one.
+    let start = format!("{ROOT_START} xmi:id=\"p\">\n  ");
+    let attribute = "<c p:xmlns=\"v\"/>";
+    for construct in &CONSTRUCTS {
+        assert_refused(
+            row,
+            &format!("{} before p:xmlns", construct.text),
+            &format!("{start}{}\n{attribute}{ROOT_END}", construct.text),
+            &construct.refused_at(row, 2, 3),
+        );
+        let before = format!("{start}{attribute}\n{}{ROOT_END}", construct.text);
+        assert_xmlns_attribute(
+            row,
+            &format!("p:xmlns before {}", construct.text),
+            before.as_bytes(),
+            "p:xmlns",
+            (2, 6),
+        );
+    }
+    for (error, expected) in &earlier_parser_errors() {
+        assert_refused(
+            row,
+            &format!("{error} before p:xmlns"),
+            &format!("{start}{error}\n{attribute}{ROOT_END}"),
+            expected,
+        );
+    }
+    for (what, error) in &later_parser_errors() {
+        let before = format!("{start}{attribute}\n{error}");
+        assert_xmlns_attribute(
+            row,
+            &format!("p:xmlns before {what}"),
+            before.as_bytes(),
+            "p:xmlns",
+            (2, 6),
+        );
+    }
+    assert_xmlns_attribute_order_in_one_tag(row);
+    assert_what_comes_before_an_xmlns_attribute(row);
+}
+
+/// Asserts the order of `p:xmlns` and other constructs of one start tag.
+fn assert_xmlns_attribute_order_in_one_tag(row: &str) {
+    assert_refused(
+        row,
+        "a repeated xmlns before p:xmlns",
+        &l2("xmlns=\"\" xmlns=\"\" p:xmlns=\"\"/>"),
+        &repeated_xmlns(2, 12),
+    );
+    for (what, rest) in [
+        ("an undeclaring", "p:xmlns=\"v\" xmlns:q=\"\"/>"),
+        ("a surrogate in its value", "p:xmlns=\"&#xD800;\"/>"),
+        ("an empty prefix", "p:xmlns=\"v\" :a=\"1\"/>"),
+        ("a repeated xmlns", "p:xmlns=\"v\" xmlns=\"\" xmlns=\"\"/>"),
+    ] {
+        assert_xmlns_attribute(
+            row,
+            &format!("p:xmlns before {what}"),
+            l2(rest).as_bytes(),
+            "p:xmlns",
+            (2, 3),
+        );
+    }
+}
+
+/// Asserts that a DOCTYPE in the prolog, a bad XML declaration and a limit
+/// checked before the parse come before `p:xmlns`, and that it comes before
+/// the refusal of a root that is no package.
+fn assert_what_comes_before_an_xmlns_attribute(row: &str) {
+    let input = l2("a=\"1\" p:xmlns=\"v\"/>");
+    let doctype = format!("<!DOCTYPE a>\n{input}");
+    let declaration = format!("<?xml version=\"2.0\"?>\n{input}");
+    assert_malformed_at(row, declaration.as_bytes(), 1, 16);
+    for mode in BOTH_MODES {
+        let options = ReadOptions::default().with_mode(mode);
+        let result = read_with(row, doctype.as_bytes(), options);
+        assert!(
+            matches!(&result, Err(error @ ReadError::Doctype { .. })
+                if error.location() == Some(loc(row, 1, 1))),
+            "{row}: {mode:?}: a DOCTYPE before p:xmlns is not Doctype: {result:?}"
+        );
+        // `xmi:id` and `a` alone pass a limit of 1.
+        for (limits, expected) in [
+            (
+                Limits::default().with_max_attributes(1),
+                "SACM-SEC-003/attributes",
+            ),
+            (
+                Limits::default().with_max_input_bytes(10),
+                "SACM-SEC-003/input-bytes",
+            ),
+        ] {
+            let options = ReadOptions::default().with_mode(mode).with_limits(limits);
+            let result = read_with(row, input.as_bytes(), options);
+            assert!(
+                matches!(&result, Err(error @ ReadError::LimitExceeded { .. })
+                    if error.template() == expected),
+                "{row}: {mode:?}: p:xmlns over a limit is not {expected}: {result:?}"
+            );
+        }
+    }
+    assert_xmlns_attribute(
+        row,
+        "on a root that is no package",
+        b"<r p:xmlns=\"v\"/>",
+        "p:xmlns",
+        (1, 4),
+    );
+}
+
+/// The oracle of LIB-SEC-032's sweep, which does not depend on what the
+/// parser makes of `p:xmlns`: `text` with each `p:xmlns` and `xml:xmlns`
+/// renamed to `p:xmlnz` and `xml:xmlnz`, which are as long, so that the parser
+/// keeps the attribute, and every position is the same.
+fn with_xmlns_attributes_renamed(text: &str) -> String {
+    text.replace("p:xmlns", "p:xmlnz")
+        .replace("xml:xmlns", "xml:xmlnz")
+}
+
+/// A `p:xmlns` attribute that is in input otherwise well-formed is refused,
+/// at the first one, whatever the parser makes of it; in other input, one of
+/// the two refusals is given; and without one, `read` agrees with the tree.
+#[test]
+fn lib_sec_032_the_sweep_with_prefixed_xmlns_attributes_agrees() {
+    const INPUTS: usize = 12_000;
+    let row = "LIB-SEC-032";
+    let mut g = Generator(0xA076_1D64_78BD_642F);
+    let (mut refused, mut text_only, mut neither) = (0_usize, 0_usize, 0_usize);
+    let mut disagreements = Vec::new();
+    for index in 0..INPUTS {
+        let text = generated_input(&mut g, Sweep::WithPrefixedXmlns, index);
+        let renamed = with_xmlns_attributes_renamed(&text);
+        let result = read(row, text.as_bytes());
+        let malformed = matches!(result, Err(ReadError::Malformed { .. }));
+        let unsupported = matches!(&result, Err(error) if error.template() == XMLNS_ATTRIBUTE);
+        let parsed = roxmltree::Document::parse(&renamed);
+        let well_formed = parsed
+            .as_ref()
+            .is_ok_and(|document| !tree_shows_a_refused_construct(document, &renamed));
+        // The first attribute the renaming shows, if the input parses.
+        let first = parsed.as_ref().ok().and_then(|document| {
+            document
+                .descendants()
+                .flat_map(|node| node.attributes())
+                .filter(|attribute| attribute.name() == "xmlnz")
+                .map(|attribute| attribute.range().start)
+                .min()
+                .map(|start| document.text_pos_at(start))
+        });
+        let holds_the_name = text.contains("p:xmlns") || text.contains("xml:xmlns");
+        // Not what a scan that is out of step takes for a name.
+        let names_one = matches!(&result, Err(error) if error.arguments().iter().any(
+            |argument| matches!(argument.value().as_text(), Some("p:xmlns" | "xml:xmlns"))
+        ));
+        let agrees = match (well_formed, first) {
+            (true, Some(at)) => {
+                refused += 1;
+                unsupported
+                    && matches!(&result, Err(error)
+                        if error.location() == Some(loc(row, at.row, at.col)))
+            }
+            (true, None) => {
+                if holds_the_name {
+                    text_only += 1;
+                } else {
+                    neither += 1;
+                }
+                !malformed && !unsupported
+            }
+            (false, _) => malformed || (unsupported && names_one),
+        };
+        if !agrees {
+            disagreements.push(format!("read gives {result:?} for {text:?}"));
+        }
+    }
+    assert!(
+        disagreements.is_empty(),
+        "{row}: read disagrees with the oracle on {} of {INPUTS} inputs; the first:\n{}",
+        disagreements.len(),
+        disagreements[..disagreements.len().min(5)].join("\n")
+    );
+    // Not vacuous.
+    assert!(
+        refused >= INPUTS / 50 && text_only >= INPUTS / 50 && neither >= INPUTS / 50,
+        "{row}: the sweep is too narrow: {refused} refused, {text_only} with only text, \
+         {neither} with neither"
+    );
 }

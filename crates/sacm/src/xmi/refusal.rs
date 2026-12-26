@@ -24,8 +24,8 @@
 //!   SACM-XMI-008 or SACM-XMI-002 (LIB-COMPAT-004, ADR 0041).
 //! - **Reads the XMI names** EMF writes in `http://www.omg.org/XMI`, with SACM-XMI-015
 //!   (LIB-COMPAT-002, ADR 0044 D1).
-//! - **Refuses only** the limits, a SACM 2.4 root and an `XMI` element in any other
-//!   namespace.
+//! - **Refuses only** the limits, an attribute named `p:xmlns` (LIB-SEC-032), a root of
+//!   SACM 2.4 or a later revision and an `XMI` element in any other namespace.
 //!
 //! Two codes no input gives any more:
 //!
@@ -113,8 +113,10 @@ pub(super) enum Unread {
     /// A root in the namespace of an older SACM revision the reader
     /// recognises.
     OtherRevision,
-    /// A root in the SACM 2.4 namespace, which LIB-COMPAT-018 is to decide
-    /// on.
+    /// A root of a revision later than SACM 2.3.
+    ///
+    /// It is in a SACM 2.4 namespace, which LIB-COMPAT-018 is to decide on, or
+    /// in OMG's namespace with another later date or version (ADR 0041 D16).
     Sacm24,
     /// A name in the XMI namespace EMF writes, `http://www.omg.org/XMI`: the
     /// `XMI` element, or any other element or attribute name (ADR 0044 D1).
@@ -126,6 +128,11 @@ pub(super) enum Unread {
     Encoding,
     /// More nodes, attributes or namespaces than the parser can hold.
     Capacity,
+    /// An attribute with the local name `xmlns` and a prefix other than `xmlns`.
+    ///
+    /// The parser takes it for a namespace declaration and drops it
+    /// (LIB-SEC-032, ADR 0005 amendment 3).
+    XmlnsAttribute,
     /// An element the document could not hold, which checked input never
     /// gives.
     Unheld,
@@ -151,6 +158,7 @@ impl Unread {
             | Self::OtherXmiNamespace
             | Self::Encoding
             | Self::Capacity
+            | Self::XmlnsAttribute
             | Self::Unheld => Refusal::Limit,
             Self::WrapperContent | Self::UnwritablePrefix => Refusal::Defect,
         }
@@ -159,9 +167,9 @@ impl Unread {
     /// What a tolerant read does with it: the one table of ADR 0035 D1 and
     /// D2. A defect is kept with SACM-XMI-003; a root in an older SACM
     /// revision's or a SACM-like namespace is read, with SACM-XMI-008 or
-    /// SACM-XMI-002, and EMF's XMI namespace with SACM-XMI-015; a SACM 2.4
-    /// root, an `XMI` element in any other namespace, and the limits are
-    /// refused.
+    /// SACM-XMI-002, and EMF's XMI namespace with SACM-XMI-015; a root of
+    /// SACM 2.4 or a later revision, an `XMI` element in any other namespace,
+    /// an attribute named `p:xmlns` and the limits are refused.
     pub(super) const fn tolerant(self) -> Tolerant {
         match self {
             Self::WrapperContent | Self::UnwritablePrefix => {
@@ -174,16 +182,18 @@ impl Unread {
             | Self::OtherXmiNamespace
             | Self::Encoding
             | Self::Capacity
+            | Self::XmlnsAttribute
             | Self::Unheld => Tolerant::Refused,
         }
     }
 
     /// The catalog code of its refusal: the code a tolerant read keeps or
     /// reads it with, and, for what a tolerant read refuses too, SACM-XMI-008
-    /// for a SACM 2.4 root, SACM-XMI-015 for an `XMI`
+    /// for a root of SACM 2.4 or a later revision, SACM-XMI-015 for an `XMI`
     /// element in another namespace, SACM-XML-002 for an encoding and
-    /// SACM-SEC-002 for a limit of the parser or the document (LIB-API-017,
-    /// ADR 0030 amendment 3). The tests check each entry against it.
+    /// SACM-SEC-002 for a limit of the parser or the document and for an
+    /// attribute named `p:xmlns` (LIB-API-017, ADR 0030 amendment 3). The
+    /// tests check each entry against it.
     #[cfg(test)]
     pub(super) const fn code(self) -> Code {
         match self {
@@ -192,7 +202,7 @@ impl Unread {
             Self::OtherRevision | Self::Sacm24 => Code::XMI_OTHER_REVISION,
             Self::EmfXmiNamespace | Self::OtherXmiNamespace => Code::XMI_WRAPPER_NAMESPACE,
             Self::Encoding => Code::XML_ENCODING_NOT_READ,
-            Self::Capacity | Self::Unheld => Code::PARSER_LIMIT,
+            Self::Capacity | Self::XmlnsAttribute | Self::Unheld => Code::PARSER_LIMIT,
         }
     }
 }
@@ -202,9 +212,9 @@ impl Unread {
 /// SACM-XMI-007, `(strict mode never reads it; ROW reads it in tolerant
 /// mode)` for SACM-XMI-002, SACM-XMI-008 and SACM-XMI-015 (ADR 0041 D6, ADR
 /// 0044 D1), `(a defect in the input)` for SACM-XMI-003, and `(a limit of
-/// this version)` for every other, SACM-XMI-008 without a row (a SACM 2.4
-/// root) and SACM-XMI-015 without one (an `XMI` element in another
-/// namespace) included (ADR 0030 amendment 3).
+/// this version)` for every other, SACM-XMI-008 without a row (a root of SACM
+/// 2.4 or a later revision) and SACM-XMI-015 without one (an `XMI` element in
+/// another namespace) included (ADR 0030 amendment 3).
 pub(super) fn label(code: Code, row: Option<&str>) -> String {
     let tolerated = [
         Code::XMI_NAMESPACE_NOT_PINNED,
@@ -904,7 +914,7 @@ mod tests {
     use crate::xmi::ReadError;
 
     /// Every entry, in declaration order.
-    const ALL: [Unread; 10] = [
+    const ALL: [Unread; 11] = [
         Unread::OtherSacmNamespace,
         Unread::OtherRevision,
         Unread::Sacm24,
@@ -912,6 +922,7 @@ mod tests {
         Unread::OtherXmiNamespace,
         Unread::Encoding,
         Unread::Capacity,
+        Unread::XmlnsAttribute,
         Unread::Unheld,
         Unread::WrapperContent,
         Unread::UnwritablePrefix,
@@ -928,16 +939,18 @@ mod tests {
             Unread::OtherXmiNamespace => 4,
             Unread::Encoding => 5,
             Unread::Capacity => 6,
-            Unread::Unheld => 7,
-            Unread::WrapperContent => 8,
-            Unread::UnwritablePrefix => 9,
+            Unread::XmlnsAttribute => 7,
+            Unread::Unheld => 8,
+            Unread::WrapperContent => 9,
+            Unread::UnwritablePrefix => 10,
         }
     }
 
-    /// The tolerant table covers every entry, refuses exactly the limits, a
-    /// SACM 2.4 root and an `XMI` element in another namespace, reads a root
-    /// in another SACM namespace and the names in EMF's XMI namespace, and
-    /// keeps the rest with SACM-XMI-003
+    /// The tolerant table covers every entry, refuses exactly the limits, an
+    /// attribute named `p:xmlns`, a root of SACM 2.4 or a later revision and
+    /// an `XMI` element in another namespace, reads a root in another SACM
+    /// namespace and the names in EMF's XMI namespace, and keeps the rest
+    /// with SACM-XMI-003
     /// (LIB-API-011; ADR 0035 D1, D2); an `Interim` entry, of which there is
     /// none since slice 0073, would be kept with SACM-XMI-007. Its name
     /// carries no row id: traced tests live in test files.
@@ -961,6 +974,7 @@ mod tests {
                 Unread::OtherXmiNamespace,
                 Unread::Encoding,
                 Unread::Capacity,
+                Unread::XmlnsAttribute,
                 Unread::Unheld,
             ],
             "LIB-API-011: the refused set"
@@ -1070,7 +1084,9 @@ mod tests {
                         Unread::Sacm24 => Code::XMI_OTHER_REVISION,
                         Unread::OtherXmiNamespace => Code::XMI_WRAPPER_NAMESPACE,
                         Unread::Encoding => Code::XML_ENCODING_NOT_READ,
-                        Unread::Capacity | Unread::Unheld => Code::PARSER_LIMIT,
+                        Unread::Capacity | Unread::XmlnsAttribute | Unread::Unheld => {
+                            Code::PARSER_LIMIT
+                        }
                         other => panic!("LIB-API-017: {other:?} is refused tolerantly"),
                     };
                     assert_eq!(entry.code(), expected, "LIB-API-017: {entry:?}");
@@ -1091,8 +1107,8 @@ mod tests {
         }
     }
 
-    /// The SACM-SEC-002 refusals, which no input of a test's size reaches,
-    /// built from each template, as `unsupported_at` builds them (LIB-API-017,
+    /// The SACM-SEC-002 refusals no input of a test's size reaches (all but
+    /// `xmlns-attribute`), built from each template, as `unsupported_at` builds them (LIB-API-017,
     /// acceptance 4).
     #[test]
     fn the_limit_refusals_have_their_code_template_and_arguments() {

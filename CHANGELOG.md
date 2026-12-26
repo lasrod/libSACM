@@ -13,6 +13,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking
+
+- A root in an OMG namespace of a SACM revision later than 2.3 is refused in both modes with
+  SACM-XMI-008 (`SACM-XMI-008/later-revision`): `http://www.omg.org/spec/SACM/` and a date
+  after `20220301` or a version after 2.3, alone or with a package. Before, a tolerant read
+  took it for SACM 2.3, and would have misread a formal SACM 2.4 file. `…/20260504` and
+  `…/2.4` are refused as before. No file in such a namespace is known [LIB-COMPAT-004].
+- An attribute with the local name `xmlns` and a prefix, such as `p:xmlns`, is refused in both
+  modes with SACM-SEC-002, at its name (`SACM-SEC-002/xmlns-attribute`). The XML parser takes
+  it for a namespace declaration, so it was lost without a diagnostic, and a tolerant write
+  could give a preserved element another namespace. To read such a file, rename or remove the
+  attribute [LIB-SEC-032].
+
 ## [0.7.4] - 2026-12-26
 
 ### Changed

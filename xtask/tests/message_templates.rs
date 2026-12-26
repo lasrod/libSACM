@@ -95,8 +95,11 @@ const HEADING: &str = "## Message templates";
 /// Unread 19, Write 8; and slice 0121 adds `SACM-SEC-003/kept-content`
 /// (Read; LIB-SEC-023, ADR 0041 amendment 5): Read 79, Unread 19, Write 8;
 /// and slice 0125 adds `SACM-XML-004/duplicate-attribute` (Write;
-/// LIB-SEC-030): Read 79, Unread 19, Write 9.
-const REFUSAL_TEMPLATES: usize = 107;
+/// LIB-SEC-030): Read 79, Unread 19, Write 9; and slice 0133 adds
+/// `SACM-XMI-008/later-revision` (Unread; LIB-COMPAT-004, ADR 0041 amendment
+/// 6) and `SACM-SEC-002/xmlns-attribute` (Unread; LIB-SEC-032, ADR 0005
+/// amendment 3): Read 79, Unread 21, Write 9.
+const REFUSAL_TEMPLATES: usize = 109;
 
 /// The row of the diagnostic templates (slice 0064).
 const ROW_018: &str = "LIB-API-018";

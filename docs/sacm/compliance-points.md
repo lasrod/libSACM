@@ -87,8 +87,8 @@ standard leaves a gap:
 - **Namespace, tolerant.** A document whose roots are in the namespace of SACM 2.0, 2.1 or
   2.2, or in another namespace whose URI contains `sacm`, is read in tolerant mode as
   SACM 2.3, with a SACM-XMI-008 or SACM-XMI-002 Warning (LIB-COMPAT-004).
-- **Namespace, refused.** A SACM 2.4 root, and a root in any other namespace or none, is
-  refused in both modes.
+- **Namespace, refused.** A root of SACM 2.4 or a later revision, and a root in any other
+  namespace or none, is refused in both modes.
 - **What the schema does not check.** Some documents valid against the generated schema
   are not read as they stand, because the schema (ADR 0043 S4 and S8):
   - ignores multiplicities;
@@ -145,6 +145,9 @@ standard leaves a gap:
   - 256 attributes on an element, not counting one namespace declaration per prefix.
 - **DOCTYPE.** A document with a DOCTYPE declaration is refused in both modes
   (LIB-SEC-001).
+- **An attribute named `p:xmlns`.** A document with an attribute whose local name is `xmlns`
+  and that has a prefix, which a schema-valid document can hold inside an `xmi:Extension`, is
+  refused in both modes (SACM-SEC-002, LIB-SEC-032).
 - **Encoding.** A read decodes UTF-8 (and so ASCII), UTF-16 with a byte order mark and
   ISO-8859-1 (LIB-COMPAT-016); a document in any other encoding, such as windows-1252, is
   refused in both modes (SACM-XML-002). XML 1.0 §4.3.3 requires only UTF-8 and UTF-16.

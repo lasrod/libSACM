@@ -115,6 +115,9 @@ templates! {
     SEC_002_NAMESPACES = PARSER_LIMIT, Unread, "SACM-SEC-002/namespaces",
         [],
         "the document declares more namespaces than the parser can hold";
+    SEC_002_XMLNS_ATTRIBUTE = PARSER_LIMIT, Unread, "SACM-SEC-002/xmlns-attribute",
+        [Text("attribute")],
+        "the attribute {attribute:?} has the local name \"xmlns\", which the parser takes for a namespace declaration";
     SEC_003_INPUT_BYTES = LIMIT_EXCEEDED, Read("LimitExceeded"), "SACM-SEC-003/input-bytes",
         [Count("size"), Count("max")],
         "the input is {size} bytes long, over the size limit of {max} bytes";
@@ -202,6 +205,9 @@ templates! {
     XMI_008_SACM_2_4 = XMI_OTHER_REVISION, Unread, "SACM-XMI-008/sacm-2-4",
         [Text("element"), Text("namespace")],
         "the root element {element:?} is in the SACM 2.4 namespace {namespace:?}, and SACM 2.4 restructures the metamodel, so it is not read as SACM 2.3 until LIB-COMPAT-018 decides how";
+    XMI_008_LATER_REVISION = XMI_OTHER_REVISION, Unread, "SACM-XMI-008/later-revision",
+        [Text("element"), Text("namespace")],
+        "the root element {element:?} is in the namespace {namespace:?} of a SACM revision later than 2.3, so it is not read as SACM 2.3";
     XMI_008_OTHER_REVISION = XMI_OTHER_REVISION, Diagnostic, "SACM-XMI-008/other-revision",
         [Text("class"), Text("id"), Text("namespace"), Text("revision")],
         "the {class} {id:?} is in the namespace {namespace:?} of SACM {revision}, so it is read as SACM 2.3: content SACM 2.3 does not have is kept as preserved content, and a write writes SACM 2.3";
@@ -925,7 +931,7 @@ mod tests {
         // (LIB-SEC-012); slice 0121 added one refusal template (LIB-SEC-023;
         // ADR 0041 amendment 5); slice 0125 added one refusal template
         // (LIB-SEC-030).
-        assert_eq!(count, 221, "LIB-API-017: the number of templates");
+        assert_eq!(count, 223, "LIB-API-017: the number of templates");
         let diagnostics = TEMPLATES
             .iter()
             .filter(|template| template.carrier == Carrier::Diagnostic)

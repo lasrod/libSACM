@@ -17,7 +17,7 @@
 //!   `SACM-XMI-015/not-xmi-element`, and on
 //!   `SACM-XMI-008/other-revision-root`, whose `Display` ends with the label
 //!   of their code; and the inputs and the templates no input reaches
-//!   together are the 106 refusal templates, once each.
+//!   together are the 108 refusal templates, once each.
 //! - `lib_api_017_each_refusal_template_has_its_code_template_and_arguments`
 //!   checks that `code()`, `template()` and `arguments()` are the
 //!   table's.
@@ -88,6 +88,13 @@
 //! `kept-namespaces` case is a binding a preserved element gains where it is
 //! written (LIB-COMPAT-022).
 //!
+//! Slice 0133 refuses every SACM revision later than 2.3 (LIB-COMPAT-004, ADR
+//! 0041 amendment 6): it adds `SACM-XMI-008/later-revision`, a limit with no
+//! row, which gives 107. It also refuses an attribute named `p:xmlns`
+//! (LIB-SEC-032, ADR 0005 amendment 3): it adds
+//! `SACM-SEC-002/xmlns-attribute`, the one `SACM-SEC-002` template with a
+//! location, which gives 108.
+//!
 //! Slice 0072 also changes the English of the three `SACM-XML-002` templates, which
 //! name ISO-8859-1 now, and the label of SACM-XMI-002 and SACM-XMI-008 with
 //! a row, `(strict mode never reads it; ROW reads it in tolerant mode)`
@@ -134,8 +141,11 @@ const NS: &str = concat!(
 /// `SACM-XML-003/unrepresentable-character-in-value` (LIB-API-013), and 105
 /// once slice 0108 adds `SACM-XMI-001/emf-xmi-namespace-root`
 /// (SACM23-XMI-033), and 106 once slice 0121 adds
-/// `SACM-SEC-003/kept-content` (LIB-SEC-023, ADR 0041 amendment 5).
-const REFUSAL_TEMPLATES: usize = 106;
+/// `SACM-SEC-003/kept-content` (LIB-SEC-023, ADR 0041 amendment 5), and 108
+/// once slice 0133 adds `SACM-XMI-008/later-revision` (LIB-COMPAT-004, ADR
+/// 0041 amendment 6) and `SACM-SEC-002/xmlns-attribute` (LIB-SEC-032, ADR
+/// 0005 amendment 3).
+const REFUSAL_TEMPLATES: usize = 108;
 
 /// The refusal templates no input reaches through the public API, and why.
 /// A unit test of their crate-private constructors builds each.
@@ -404,6 +414,15 @@ fn cases() -> Vec<Case> {
             "the document declares more namespaces than the parser can hold",
             "the reader cannot represent the input: the document declares more namespaces than the parser can hold (a limit of this version)",
         ),
+        // An attribute the parser takes for a declaration (slice 0133,
+        // LIB-SEC-032).
+        read(
+            "SACM-SEC-002/xmlns-attribute",
+            format!("<sacm:ArgumentPackage{NS} xmi:id=\"p\"\n  p:xmlns=\"v\"/>"),
+            &[("attribute", t("p:xmlns"))],
+            "the attribute {attribute:?} has the local name \"xmlns\", which the parser takes for a namespace declaration",
+            "the reader cannot represent the input at line 2, column 3: the attribute \"p:xmlns\" has the local name \"xmlns\", which the parser takes for a namespace declaration (a limit of this version)",
+        ),
         // --- WriteError::UnrepresentableCharacter --------------------------------------
         write(
             "SACM-XML-003/unrepresentable-character",
@@ -538,6 +557,20 @@ fn cases() -> Vec<Case> {
             ],
             "the root element {element:?} is in the SACM 2.4 namespace {namespace:?}, and SACM 2.4 restructures the metamodel, so it is not read as SACM 2.3 until LIB-COMPAT-018 decides how",
             "the reader cannot represent the input at line 1, column 1: the root element \"sacm:ArgumentPackage\" is in the SACM 2.4 namespace \"http://www.omg.org/spec/SACM/20260504\", and SACM 2.4 restructures the metamodel, so it is not read as SACM 2.3 until LIB-COMPAT-018 decides how (a limit of this version)",
+        ),
+        // A revision later than 2.3 that is not 2.4's (slice 0133).
+        read(
+            "SACM-XMI-008/later-revision",
+            format!(
+                "<sacm:ArgumentPackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20260901\" \
+                 xmlns:xmi=\"{XMI_NS}\" xmi:id=\"p\"/>"
+            ),
+            &[
+                ("element", t("sacm:ArgumentPackage")),
+                ("namespace", t("http://www.omg.org/spec/SACM/20260901")),
+            ],
+            "the root element {element:?} is in the namespace {namespace:?} of a SACM revision later than 2.3, so it is not read as SACM 2.3",
+            "the reader cannot represent the input at line 1, column 1: the root element \"sacm:ArgumentPackage\" is in the namespace \"http://www.omg.org/spec/SACM/20260901\" of a SACM revision later than 2.3, so it is not read as SACM 2.3 (a limit of this version)",
         ),
         // --- ReadError::Unsupported, SACM-XMI-003 --------------------------------------
         read(
@@ -1388,8 +1421,8 @@ fn label(code: &str, row: Option<&str>) -> Option<String> {
         ("SACM-XMI-002" | "SACM-XMI-008" | "SACM-XMI-015", Some(row)) => Some(format!(
             "(strict mode never reads it; {row} reads it in tolerant mode)"
         )),
-        // SACM-XMI-008 without a row: a SACM 2.4 root; SACM-XMI-015 without
-        // one: an `XMI` element in neither XMI namespace.
+        // SACM-XMI-008 without a row: a root of SACM 2.4 or a later revision;
+        // SACM-XMI-015 without one: an `XMI` element in neither XMI namespace.
         ("SACM-XML-002" | "SACM-SEC-002" | "SACM-XMI-008" | "SACM-XMI-015", None) => {
             Some("(a limit of this version)".to_owned())
         }
@@ -1447,7 +1480,7 @@ fn check_row(case: &Case) {
          order it first names them"
     );
     // Of SACM-XMI-008, only a root of an older revision names its row; a
-    // SACM 2.4 root is a limit (slice 0072).
+    // root of SACM 2.4 (slice 0072) or a later one (slice 0133) is a limit.
     let takes_row = (matches!(code_of(template), "SACM-XMI-002" | "SACM-XMI-015")
         && template != "SACM-XMI-015/not-xmi-element")
         || template == "SACM-XMI-008/other-revision-root";
@@ -1474,7 +1507,7 @@ fn check_row(case: &Case) {
 #[test]
 fn lib_api_017_each_refusal_template_input_gives_its_0_1_0_display() {
     let cases = cases();
-    // The inputs and the templates without one are the 106, once each.
+    // The inputs and the templates without one are the 108, once each.
     let mut ids: Vec<&str> = cases.iter().map(|case| case.template).collect();
     ids.extend(NO_INPUT.iter().map(|(template, _)| *template));
     let count = ids.len();

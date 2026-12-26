@@ -41,7 +41,7 @@
 //!
 //! | | Strict | Tolerant |
 //! |---|---|---|
-//! | `read` refuses | a DOCTYPE, malformed XML, no SACM 2.3 package root (a root in another SACM namespace included), a repeated or empty `xmi:id`, a value given twice, a value that is no literal, an untyped child under an abstract role, a C++ name or text shape, what the reader cannot represent ([`ReadError::Unsupported`]), and input over its [`Limits`] | a DOCTYPE, malformed XML, no SACM package root (a root outside SACM, a SACM 2.4 root, an `XMI` element in neither XMI 2.5.1's namespace nor `http://www.omg.org/XMI`, or another element of an XMI namespace as the document element), a repeated `xmi:id`, an encoding it cannot decode, input over its [`Limits`], and the parser's capacity |
+//! | `read` refuses | a DOCTYPE, malformed XML, no SACM 2.3 package root (a root in another SACM namespace included), a repeated or empty `xmi:id`, a value given twice, a value that is no literal, an untyped child under an abstract role, a C++ name or text shape, what the reader cannot represent ([`ReadError::Unsupported`]), and input over its [`Limits`] | a DOCTYPE, malformed XML, no SACM package root (a root outside SACM, a root of SACM 2.4 or a later revision, an `XMI` element in neither XMI 2.5.1's namespace nor `http://www.omg.org/XMI`, or another element of an XMI namespace as the document element), a repeated `xmi:id`, an encoding it cannot decode, an attribute named `p:xmlns`, input over its [`Limits`], and the parser's capacity |
 //! | `read` keeps as preserved content | content that does not conform where it stands, with SACM-XMI-003 as an Error | the same, with SACM-XMI-003 as a Warning; a root in an older SACM revision's or a SACM-like namespace is read as SACM 2.3, with SACM-XMI-008 or SACM-XMI-002; and every other strict refusal, at its construct, with one Warning at the strict refusal's location: SACM-ENUM-001, SACM-MULT-001 (the first occurrence is read), SACM-XMI-005, SACM-ID-002 (an element gets a generated id), and SACM-XMI-003 for content on or in `xmi:XMI` |
 //! | `write` refuses | no root; preserved content ([`WriteError::PreservedContent`]); output that would not be schema-valid: an `xmi:id` that is no `NCName` or a reference to no `xmi:id` it writes ([`WriteError::Invalid`]); a character XML 1.0 cannot represent | no root; a character XML 1.0 cannot represent |
 //!
@@ -867,23 +867,27 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// # Other SACM namespaces
 ///
 /// No SACM revision sets a namespace for its documents (spec defect D7), so files
-/// use many (LIB-COMPAT-004; ADR 0041 D4, D5). [`write()`] writes SACM 2.3 in the
-/// pinned namespace.
+/// use many (LIB-COMPAT-004; ADR 0041 D4, D5, D16). [`write()`] writes SACM 2.3 in
+/// the pinned namespace. The first line that fits decides:
 ///
 /// | A root in | Strict | Tolerant |
 /// |---|---|---|
 /// | the pinned namespace `http://www.omg.org/spec/SACM/20220301` | SACM 2.3 | SACM 2.3 |
 /// | an older SACM revision's namespace it recognises | [`ReadError::Unsupported`] | read as SACM 2.3, with one SACM-XMI-008 Warning |
+/// | a SACM 2.4 namespace, `http://www.omg.org/spec/SACM/20260504` or `/2.4` | refused with SACM-XMI-008, until LIB-COMPAT-018 decides how it is read | the same |
+/// | any other `http://www.omg.org/spec/SACM/` namespace with a later date (eight digits, after `20220301`) or version (`major.minor`, after 2.3) | refused with SACM-XMI-008 | the same |
 /// | any other namespace whose URI contains `sacm` in any letter case, such as the undated `http://www.omg.org/spec/SACM/2.3` | [`ReadError::Unsupported`] | read as SACM 2.3, with one SACM-XMI-002 Warning |
-/// | the SACM 2.4 namespace (`…/20260504` or `…/2.4`) | refused with SACM-XMI-008, until LIB-COMPAT-018 decides how it is read | the same |
 /// | no namespace, or one without `sacm` | [`ReadError::InvalidRoot`] | the same |
 ///
 /// - **The older revisions' namespaces:** `http://www.omg.org/spec/SACM/20170843`,
 ///   `/20190235` and `/20210218` (2.0, 2.1, 2.2); `http://www.omg.org/spec/SACM/2.0`,
 ///   `/2.1` and `/2.2`; `http://omg.sacm/2.0`, `/2.1` and `/2.2`; and
 ///   `http://SACM_ACEditor/sacm/2.1`.
-/// - **With a package.** Each is recognised alone or followed by `/` and a package
-///   name of ASCII letters.
+/// - **SACM 2.4 Beta1 declares no namespace.** The date `20260504` comes from the
+///   address of its model file. A formal SACM 2.4 will probably have another, and is
+///   refused as a later revision.
+/// - **With a package.** An older, 2.4 or later namespace is recognised alone or
+///   followed by `/` and a package name of ASCII letters.
 /// - **`occurence`.** In such a root, an Event's `occurence`, the 2.0 to 2.2
 ///   spelling, is read as its date, with one SACM-XMI-008 Warning more.
 /// - **Class names.** In a root, the namespaces of its family name SACM classes:
@@ -1005,8 +1009,8 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///    counts them. The scan stops at a DOCTYPE.
 /// 8. **The parse.** A DOCTYPE (`Doctype`), the node limit (`LimitExceeded`), or a
 ///    well-formedness error (`Malformed`), whichever comes first.
-/// 9. **This crate's own well-formedness checks** (`Malformed`), listed below, for
-///    what the XML parser may accept: the earliest first. One before the parser's
+/// 9. **This crate's own checks of the XML,** listed below with their refusals, for
+///    what the parser may accept or drop: the earliest first. One before the parser's
 ///    well-formedness error is reported instead of it, unless the prolog has a
 ///    DOCTYPE, which then is (`Doctype`).
 /// 10. **Root names and namespaces,** in the order listed below.
@@ -1026,7 +1030,7 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// | no UTF-16 mark | another, neither UTF-8 nor ASCII | `Unsupported` |
 /// | a UTF-16 mark | another than UTF-16, UTF-16LE or UTF-16BE | `Malformed` |
 ///
-/// Step 9, what this crate's own checks refuse:
+/// Step 9, what this crate's own checks refuse, as `Malformed` but for the last:
 ///
 /// - a character reference to a surrogate or above U+10FFFF;
 /// - a declaration of the namespace prefix `xmlns` (`xmlns:xmlns`);
@@ -1037,7 +1041,10 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///   ` :a="1"`);
 /// - a processing instruction whose target (the XML Name after `<?`) is `xml` in
 ///   any letter case, contains a colon, or is followed by neither white space
-///   nor `?>`.
+///   nor `?>`;
+/// - an attribute with the local name `xmlns` and a prefix, such as `p:xmlns`. It is
+///   well-formed, but the parser takes it for a namespace declaration and drops it,
+///   so it is `Unsupported` (LIB-SEC-032).
 ///
 /// Within the W3C XML Conformance Test Suite (20130923) this list is closed: every
 /// not-well-formed XML 1.0 and Namespaces 1.0 case in it is refused. Outside it,
@@ -1054,8 +1061,8 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// 3. an `xmi:XMI` element with no root is `NoPackage`;
 /// 4. the first root not named as a package kind, or in no namespace or one that
 ///    does not name SACM, is `InvalidRoot`;
-/// 5. the first root in the SACM 2.4 namespace, and in strict mode in an older
-///    SACM revision's or a SACM-like one, is `Unsupported` (see
+/// 5. the first root in the namespace of SACM 2.4 or a later revision, and in strict
+///    mode in an older SACM revision's or a SACM-like one, is `Unsupported` (see
 ///    [Other SACM namespaces](#other-sacm-namespaces)).
 ///
 /// Step 12, the content:
@@ -1115,7 +1122,8 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// |---|---|---|---|
 /// | UTF-16 without a byte order mark, UTF-32 or UCS-4 input; a declared encoding other than UTF-8, ASCII or ISO-8859-1 in input without a UTF-16 mark | `(a limit of this version)` | SACM-XML-002 | refuses it |
 /// | more than 65,535 distinct namespace bindings, 2³² attributes or, with roxmltree 0.21.3 or later, 65,535 attributes on one element | `(a limit of this version)` | SACM-SEC-002 | refuses it |
-/// | a root in the SACM 2.4 namespace (LIB-COMPAT-018) | `(a limit of this version)` | SACM-XMI-008 | refuses it |
+/// | an attribute with the local name `xmlns` and a prefix, such as `p:xmlns`, at its name (LIB-SEC-032) | `(a limit of this version)` | SACM-SEC-002 | refuses it |
+/// | a root in the namespace of SACM 2.4 (LIB-COMPAT-018) or a later revision | `(a limit of this version)` | SACM-XMI-008 | refuses it |
 /// | an `XMI` element in neither XMI 2.5.1's namespace nor EMF's `http://www.omg.org/XMI`, such as XMI 2.4.1's, or in none | `(a limit of this version)` | SACM-XMI-015 | refuses it |
 /// | a root in an older SACM revision's namespace or a SACM-like one (LIB-COMPAT-004) | `(strict mode never reads it; ROW reads it in tolerant mode)` | SACM-XMI-008 or SACM-XMI-002 | reads it |
 /// | any name in EMF's XMI namespace (LIB-COMPAT-002) | `(strict mode never reads it; ROW reads it in tolerant mode)` | SACM-XMI-015 | reads it |
@@ -1327,10 +1335,11 @@ pub fn read(input: &[u8], options: &ReadOptions) -> Result<ReadOutput, ReadError
 ///
 /// - **Opens** a well-formed file whose roots are all SACM packages, in SACM 2.3,
 ///   an older revision's or a SACM-like namespace (LIB-COMPAT-004).
-/// - **Still refuses** a DOCTYPE, a SACM 2.4 root, an `XMI` element in a namespace
-///   other than XMI 2.5.1's or EMF's `http://www.omg.org/XMI`, a repeated
-///   `xmi:id`, an encoding it cannot decode, and input over the parser's capacity
-///   or its [`Limits`].
+/// - **Still refuses,** of the roots, one of SACM 2.4 or a later revision and an `XMI`
+///   element in a namespace other than XMI 2.5.1's or EMF's `http://www.omg.org/XMI`.
+/// - **Also still refuses** a DOCTYPE, a repeated `xmi:id`, an encoding it cannot
+///   decode, an attribute named `p:xmlns`, and input over the parser's capacity or
+///   its [`Limits`].
 /// - **Reads the dialect EMF writes:** its XMI namespace `http://www.omg.org/XMI`
 ///   and its fragment paths (LIB-COMPAT-002).
 /// - **Reads declared subclasses:** elements typed with classes the application
@@ -1909,7 +1918,8 @@ pub enum ReadError {
     /// |---|---|---|---|
     /// | `(a limit of this version)` | an encoding | SACM-XML-002 | refuses it |
     /// | `(a limit of this version)` | over the parser's capacity | SACM-SEC-002 | refuses it |
-    /// | `(a limit of this version)` | a SACM 2.4 root | SACM-XMI-008 | refuses it |
+    /// | `(a limit of this version)` | an attribute with the local name `xmlns` and a prefix, such as `p:xmlns` (LIB-SEC-032) | SACM-SEC-002 | refuses it |
+    /// | `(a limit of this version)` | a root of SACM 2.4 or a later revision | SACM-XMI-008 | refuses it |
     /// | `(a limit of this version)` | an `XMI` element in neither XMI 2.5.1's namespace nor `http://www.omg.org/XMI` | SACM-XMI-015 | refuses it |
     /// | `(strict mode never reads it; ROW reads it in tolerant mode)` | a root in an older SACM revision's or a SACM-like namespace (LIB-COMPAT-004) | SACM-XMI-008 or SACM-XMI-002 | reads it, with a Warning of that code |
     /// | `(strict mode never reads it; ROW reads it in tolerant mode)` | a name in EMF's XMI namespace `http://www.omg.org/XMI` (LIB-COMPAT-002) | SACM-XMI-015 | reads it, with a Warning of that code |

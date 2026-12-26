@@ -116,7 +116,7 @@ whether an input is read:
 - Both take an attribute whose local name is `xmlns`, such as `p:xmlns`, for a declaration of
   the default namespace. 0.21.3 then refuses a second one in the same start tag, `xmlns` or
   another such attribute, as a repeated declaration of the prefix `""`, and 0.21.2 reads it.
-  LIB-SEC-032 is to end this.
+  Amendment 3 ends this.
 
 CI runs the crate's tests with both.
 
@@ -124,6 +124,20 @@ Alternative: requiring `< 0.21.3`. Rejected: it conflicts with any dependency th
 0.21.3, and it withholds that release's hardening.
 
 *Amendment 2 status: accepted (the maintainer, 2026-12-25).*
+
+## Amendment 3 (2026-12-25): an attribute named `p:xmlns` is refused (LIB-SEC-032, slice 0133)
+
+Namespaces 1.0 §3 makes only `xmlns` and `xmlns:p` declarations. roxmltree takes any attribute
+with the local name `xmlns` for one, so `p:xmlns` was dropped without a diagnostic, and a
+tolerant write could move a preserved element into another namespace. A read now refuses it,
+in both modes, as `Unsupported` with SACM-SEC-002 and its own template, ordered as
+amendment 2 says, except that at the same offset it wins only over the parser errors that take
+the attribute for a declaration. This is breaking; no file with such an attribute is known.
+
+Alternative: keeping the attribute. Rejected: the parser discards it, so every place that reads
+attributes would need the source text, for a name no real file is likely to use.
+
+*Amendment 3 status: accepted (the maintainer, 2026-12-25).*
 
 ## Consequences
 

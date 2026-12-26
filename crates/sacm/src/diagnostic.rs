@@ -212,18 +212,23 @@ catalog! {
     ///   the value with its edit.
     pub const XML_DUPLICATE_ATTRIBUTE: Code = Code::from_static("SACM-XML-004");
 
-    /// SACM-SEC-002: the input passes a fixed limit of this version's parser.
+    /// SACM-SEC-002: the input passes a fixed limit of this version's parser, or
+    /// has an attribute the parser drops.
     ///
     /// - **The limits.** More than 65,535 distinct namespace bindings, 2³²
     ///   attributes (with roxmltree 0.21.3 or later, also 65,535 on one
     ///   element), or more nodes than the parser can hold under a node limit
     ///   of 2³² or more.
+    /// - **The attribute.** One with the local name `xmlns` and a prefix, such as
+    ///   `p:xmlns`, which the parser takes for a namespace declaration
+    ///   (LIB-SEC-032). Fix: rename or remove it.
     /// - **Also** an element the document could not hold, which checked input
     ///   never gives.
     /// - **Refused in both modes** as
     ///   [`ReadError::Unsupported`](crate::xmi::ReadError::Unsupported), with
-    ///   the label `(a limit of this version)` and no location (LIB-API-011,
-    ///   LIB-API-017, LIB-SEC-003).
+    ///   the label `(a limit of this version)` (LIB-API-011, LIB-API-017,
+    ///   LIB-SEC-003).
+    /// - **Location.** The attribute's name; the others have none.
     pub const PARSER_LIMIT: Code = Code::from_static("SACM-SEC-002");
 
     /// SACM-SEC-003: the input passes one of the
@@ -293,15 +298,16 @@ catalog! {
     ///   is SACM-XMI-001 (D-NS-PIN, LIB-COMPAT-004, LIB-API-017).
     pub const XMI_NAMESPACE_NOT_PINNED: Code = Code::from_static("SACM-XMI-002");
 
-    /// SACM-XMI-008: a root is in the namespace of an older SACM revision
-    /// the reader recognises (2.0, 2.1 or 2.2).
+    /// SACM-XMI-008: a root is in the namespace of another SACM revision: an
+    /// older one the reader recognises (2.0, 2.1 or 2.2), or a later one.
     ///
-    /// - **Tolerant read.** Reads it as SACM 2.3 with one Warning per root,
-    ///   and an Event's `occurence` as its date with one Warning each.
-    /// - **Strict read.** Refuses it as
+    /// - **Older, tolerant read.** Reads it as SACM 2.3 with one Warning per
+    ///   root, and an Event's `occurence` as its date with one Warning each.
+    /// - **Older, strict read.** Refuses it as
     ///   [`ReadError::Unsupported`](crate::xmi::ReadError::Unsupported).
-    /// - **SACM 2.4.** Both modes refuse a SACM 2.4 root with this code, until
-    ///   LIB-COMPAT-018 decides how it is read (LIB-COMPAT-004).
+    /// - **SACM 2.4 or later.** Both modes refuse it as
+    ///   [`ReadError::Unsupported`](crate::xmi::ReadError::Unsupported);
+    ///   LIB-COMPAT-018 is to decide how SACM 2.4 is read (LIB-COMPAT-004).
     pub const XMI_OTHER_REVISION: Code = Code::from_static("SACM-XMI-008");
 
     /// SACM-XMI-004: an element has no `xmi:id`, which XMI 2.5.1 §7.6.1
