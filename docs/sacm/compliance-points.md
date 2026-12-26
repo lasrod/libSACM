@@ -82,6 +82,9 @@ standard leaves a gap:
 
 ## How it is checked
 
+The [schema review](schema-review.md) traces the five corrections to their clauses and
+records where schema validation, strict reading, model validation and strict writing differ.
+
 - CI checks each fixture and corpus file against its expected strict output or refusal.
   It validates every strict golden file and every required output from that run against
   the generated schema with xmllint (LIB-TOOL-023).
