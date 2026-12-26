@@ -35,10 +35,10 @@ OWASP guidance in [docs/security/owasp.md](security/owasp.md).
 
 Six places where something crosses into libSACM or into a release, and what holds each:
 
-- **Input bytes.** Untrusted: every byte a caller gives `xmi::read`. The DOCTYPE refusal, the
-  malformed-input checks and the read limits hold it (LIB-SEC-001, LIB-SEC-002, LIB-SEC-003,
-  LIB-SEC-007, LIB-SEC-011, LIB-SEC-022, LIB-SEC-023, LIB-SEC-027). Validating and editing
-  what was read stay bounded (LIB-SEC-012, LIB-SEC-028, LIB-SEC-029).
+- **Input bytes.** Untrusted: every byte a caller gives `xmi::read`. The DOCTYPE refusal,
+  malformed-input checks and read limits hold it (LIB-SEC-001 to LIB-SEC-003, LIB-SEC-007,
+  LIB-SEC-011, LIB-SEC-022, LIB-SEC-023, LIB-SEC-027, LIB-SEC-033 to LIB-SEC-035, LIB-SEC-040).
+  Validating and editing it stay bounded (LIB-SEC-012, LIB-SEC-028, LIB-SEC-029).
 - **References to other files.** Untrusted: an `href`, a `schemaLocation` or an XInclude
   element in a document names another file. The name is kept as text and never fetched; the
   library opens nothing (ADR 0040, LIB-SEC-021, LIB-QA-027).
@@ -48,7 +48,7 @@ Six places where something crosses into libSACM or into a release, and what hold
   record escapes control and format characters (LIB-SEC-014).
 - **The CLI's files.** Untrusted: the files `sacm`'s arguments name, and the arguments
   themselves. `sacm` stops reading at the size limit, replaces an output by a rename, without
-  setuid, setgid or the sticky bit, and escapes what it prints (LIB-CLI-007 to LIB-CLI-012).
+  setuid, setgid or the sticky bit, and escapes what it prints (LIB-CLI-007 to LIB-CLI-013).
 - **Code reaching main.** Untrusted until checked: a change reaches `main` only through a
   pull request that passes 17 required checks, administrators included, among them CodeQL,
   zizmor and the fuzz smoke run (LIB-QA-040). A docs-only push skips the code jobs only when
@@ -64,7 +64,7 @@ Six places where something crosses into libSACM or into a release, and what hold
 |---|---|---|
 | External entities, entity expansion | Any DOCTYPE is refused before anything in it is resolved or expanded | LIB-SEC-001 |
 | Malformed, truncated or non-UTF-8 input | Refused with SACM-XML-001; no panic, no recursion | LIB-SEC-002 |
-| Memory and time exhaustion by a read | Limits: 32 MiB of input, depth 256, 1,000,000 nodes, 256 namespace bindings, 256 attributes per element; what a read keeps besides the parsed tree counts against the size limit: each preserved element and attribute, 240 and 96 bytes and their namespace text; the namespace text of a subclass type and of the bindings a preserved element gains where it is written; and each diagnostic, 160 bytes and its arguments and affected ids, so at most 139,810 preserved elements, 349,525 preserved attributes or 209,715 diagnostics at the defaults | LIB-SEC-003, LIB-SEC-007, LIB-SEC-011, LIB-SEC-022, LIB-SEC-023 |
+| Memory and time exhaustion by a read | Limits: 32 MiB of input, depth 256, 1,000,000 nodes, 256 namespace bindings, 256 attributes per element, 512 bytes per namespace URI; the XML parser reserves memory in proportion to the input; what a read keeps besides the parsed tree and the SACM elements, which the size and node limits alone bound, counts against the size limit, before it is copied: each preserved element and attribute, 240 and 96 bytes and their namespace text; the namespace text of a subclass type and of the bindings a preserved element gains where it is written; and each diagnostic, 160 bytes and its arguments and affected ids, so at most 139,810 preserved elements, 349,525 preserved attributes or 209,715 diagnostics at the defaults | LIB-SEC-003, LIB-SEC-007, LIB-SEC-011, LIB-SEC-022, LIB-SEC-023, LIB-SEC-033, LIB-SEC-034, LIB-SEC-035, LIB-SEC-038, LIB-SEC-040 |
 | Memory exhaustion by validation | `validate` stops at an output limit, 64 MiB by default, and says so with SACM-SEC-004; a strict write lists its schema errors under the same limit | LIB-SEC-012 |
 | Time exhaustion by an edit | Setting a reference end and deleting elements take time that grows with the document and with what they change, not with their product | LIB-SEC-013 |
 | Text that forges terminal or log lines | `Display` of a diagnostic or refusal escapes control and format characters | LIB-SEC-014 |
@@ -72,7 +72,7 @@ Six places where something crosses into libSACM or into a release, and what hold
 | An output lost by a failed or in-place write | `sacm` writes beside the output and renames over it | LIB-CLI-008 |
 | Privileges carried to a replaced output | The new file keeps the old permission bits without setuid, setgid and the sticky bit; its owner, group and access-control list are those a new file gets in its directory | LIB-CLI-012 |
 | Operating-system error text that forges terminal lines | `sacm` escapes control and format characters in it, in its human and JSON output | LIB-CLI-011 |
-| File names that forge terminal lines | `sacm` escapes control and format characters in the names and arguments it prints | LIB-CLI-009 |
+| File names that forge terminal lines | `sacm` escapes control and format characters in the names and arguments it prints | LIB-CLI-009, LIB-CLI-013 |
 | Memory exhaustion by a delete | A delete and its preview hold a holder's id once | LIB-SEC-017 |
 | A panic on input | Clippy denies `unwrap`, `expect`, `panic!` and indexing in the library; each exception names its invariant | LIB-QA-026 |
 | Inputs no test foresaw | Fuzzing on each pull request and weekly; crashes become regression tests | LIB-SEC-004 |
@@ -96,11 +96,12 @@ Six places where something crosses into libSACM or into a release, and what hold
 | Link | Control | Row |
 |---|---|---|
 | Dependencies | `roxmltree`; `serde` behind a feature; `clap` in the CLI. cargo-deny allows permissive licences and crates.io only, and denies advisories and yanked crates; a daily job checks both lockfiles, the workspace's and `fuzz/`'s; Dependabot proposes updates weekly, seven days after a release at the earliest | LIB-QA-003, LIB-QA-032 |
+| New dependencies | A test holds the reviewed list of every package name in both lockfiles. It fails on a name that is not on the list and on a source other than crates.io, so a new package is a reviewed change | LIB-QA-049 |
 | Your dependencies | `Cargo.lock` is not published with the library: a crate that depends on `sacm` resolves its own versions, so run cargo-deny or cargo-audit on it. Install the CLI with `cargo install sacm-cli --locked` to build it with the versions CI checked | LIB-DOC-020 |
 | CI | Every action pinned to a commit SHA; a read-only token by default, not kept after checkout; no workflow expression expanded in a script; Dependabot keeps the pins fresh | LIB-QA-020, LIB-QA-031 |
 | Static analysis | CodeQL (Rust, Python and the workflows, with the extended security queries, and with command-line arguments and files read as taint sources) and zizmor on the workflows, on every pull request; both are required to merge. CodeQL does not scan the test folders, `crates/*/tests` and `xtask/tests`: they are not shipped, and they run in CI with a read-only token. | LIB-QA-028, LIB-QA-029, LIB-QA-041, LIB-QA-045 |
-| Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main`. From the release after 0.7.0 it also refuses a tag on a commit where one of `main`'s required checks has not passed | LIB-QA-022, LIB-QA-042 |
-| Publishing | crates.io trusted publishing from `release.yml`, with one pinned toolchain, after the maintainer approves; no token stored in the repository. *Trusted Publishing only* has been on for both crates since 0.5.3 was published, so crates.io refuses an API token for them unless the maintainer turns it off to publish by hand (`docs/releasing.md`, "Without the workflow") | LIB-QA-021, LIB-QA-025, LIB-QA-034 |
+| Release tags | Signed from the release after 0.5.2; the release workflow refuses an unsigned tag, or one not on `main`. From the release after 0.7.0 it also refuses a tag on a commit where one of `main`'s required checks has not passed. From the release after 0.7.4 only the checks of a push to `main` count, not those of a pull request, and only two may be skipped: `MSRV`, which a docs-only change skips, and `fuzz (smoke)`, which runs only on pull requests, so not on the released commit | LIB-QA-022, LIB-QA-042, LIB-QA-046 |
+| Publishing | crates.io trusted publishing from `release.yml`, with one pinned toolchain, which the runner's `rustup` installs and no third-party action does, after the maintainer approves; no token stored in the repository. *Trusted Publishing only* has been on for both crates since 0.5.3 was published, so crates.io refuses an API token for them unless the maintainer turns it off to publish by hand (`docs/releasing.md`, "Without the workflow") | LIB-QA-021, LIB-QA-025, LIB-QA-034, LIB-QA-048 |
 | Release contents | A CycloneDX SBOM of each crate and signed build provenance of each `.crate`, from 0.5.3; from 0.6.0, a signed attestation binding each SBOM to its `.crate`, and only what the workflow packaged is published, attested and released | LIB-QA-023, LIB-QA-033, LIB-QA-034 |
 | Release scan | From 0.7.0, before anything is recorded or published, the release workflow scans each SBOM with osv-scanner, pinned by version and SHA-256, and stops on any known vulnerability. It may ignore only an advisory `deny.toml` ignores, with a reason | LIB-QA-036 |
 | Posture | OpenSSF Scorecard, weekly and on each push to `main` | LIB-QA-024 |
@@ -155,7 +156,7 @@ source of their own on 2026-12-11; the others keep theirs.
 
 | Risk | Reason |
 |---|---|
-| A pull request need not be up to date with `main` to merge, so the merged commit itself is not checked | A release is checked: from the release after 0.7.0, the workflow refuses a tag on a commit where one of `main`'s required checks has not passed (LIB-QA-042) |
+| A pull request need not be up to date with `main` to merge, so the merged commit itself is not checked | A release is checked: from the release after 0.7.0, the workflow refuses a tag on a commit where one of `main`'s required checks has not passed in a push to `main` (LIB-QA-042, LIB-QA-046) |
 | `sacm` writes in place, not beside the target, when the output is a device or a FIFO, a link to a file that does not exist, or a path it cannot examine, such as `NUL` on Windows; an interrupted write there can leave the output partly written | A rename would replace the device, FIFO or link with a regular file; a regular file is always replaced by a rename, whole or not at all (LIB-CLI-008) |
 | A killed `sacm` can leave its new file, `.sacm-<process id>-<n>.tmp`, beside the output | A killed process cannot remove it; the old output is untouched, since the rename comes last (LIB-CLI-008) |
 | The process-wide revision counter (see Shared state): its values show how many documents and changes the process has made | It carries no document data, and it lets a stale preview be refused (LIB-EDIT-007) |

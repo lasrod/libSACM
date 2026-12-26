@@ -2133,6 +2133,9 @@ struct Pending {
     ///
     /// `None` for a nil value element, which counts as given (SACM23-XMI-026).
     strings: Vec<(StringAttribute, Option<String>)>,
+    /// Whether its node gives `date` under that name, once a spelling of it asked
+    /// ([`gives_date`](Self::gives_date)).
+    gives_date: Option<bool>,
     /// The `assertionDeclaration` read, if it is written, as the attribute
     /// or as a value element.
     declaration: Option<AssertionDeclaration>,
@@ -2286,7 +2289,8 @@ impl<H: Holder> Kept<H> {
     ) -> Result<Option<Keep>, ReadError> {
         let text = found.text;
         let at = attribute.range().start;
-        let (mut attr, mut kept) = preserve::attr(text, attribute);
+        let mut attr = preserve::attr(text, attribute);
+        let mut kept = preserve::namespace_bytes(attribute.namespace());
         let bindings = self.namespaces.len();
         let mut renamed = None;
         if let Some(prefix) = attr.name.prefix.clone() {
@@ -2422,6 +2426,10 @@ impl<H: Holder> Kept<H> {
     /// that no binding of the holder's preserved attributes uses, which it
     /// binds to `uri` (ADR 0035).
     fn rename(&mut self, node: Node<'_, '_>, uri: &str) -> String {
+        /// `ns` and the 20 digits of the largest number: a longer prefix equals
+        /// no `nsN` this gives, and is not parsed, so its length costs nothing
+        /// per holder (LIB-SEC-035).
+        const LONGEST_NS_N: usize = 22;
         if let Some((_, prefix)) = self.renamed.iter().find(|(held, _)| held == uri) {
             return prefix.clone();
         }
@@ -2433,6 +2441,7 @@ impl<H: Holder> Kept<H> {
             .namespaces()
             .filter_map(roxmltree::Namespace::name)
             .chain(self.namespaces.iter().map(|(prefix, _)| prefix.as_str()))
+            .filter(|prefix| prefix.len() <= LONGEST_NS_N)
             .filter_map(|prefix| prefix.strip_prefix("ns")?.parse().ok())
             .collect();
         let mut n = 1_usize;
@@ -2596,7 +2605,8 @@ impl<H: Holder> Kept<H> {
     ) -> Result<(), ReadError> {
         let at = attribute.range().start;
         if attribute.namespace() == Some(EMF_XMI_NS) {
-            let (mut attr, mut kept) = preserve::attr(found.text, attribute);
+            let mut attr = preserve::attr(found.text, attribute);
+            let mut kept = preserve::namespace_bytes(attribute.namespace());
             attr.name.namespace = Some(XMI_NS.to_owned());
             attr.name.prefix = Some(XMI_PREFIX.to_owned());
             // A metadata type keeps the binding of its value's prefix
@@ -3328,6 +3338,15 @@ impl Pending {
         }
     }
 
+    /// Whether `node`, this element's node, gives `date` under that name
+    /// ([`gives`]). Looked for once, since an Event may hold any number of
+    /// `occurece` children, each of which asks (LIB-SEC-040).
+    fn gives_date(&mut self, node: Node<'_, '_>) -> bool {
+        *self
+            .gives_date
+            .get_or_insert_with(|| gives(node, StringAttribute::Date.name()))
+    }
+
     /// Reads `attribute` of `node`, this element's node, as its date if it
     /// is an Event's `occurence`, the spelling of SACM 2.0 to 2.2, in a root
     /// of an older revision, and the date is not given too, which is read
@@ -3341,7 +3360,7 @@ impl Pending {
         let Some(revision) = found.revision.filter(|_| {
             self.kind == ElementKind::Event
                 && is_unqualified(attribute, OLDER_EVENT_SPELLING)
-                && !gives(node, StringAttribute::Date.name())
+                && !self.gives_date(node)
         }) else {
             return Ok(false);
         };
@@ -3381,7 +3400,9 @@ impl Pending {
         let spelled = Spelled::on(spelling, &self.written);
         let fault = if found.mode == Mode::Strict {
             Fault::Keep(Keep::spelling(at, spelled))
-        } else if gives(node, resolved) {
+        } else if (spelling == Spelling::Date && self.gives_date(node))
+            || (spelling == Spelling::End && gives(node, resolved))
+        {
             self.repeat(found, node, at, resolved, resolved)
         } else {
             let read = if spelling == Spelling::Date {
@@ -3587,7 +3608,7 @@ impl Shorthand {
         if attribute.name() == "lang" {
             self.lang = Some(value);
             self.lang_at = Some(at);
-            self.lang_attr = Some(preserve::attr(text, attribute).0);
+            self.lang_attr = Some(preserve::attr(text, attribute));
         } else {
             if let Some(earlier) = self.content_at {
                 return Err(earlier);
@@ -3965,8 +3986,8 @@ fn read_spelled_part<'a>(
     if spelling == Spelling::End {
         element.read_reference_element(found, holder, node, ReferenceEnd::GroupMember)?;
     } else {
-        let date = StringAttribute::Date.name();
-        if gives(holder, date) {
+        if element.gives_date(holder) {
+            let date = StringAttribute::Date.name();
             return Err(element.repeat(found, holder, at, date, date));
         }
         element.read_string_element(found, holder, node, StringAttribute::Date)?;
@@ -5207,6 +5228,7 @@ fn pending(
         key: None,
         location: None,
         strings: Vec::new(),
+        gives_date: None,
         declaration: None,
         flags: Vec::new(),
         references: Vec::new(),
@@ -7398,6 +7420,9 @@ fn spelled_string(kind: ElementKind, local: &str) -> Option<StringAttribute> {
 /// Whether `holder` gives the property `local` under that name: as an
 /// unqualified attribute or as an element in no namespace. A spelling of it
 /// is then the repeat, and the name is read instead (SACM23-XMI-009).
+///
+/// It looks through every child, so it is asked at most once for each element,
+/// never for each child (LIB-SEC-040).
 fn gives(holder: Node<'_, '_>, local: &str) -> bool {
     holder
         .attributes()
@@ -7471,6 +7496,7 @@ mod tests {
             key: None,
             location: None,
             strings: Vec::new(),
+            gives_date: None,
             declaration: None,
             flags: Vec::new(),
             references: Vec::new(),
@@ -8679,6 +8705,29 @@ mod tests {
         match read(input.as_bytes(), &tolerant_options()) {
             Ok(output) => output.into_document(),
             Err(error) => panic!("{error}"),
+        }
+    }
+
+    /// A prefix of `ns` and at most 20 digits takes its number from the
+    /// renamed attributes; a longer one is not parsed, and equals no `nsN`
+    /// (LIB-SEC-035).
+    #[test]
+    fn a_prefix_of_ns_and_more_than_20_digits_takes_no_number() {
+        for (digits, renamed) in [(1, "ns2:a"), (20, "ns2:a"), (21, "ns1:a")] {
+            let input = format!(
+                "<s:ArgumentPackage xmlns:s=\"http://www.omg.org/spec/SACM/20220301\" \
+                 xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" xmlns:sacm=\"u\" \
+                 xmlns:ns{:0>digits$}=\"v\" xmi:id=\"p\" sacm:a=\"1\"/>",
+                1
+            );
+            let written = write(
+                &tolerant_read(&input),
+                &WriteOptions::default().with_mode(Mode::Tolerant),
+            );
+            assert!(
+                written.as_ref().is_ok_and(|text| text.contains(renamed)),
+                "LIB-SEC-035: {digits} digits: {written:?}"
+            );
         }
     }
 

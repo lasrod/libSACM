@@ -24,6 +24,8 @@
 //!
 //! Every test starts from the ArgumentPackage root `p`, built by edits.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use sacm::compare::{changes, semantic_compare};
 use sacm::edit::{
     self, BatchError, CopyElements, CreateArgumentPackage, CreateClaim, DeleteElement, EditError,
@@ -716,4 +718,78 @@ fn lib_edit_030_equal_documents_with_equal_reservations_generate_equal_ids() {
              give the same ids"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-SEC-037: a panic of the caller's iterator
+// ---------------------------------------------------------------------------
+
+const SEC_037: &str = "LIB-SEC-037";
+
+/// Reserves `first`, then lets the iterator panic, and catches the panic.
+fn reserve_then_panic(what: &str, doc: &mut Document, first: &'static [&'static str]) {
+    let iterator = first
+        .iter()
+        .copied()
+        .map(Some)
+        .chain(std::iter::once(None))
+        .map(|id| id.unwrap_or_else(|| panic!("the caller's iterator panics")));
+    let outcome = catch_unwind(AssertUnwindSafe(|| doc.reserve_ids(iterator)));
+    assert!(
+        outcome.is_err(),
+        "{SEC_037}: {what}: setup: the iterator's panic did not reach the caller"
+    );
+}
+
+#[test]
+fn lib_sec_037_a_panicking_iterator_leaves_a_fresh_revision() {
+    let mut doc = start();
+    let revision = doc.revision();
+    let operation: Operation = CreateClaim::new("p", en("Previewed")).into();
+    let preview = edit::preview(&doc, &operation)
+        .unwrap_or_else(|error| panic!("{SEC_037}: setup: the preview was refused: {error}"));
+    assert_eq!(
+        preview.mutation().created_ids(),
+        ids(&["claim_1"]),
+        "{SEC_037}: setup: the preview shows claim_1"
+    );
+
+    // A panic before any new id leaves nothing reserved, so nothing changes.
+    reserve_then_panic("no id", &mut doc, &[]);
+    assert_eq!(
+        doc.revision(),
+        revision,
+        "{SEC_037}: a panic before any id keeps the revision"
+    );
+
+    // A panic after a new id: the id stays reserved, under a fresh revision.
+    reserve_then_panic("claim_1", &mut doc, &["claim_1"]);
+    assert!(
+        doc.is_id_reserved("claim_1"),
+        "{SEC_037}: the id given before the panic is reserved"
+    );
+    let after = doc.revision();
+    assert_ne!(
+        after, revision,
+        "{SEC_037}: claim_1 is reserved under the revision from before the reservation"
+    );
+    match edit::apply_preview(&mut doc, &preview) {
+        Err(EditError::PreviewExpired { .. }) => {}
+        other => panic!(
+            "{SEC_037}: a preview from before the reservation applied as {other:?}, not \
+             PreviewExpired"
+        ),
+    }
+    assert!(
+        !doc.contains("claim_1"),
+        "{SEC_037}: the refused preview created claim_1"
+    );
+
+    // A panic after an id reserved before is before any new id.
+    reserve_then_panic("claim_1 again", &mut doc, &["claim_1"]);
+    assert_eq!(
+        doc.revision(),
+        after,
+        "{SEC_037}: a panic after only an id already reserved keeps the revision"
+    );
 }

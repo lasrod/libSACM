@@ -73,7 +73,8 @@ Then run `cargo update -w` to update `Cargo.lock`.
 
 In `.github/workflows/release.yml`, set `RUSTUP_TOOLCHAIN` to the current stable version,
 as `rustup check` names it (`"X.Y.Z"`, in quotes). The release packages and publishes with
-that toolchain alone (LIB-QA-034).
+that toolchain alone (LIB-QA-034). The runner's own `rustup` installs it, not a third-party
+action (LIB-QA-048).
 
 **Check:** `cargo test -p xtask --test release` passes. It checks that the two versions agree.
 
@@ -91,7 +92,8 @@ date. Above it, open a new empty section:
 **Check:** the `X.Y.Z` section lists every user-visible change since the last release, with
 breaking changes under **Breaking**, and the `[Unreleased]` section reads as the release's
 notes: no entry says something is refused or missing "until" a row that is verified, and
-nothing lists a change between unreleased states.
+nothing lists a change between unreleased states. An entry under **Breaking** that breaks the
+Rust API starts with `- **API:**` (LIB-QA-047).
 
 **Then run the tests,** before the release pull request: a test that pins a CHANGELOG entry
 must still find it. The shared helper (`crates/sacm/tests/common/changelog.rs`) finds an
@@ -131,7 +133,9 @@ cargo publish --dry-run --workspace --locked
 
 The public API check (LIB-QA-006, the required `semver checks` job):
 
-- `cargo xtask semver` passes; on the release commit the version bump decides.
+- `cargo xtask semver` passes. Before 1.0 it reads the new version's CHANGELOG section: an API
+  break passes only in a minor release, and only when an entry under `### Breaking` starts with
+  `- **API:**` (LIB-QA-047). From 1.0 the version bump decides.
 
 ### 4. Merge the release commit
 
@@ -144,8 +148,10 @@ resolves paths against the main tree.
 
 **Check:** CI is green on `main` at the merge commit. The release workflow checks it too
 (LIB-QA-042): it refuses a tag on a commit where a required check of `main` has no run,
-has not finished, or neither succeeded nor was skipped. When `main`'s required checks
-change, change `REQUIRED_CHECKS` in `release.yml`, [GOVERNANCE.md](../GOVERNANCE.md) and
+has not finished or did not succeed. Only the runs that a push to `main` started count, not
+those of a pull request. Two checks may be skipped: `MSRV`, which a docs-only change skips,
+and `fuzz (smoke)`, which runs only on pull requests (LIB-QA-046). When `main`'s required
+checks change, change `REQUIRED_CHECKS` in `release.yml`, [GOVERNANCE.md](../GOVERNANCE.md) and
 `xtask/tests/supply_chain.rs` together.
 
 ### 5. Tag the release
@@ -170,10 +176,10 @@ git push origin vX.Y.Z
 
 The tag starts `release.yml`. Its `release checks` job refuses a tag that is not
 `v<workspace version>`, not annotated and signed with a key GitHub verifies, or not on
-`main`, and a tagged commit on which one of `main`'s required checks did not pass
-(LIB-QA-042); it runs the dry run and writes the SBOMs and the release notes, and scans each SBOM
-for known vulnerabilities with osv-scanner (LIB-QA-036). It also packages both crates and
-records the SHA-256 of each `.crate` (LIB-QA-033). Then
+`main`, and a tagged commit on which one of `main`'s required checks did not pass in a
+push to `main` (LIB-QA-042, LIB-QA-046); it runs the dry run and writes the SBOMs and the
+release notes, and scans each SBOM for known vulnerabilities with osv-scanner (LIB-QA-036).
+It also packages both crates and records the SHA-256 of each `.crate` (LIB-QA-033). Then
 `publish to crates.io` waits: open the run, *Review deployments*, approve `release`.
 
 It publishes `sacm`, then `sacm-cli`, with a 30-minute token from crates.io's trusted

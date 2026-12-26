@@ -13,7 +13,8 @@
 //! `unsafe_code = "forbid"` lint that every workspace member inherits
 //! (LIB-QA-035). The `fuzz-smoke` job is a required check, not advisory
 //! (LIB-QA-040), and the no-I/O deny-list also names the Unix socket types
-//! and the link functions (LIB-SEC-025).
+//! and the link functions (LIB-SEC-025). The `xmi_read` fuzz target walks the
+//! preserved views and reserves ids (LIB-SEC-039).
 //!
 //! Workflow YAML structure is otherwise not pinned here: branch protection
 //! on `main` and review guard it (slice 0012). The LIB-QA-018 gates are
@@ -2654,6 +2655,122 @@ fn lib_sec_004_ci_runs_a_fuzz_smoke_on_pull_requests() {
         problems.is_empty(),
         "LIB-SEC-004: ci.yml does not fuzz pull requests: {problems:#?}"
     );
+}
+
+/// The shared oracle of the `xmi_read` fuzz target.
+const ORACLE_XMI: &str = "crates/sacm/tests/common/oracle_xmi.rs";
+
+/// The body of the top-level `fn name` of the rustfmt-formatted `code`; empty
+/// when there is none.
+fn function_body<'a>(code: &'a str, name: &str) -> &'a str {
+    code.find(&format!("fn {name}("))
+        .and_then(|at| code.get(at..))
+        .and_then(|rest| rest.split_once("{\n"))
+        .and_then(|(_, body)| body.split_once("\n}"))
+        .map_or("", |(body, _)| body)
+}
+
+/// LIB-SEC-039: what the `xmi_read` fuzz target, whose source is `target`,
+/// does not do through its shared oracle, whose source is `oracle`: walk the
+/// preserved views of what it reads, and create an element after reserving
+/// ids. Comments count for nothing.
+fn fuzz_view_problems(target: &str, oracle: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let target = without_comments(target);
+    let oracle = without_comments(oracle);
+    require(
+        &mut problems,
+        target.contains(&format!("#[path = \"../../{ORACLE_XMI}\"]"))
+            && target.contains("oracle_xmi::check_xmi(data);"),
+        "fuzz-target-oracle",
+        &format!("the xmi_read target must include {ORACLE_XMI} and call `check_xmi(data)`"),
+    );
+    for (caller, calls) in [
+        ("check_xmi", &["check_in(data, mode);"][..]),
+        (
+            "check_in",
+            &[
+                "check_views(output.document());",
+                "check_reserved_ids(output.document());",
+            ][..],
+        ),
+        (
+            "check_views",
+            &[
+                "doc.preserved_elements()",
+                ".preserved_attributes()",
+                ".preserved_children()",
+                "doc.preserved_element(id)",
+                "element.namespace()",
+                "element.local_name()",
+                "element.class()",
+                "element.id()",
+                "element.holder()",
+                "element.attributes()",
+                "element.children()",
+            ][..],
+        ),
+    ] {
+        let body = function_body(&oracle, caller);
+        for call in calls {
+            require(
+                &mut problems,
+                body.contains(call),
+                "fuzz-oracle-call",
+                &format!("`{caller}` in {ORACLE_XMI} must call `{call}`"),
+            );
+        }
+    }
+    let body = function_body(&oracle, "check_reserved_ids");
+    require(
+        &mut problems,
+        body.split_once("edited.reserve_ids(")
+            .is_some_and(|(_, after)| after.contains("edit::apply(&mut edited, ")),
+        "fuzz-oracle-reserve",
+        &format!("`check_reserved_ids` in {ORACLE_XMI} must reserve ids, then edit"),
+    );
+    problems
+}
+
+#[test]
+fn lib_sec_039_the_xmi_fuzz_target_walks_the_preserved_views_and_reserves_ids() {
+    let target = read("fuzz/fuzz_targets/xmi_read.rs");
+    let oracle = read(ORACLE_XMI);
+    let problems = fuzz_view_problems(&target, &oracle);
+    assert!(
+        problems.is_empty(),
+        "LIB-SEC-039: the xmi_read target misses a check: {problems:#?}"
+    );
+
+    // Controls: each removed call is reported, a commented-out one too.
+    let no_oracle = replace_once(&target, "oracle_xmi::check_xmi(data);", "let _ = data;");
+    assert_eq!(
+        problem_codes(&fuzz_view_problems(&no_oracle, &oracle)),
+        ["fuzz-target-oracle"],
+        "LIB-SEC-039: a target without its oracle must be reported"
+    );
+    for (from, to, code) in [
+        (
+            "    check_views(output.document());",
+            "",
+            "fuzz-oracle-call",
+        ),
+        (
+            "    check_reserved_ids(output.document());",
+            "    // check_reserved_ids(output.document());",
+            "fuzz-oracle-call",
+        ),
+        ("in element.children()", "in []", "fuzz-oracle-call"),
+        ("element.class()", "None", "fuzz-oracle-call"),
+        ("edited.reserve_ids(", "drop(", "fuzz-oracle-reserve"),
+    ] {
+        let changed = replace_once(&oracle, from, to);
+        assert_eq!(
+            problem_codes(&fuzz_view_problems(&target, &changed)),
+            [code],
+            "LIB-SEC-039: the oracle without `{from}` must be reported"
+        );
+    }
 }
 
 /// LIB-QA-040: the comment lines directly above the job key `name:` of `ci`,

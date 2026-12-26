@@ -1,6 +1,6 @@
 //! The attribute limit (LIB-SEC-007; ADR 0041 amendment 2, D8 to D10).
 //!
-//! roxmltree 0.21.2 compares each attribute of an element with the
+//! roxmltree compares each attribute of an element with the
 //! element's earlier ones, so its time per element grows with the square of
 //! that element's attributes. `Limits::with_max_attributes` bounds the
 //! attributes of one element that `xmi::read` accepts, in both modes, by
@@ -10,8 +10,8 @@
 //! after the depth, the bindings in scope and the namespace copies, and
 //! refuses an element over the limit with `ReadError::LimitExceeded` (SACM-SEC-003,
 //! `Limit::Attributes`, template `SACM-SEC-003/attributes`) at the `<` of its
-//! start tag, wherever it stands. A read at the defaults is then linear in
-//! its input.
+//! start tag, wherever it stands. With LIB-SEC-033's limit on namespace URIs,
+//! the time per attribute is then bounded.
 
 use std::fmt::Write as _;
 use std::sync::mpsc::{self, RecvTimeoutError};

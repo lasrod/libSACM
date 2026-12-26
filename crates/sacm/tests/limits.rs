@@ -951,7 +951,9 @@ fn lib_sec_003_root_namespace_warnings_count_against_the_size_limit() {
     );
     let tolerant = |max: usize| {
         under(
-            Limits::default().with_max_input_bytes(u64::try_from(max).unwrap_or(u64::MAX)),
+            Limits::default()
+                .with_max_input_bytes(u64::try_from(max).unwrap_or(u64::MAX))
+                .with_max_namespace_uri_bytes(u64::MAX),
             Mode::Tolerant,
         )
     };
@@ -1120,7 +1122,11 @@ fn lib_sec_003_a_breach_stops_the_read() {
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         // The receiver is gone only after the deadline has already failed the test.
-        let _ = sender.send(xmi::read(input.as_bytes(), &options(Mode::Tolerant)));
+        let options = under(
+            Limits::default().with_max_namespace_uri_bytes(u64::MAX),
+            Mode::Tolerant,
+        );
+        let _ = sender.send(xmi::read(input.as_bytes(), &options));
     });
     let result = match receiver.recv_timeout(DEADLINE) {
         Ok(result) => result,

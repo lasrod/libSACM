@@ -137,12 +137,13 @@ standard leaves a gap:
 - **Comments and processing instructions** carry no model content and are not kept: a read
   drops them and a write writes none (ADR 0033).
 - **Size.** A read refuses, in both modes, input over its limits;
-  `ReadOptions::with_limits` raises them (LIB-SEC-003, LIB-SEC-007). The defaults:
+  `ReadOptions::with_limits` raises them (LIB-SEC-003, LIB-SEC-007, LIB-SEC-033). The defaults:
   - 32 MiB of input;
   - depth 256;
   - 1,000,000 XML nodes;
   - 256 namespace bindings in scope at an element;
-  - 256 attributes on an element, not counting one namespace declaration per prefix.
+  - 256 attributes on an element, not counting one namespace declaration per prefix;
+  - 512 bytes for a namespace URI, as written where an element declares it.
 - **DOCTYPE.** A document with a DOCTYPE declaration is refused in both modes
   (LIB-SEC-001).
 - **An attribute named `p:xmlns`.** A document with an attribute whose local name is `xmlns`

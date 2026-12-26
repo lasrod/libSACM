@@ -749,6 +749,10 @@ fn apply_planned(
 ///   [`Mutation`] that `apply` returns, or in a [`preview`](fn@preview).
 /// - **No validation.** `Ok` does not mean the edited document will have no findings;
 ///   see [`validation::validate`](crate::validation::validate).
+/// - **Cost with many ids taken.** An operation that generates an id searches for it on
+///   every call, and neither `check` nor `preview` keeps the result for the next one. The
+///   search passes every taken id above the last one generated: with 2,000,000 in a row, a
+///   call takes one to two seconds.
 ///
 /// # Errors
 ///
@@ -798,6 +802,10 @@ pub fn check(document: &Document, operation: &Operation) -> Result<(), EditError
 /// - **Apply it** with [`apply_preview`], while the document is at the preview's revision.
 /// - **Delete policies.** To learn whether a delete applies under some policy, preview it
 ///   with that policy.
+/// - **Cost with many ids taken.** An operation that generates an id searches for it on
+///   every call, and neither `check` nor `preview` keeps the result for the next one. The
+///   search passes every taken id above the last one generated: with 2,000,000 in a row, a
+///   call takes one to two seconds.
 ///
 /// # Errors
 ///

@@ -26,20 +26,20 @@ exclude_re = [
   "^crates/sacm/src/xmi/roots\\.rs:\\d+:\\d+: replace < with <= in Findings<'_, '_>::legacy_shape$",
   '^crates/sacm/src/model/document\.rs:\d+:\d+: replace check_preserved_ids -> Result<\(\), String> with Ok\(\(\)\)$',
   '^crates/sacm/src/model/document\.rs:\d+:\d+: replace \|\| with && in check_preserved_ids$',
-  '^crates/sacm/src/model/document\.rs:2525:41: replace < with <= in Document::move_changes$', # self.slot_path(old) < self.slot_path(new)
-  '^crates/sacm/src/model/document\.rs:2532:71: replace < with <= in Document::move_changes$', # self.slot_path(new) < self.slot_path(old)
+  '^crates/sacm/src/model/document\.rs:2533:41: replace < with <= in Document::move_changes$', # self.slot_path(old) < self.slot_path(new)
+  '^crates/sacm/src/model/document\.rs:2540:71: replace < with <= in Document::move_changes$', # self.slot_path(new) < self.slot_path(old)
   '^crates/sacm/src/model/document\.rs:\d+:\d+: replace \|= with &= in Node::complete_scope$',
   '^crates/sacm/src/model/document\.rs:\d+:\d+: replace \|= with &= in Text::complete_scope_with$',
-  '^crates/sacm/src/model/document\.rs:5425:54: replace > with >= in Text::lacks_scope$', # role.element_count() > 0
-  '^crates/sacm/src/model/document\.rs:5430:55: replace > with >= in Text::lacks_scope$', # value.element_count() > 0
+  '^crates/sacm/src/model/document\.rs:5433:54: replace > with >= in Text::lacks_scope$', # role.element_count() > 0
+  '^crates/sacm/src/model/document\.rs:5438:55: replace > with >= in Text::lacks_scope$', # value.element_count() > 0
   '^crates/sacm/src/model/document\.rs:\d+:\d+: replace Text::holds_fragment -> bool with true$',
-  '^crates/sacm/src/model/document\.rs:5442:65: replace > with >= in Text::holds_fragment$', # metadata.element_count() > 0
-  '^crates/sacm/src/model/document\.rs:5473:41: replace > with >= in Text::complete_scope_with$', # role.element_count() > 0
-  '^crates/sacm/src/model/document\.rs:5555:38: replace > with >= in Node::lacks_scope$', # name.element_count() > 0
+  '^crates/sacm/src/model/document\.rs:5450:65: replace > with >= in Text::holds_fragment$', # metadata.element_count() > 0
+  '^crates/sacm/src/model/document\.rs:5481:41: replace > with >= in Text::complete_scope_with$', # role.element_count() > 0
+  '^crates/sacm/src/model/document\.rs:5563:38: replace > with >= in Node::lacks_scope$', # name.element_count() > 0
   '^crates/sacm/src/model/document\.rs:\d+:\d+: replace > with >= in Node::complete_scope$',
   "^crates/sacm/src/model/document\\.rs:\\d+:\\d+: replace SacmElement<'a>::holds_references -> bool with true$",
   "^crates/sacm/src/model/document\\.rs:\\d+:\\d+: replace SacmElement<'a>::holds_hrefs -> bool with true$",
-  '^crates/sacm/src/xmi/roots\.rs:4960:49: replace > with >= in complete_element$', # name.element_count() > 0
+  '^crates/sacm/src/xmi/roots\.rs:4981:49: replace > with >= in complete_element$', # name.element_count() > 0
   '^crates/sacm/src/xmi/output\.rs:\d+:\d+: replace <impl std::ops::Deref for Out>::deref -> &String with Box::leak\(Box::new\("xyzzy"\.into\(\)\)\)$',
   '^crates/sacm/src/xmi/output\.rs:\d+:\d+: replace <impl std::ops::Deref for Out>::deref -> &String with Box::leak\(Box::new\(String::new\(\)\)\)$',
   '^crates/sacm/src/edit/argumentation\.rs:\d+:\d+: replace match guard linked == end with true in plan_linking$',

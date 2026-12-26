@@ -62,8 +62,8 @@ Without a token zizmor skips its online audits, which CI runs.
 `semver checks`, a required check, runs `cargo xtask semver`: it compares `sacm`'s public
 API, with the `serde` feature only, against the newest release tag, using
 [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks). Before 1.0, a
-breaking change must be listed under `### Breaking` in CHANGELOG.md's `[Unreleased]`
-section; from 1.0, it needs the major version bump. To run it locally:
+break of the Rust API needs an entry that starts with `- **API:** ` under `### Breaking` in
+CHANGELOG.md's `[Unreleased]` section; from 1.0, it needs the major version bump. To run it locally:
 
 ```sh
 cargo install cargo-semver-checks --locked --version 0.51.0

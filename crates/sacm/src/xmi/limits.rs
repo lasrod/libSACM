@@ -1,10 +1,10 @@
-//! The read limits (LIB-SEC-003, LIB-SEC-007, LIB-SEC-022, LIB-SEC-023; ADR 0041 D1, D2,
-//! amendments 1, 2, 4 and 5).
+//! The read limits (LIB-SEC-003, LIB-SEC-007, LIB-SEC-022, LIB-SEC-023, LIB-SEC-033; ADR
+//! 0041 D1, D2, amendments 1, 2, 4, 5 and 7).
 //!
 //! - **[`Limits`] and [`Limit`].** What a caller sets, and which limit a refusal names.
 //! - **The pre-parse scan.** It checks the nesting depth, the namespace bindings in
-//!   scope, the namespace copies and the attributes of each element before roxmltree
-//!   parses.
+//!   scope, the namespace copies, the attributes and the namespace URI length of each
+//!   element before roxmltree parses.
 //! - **The [`Budget`].** What a read keeps besides the parsed tree.
 //! - **The written form's check** ([`check_written`]). Once a read has built its
 //!   document, the same per-element checks, the copies aside, run on the tolerant write
@@ -28,6 +28,7 @@
 //!    0.21 copies these into its namespace table, and they count against the node limit.
 //! 4. The element's attributes, the first namespace declaration of each prefix not
 //!    counted.
+//! 5. The longest namespace URI the tag declares, in bytes as written.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -53,24 +54,28 @@ use crate::model::{Document, ElementId};
 /// | [`max_nodes`](Self::max_nodes) | 1,000,000 | by the parser, for its nodes; by the scan, for the bindings in scope at the elements that declare one |
 /// | [`max_namespace_bindings`](Self::max_namespace_bindings) | 256 | by the scan, at each start tag: one per prefix in scope, the default namespace counted, `xml` not. And on the written form, after the depth |
 /// | [`max_attributes`](Self::max_attributes) | 256 | by the scan, at each start tag, after the bindings and copies: every attribute but the first namespace declaration of each prefix. And on the written form, after the bindings |
+/// | [`max_namespace_uri_bytes`](Self::max_namespace_uri_bytes) | 512 | by the scan, at each start tag, after the attributes: the longest value of an `xmlns` or `xmlns:p`, as written. And on the written form, after the attributes |
 ///
 /// - **The written form.** Once a read has built its document, it checks the
 ///   tolerant write of it, unindented, as the scan checks the input. A breach
 ///   refuses the read, in both modes, at the input start tag of the element written.
-/// - **So what a read accepts** reads back under the same depth, binding and
-///   attribute limits (LIB-COMPAT-024, ADR 0041 D11).
+/// - **So what a read accepts** reads back under the same depth, binding,
+///   attribute and namespace URI limits (LIB-COMPAT-024, ADR 0041 D11, D18).
 /// - **The size and node limits are each file's own,** namespace copies
 ///   included: a written file can be larger, and reads back under limits that
 ///   admit it (ADR 0041 D3).
-/// - **Memory.** The size, depth, binding and node limits bound the parsed tree, and the
-///   budget below bounds what a read keeps besides it. The bindings in scope that the
-///   parser copies count against the node limit.
-/// - **Time.** The attribute limit bounds it: the parser checks each attribute of
-///   an element against the earlier ones, so at the default it makes at most 255
-///   comparisons per attribute (LIB-SEC-007).
-/// - **One budget** holds what the read keeps besides the parsed tree, as listed
-///   below. It counts against the size limit, apart from the input's own size
-///   (ADR 0041 D2, amendment 1).
+/// - **Memory.** The size, depth, binding and node limits bound the parsed tree and the SACM
+///   elements read from it, and the budget below bounds what a read keeps besides them. The
+///   bindings in scope that the parser copies count against the node limit.
+/// - **Time.** The size, attribute and namespace URI limits bound it. The parser checks each
+///   attribute of an element against the earlier ones, at most 255 at the default
+///   (LIB-SEC-007), and compares the whole namespace URIs of two with the same local name,
+///   at most 512 bytes each (LIB-SEC-033).
+/// - **So read time is linear** in the input's size, but a file made of such attributes
+///   takes about four times the time of plain Claims of its size.
+/// - **One budget** holds what the read keeps besides the parsed tree and the SACM
+///   elements, as listed below. It counts against the size limit, apart from the
+///   input's own size (ADR 0041 D2, amendment 1).
 /// - **Kept content** (`SACM-SEC-003/kept-content`): 240 bytes for each element preserved
 ///   content keeps and 96 for each attribute, about the size of what holds each, and the
 ///   namespace URIs their names hold and `prefix + URI + 10` for each binding an element declares.
@@ -134,14 +139,17 @@ pub struct Limits {
     /// The most attributes on one element, the first namespace declaration
     /// of each prefix not counted.
     max_attributes: u64,
+    /// The longest namespace URI one declaration may give, in bytes as written.
+    max_namespace_uri_bytes: u64,
 }
 
 impl Default for Limits {
-    /// 33,554,432 bytes (32 MiB), depth 256, 1,000,000 nodes, 256 bindings and
-    /// 256 attributes.
+    /// 33,554,432 bytes (32 MiB), depth 256, 1,000,000 nodes, 256 bindings, 256
+    /// attributes and namespace URIs of 512 bytes.
     ///
     /// M6 decision Q9, with the size and node limits as the maintainer lowered
-    /// them on 2026-11-19; the attributes by ADR 0041 amendment 2.
+    /// them on 2026-11-19; the attributes by ADR 0041 amendment 2;
+    /// the URI length by ADR 0041 amendment 7.
     fn default() -> Self {
         Self {
             max_input_bytes: 33_554_432,
@@ -149,6 +157,7 @@ impl Default for Limits {
             max_nodes: 1_000_000,
             max_namespace_bindings: 256,
             max_attributes: 256,
+            max_namespace_uri_bytes: 512,
         }
     }
 }
@@ -227,8 +236,8 @@ impl Limits {
     /// - **Raise it only for trusted input.** The parser compares each attribute
     ///   of an element with the earlier ones, so an element's read time grows
     ///   with the square of its attributes.
-    /// - **Above 65,535,** the parser's own capacity may apply: roxmltree 0.21.3
-    ///   and later refuse an element with more attributes, which is
+    /// - **Above 65,535,** the parser's own capacity applies: roxmltree refuses an
+    ///   element with more attributes, which is
     ///   [`ReadError::Unsupported`](super::ReadError::Unsupported)
     ///   (SACM-SEC-002).
     ///
@@ -252,6 +261,44 @@ impl Limits {
     #[must_use]
     pub fn with_max_attributes(mut self, attributes: u64) -> Self {
         self.max_attributes = attributes;
+        self
+    }
+
+    /// These limits, refusing an element that declares a namespace URI longer than
+    /// `bytes` bytes, as written (LIB-SEC-033).
+    ///
+    /// - **What is measured.** The value of each `xmlns` and `xmlns:p` in a start tag, as
+    ///   written between its quotes, in UTF-8 bytes: `&amp;` is five. `xmlns:xml` and a
+    ///   repeated declaration are measured too.
+    /// - **The written form is measured too.** A write escapes `"`, `&`, `<`, `>` and line
+    ///   ends, so a URI can be written longer than it was read; a read refuses it then.
+    /// - **Below 37** every SACM document is refused: the SACM 2.3 namespace that a write
+    ///   declares has 37 bytes.
+    /// - **Raise it only for trusted input.** The parser compares the whole URIs of
+    ///   attributes with the same local name, so read time grows with their length.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sacm::xmi::{self, Limit, Limits, ReadError, ReadOptions};
+    ///
+    /// let input = br#"<sacm:ArgumentPackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301"
+    ///     xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmi:id="p"/>"#;
+    /// let under = |bytes| {
+    ///     ReadOptions::default().with_limits(Limits::default().with_max_namespace_uri_bytes(bytes))
+    /// };
+    /// let error = xmi::read(input, &under(36)).unwrap_err();
+    /// assert!(matches!(error, ReadError::LimitExceeded { limit: Limit::NamespaceUriBytes, max: 36, .. }));
+    /// assert_eq!(error.template(), "SACM-SEC-003/namespace-uri-bytes");
+    /// assert_eq!(
+    ///     error.to_string(),
+    ///     "an element declares a namespace URI longer than the limit of 36 bytes at line 1, column 1"
+    /// );
+    /// assert!(xmi::read(input, &under(37)).is_ok());
+    /// ```
+    #[must_use]
+    pub fn with_max_namespace_uri_bytes(mut self, bytes: u64) -> Self {
+        self.max_namespace_uri_bytes = bytes;
         self
     }
 
@@ -290,6 +337,12 @@ impl Limits {
     #[must_use]
     pub fn max_attributes(&self) -> u64 {
         self.max_attributes
+    }
+
+    /// The most bytes one namespace URI may have where an element declares it, as written.
+    #[must_use]
+    pub fn max_namespace_uri_bytes(&self) -> u64 {
+        self.max_namespace_uri_bytes
     }
 
     /// The node limit to give roxmltree: `max_nodes`, at most `u32::MAX`.
@@ -338,10 +391,13 @@ pub enum Limit {
     /// [`Limits::max_attributes`]: the attributes of one element, the first
     /// namespace declaration of each prefix not counted.
     Attributes,
+    /// [`Limits::max_namespace_uri_bytes`].
+    NamespaceUriBytes,
 }
 
 impl fmt::Display for Limit {
-    /// `input bytes`, `depth`, `nodes`, `namespace bindings` or `attributes`.
+    /// `input bytes`, `depth`, `nodes`, `namespace bindings`, `attributes` or
+    /// `namespace URI bytes`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::InputBytes => "input bytes",
@@ -349,6 +405,7 @@ impl fmt::Display for Limit {
             Self::Nodes => "nodes",
             Self::NamespaceBindings => "namespace bindings",
             Self::Attributes => "attributes",
+            Self::NamespaceUriBytes => "namespace URI bytes",
         })
     }
 }
@@ -598,10 +655,11 @@ impl<'l, P: Eq + Hash + Clone> Checks<'l, P> {
     }
 
     /// Checks the element whose start tag declares `declared` and has
-    /// `attributes` other attributes, then opens it: its depth, then the
-    /// bindings in scope at it, then the copies, then its attributes. The
-    /// first limit it passes is the breach.
-    fn open(&mut self, declared: Vec<P>, attributes: u64) -> Result<(), Breach> {
+    /// `attributes` other attributes and namespace URIs of at most
+    /// `longest_uri` bytes, then opens it: its depth, then the bindings in
+    /// scope at it, then the copies, then its attributes, then the URI
+    /// length. The first limit it passes is the breach.
+    fn open(&mut self, declared: Vec<P>, attributes: u64, longest_uri: u64) -> Result<(), Breach> {
         let limits = self.limits;
         let depth = u64::try_from(self.frames.len())
             .unwrap_or(u64::MAX)
@@ -636,6 +694,13 @@ impl<'l, P: Eq + Hash + Clone> Checks<'l, P> {
                 Limit::Attributes,
                 limits.max_attributes,
                 &template::SEC_003_ATTRIBUTES,
+            ));
+        }
+        if longest_uri > limits.max_namespace_uri_bytes {
+            return Err((
+                Limit::NamespaceUriBytes,
+                limits.max_namespace_uri_bytes,
+                &template::SEC_003_NAMESPACE_URI_BYTES,
             ));
         }
         self.frames.push(declared);
@@ -674,7 +739,7 @@ struct Scan<'t, 'l> {
 impl<'t> Tags<'t> for Scan<'t, '_> {
     fn open(&mut self, offset: usize, tag: StartTag<'t>) -> Result<(), ReadError> {
         self.checks
-            .open(tag.declared, tag.attributes)
+            .open(tag.declared, tag.attributes, tag.longest_uri)
             .map_err(|(limit, max, template)| {
                 exceeded(limit, max, locate(self.text, offset), template, None)
             })
@@ -685,9 +750,9 @@ impl<'t> Tags<'t> for Scan<'t, '_> {
     }
 }
 
-/// Checks the depth, the namespace bindings in scope, the namespace copies
-/// and the attributes of each element of `text` against `limits`, before it
-/// is parsed, as the module docs describe.
+/// Checks the depth, the namespace bindings in scope, the namespace copies,
+/// the attributes and the namespace URI length of each element of `text`
+/// against `limits`, before it is parsed, as the module docs describe.
 pub(super) fn scan(text: &str, limits: &Limits) -> Result<(), ReadError> {
     let mut scan = Scan {
         text,
@@ -757,7 +822,7 @@ impl<'s> Tags<'s> for Piece<'_, '_, '_, '_, '_> {
         let written = &mut *self.written;
         written
             .checks
-            .open(declared, tag.attributes)
+            .open(declared, tag.attributes, tag.longest_uri)
             .map_err(|(limit, max, template)| {
                 let at = written.places.offset(self.owner);
                 exceeded(limit, max, locate(written.text, at), template, None)
@@ -786,15 +851,15 @@ impl Sink for Written<'_, '_, '_> {
 }
 
 /// Checks the written form of `document`, which a read of `text` built,
-/// against the depth, binding and attribute limits of `limits`, as [`scan`]
-/// checks the input (LIB-COMPAT-024, ADR 0041 D11).
+/// against the depth, binding, attribute and namespace URI limits of `limits`,
+/// as [`scan`] checks the input (LIB-COMPAT-024, ADR 0041 D11, D18).
 ///
 /// - **The form** is the tolerant write's, which a strict write's equals
 ///   wherever it succeeds, without indentation, scanned piece by piece. If
 ///   the tolerant write refuses the document, there is nothing to check.
 /// - **Each written start tag:** the depth, then the bindings in scope, then
-///   the attributes. The size and node limits and the copies are each
-///   file's own (ADR 0041 D3).
+///   the attributes, then the namespace URIs. The size and node limits and
+///   the copies are each file's own (ADR 0041 D3).
 ///
 /// # Errors
 ///
@@ -881,6 +946,9 @@ struct StartTag<'t> {
     /// Its attributes, the first namespace declaration of each prefix not
     /// counted, repeats included.
     attributes: u64,
+    /// The bytes of the longest namespace URI it declares, as written between
+    /// its quotes; `xmlns:xml` and repeats included, 0 without a declaration.
+    longest_uri: u64,
     /// Whether it is self-closing.
     empty: bool,
 }
@@ -900,6 +968,7 @@ fn start_tag(rest: &str) -> Option<StartTag<'_>> {
     // The prefixes this tag has declared, `xml` included.
     let mut seen = HashSet::new();
     let mut attributes: u64 = 0;
+    let mut longest_uri: u64 = 0;
     loop {
         let tail = rest.get(index..)?;
         let trimmed = tail.trim_start_matches(is_xml_space);
@@ -909,6 +978,7 @@ fn start_tag(rest: &str) -> Option<StartTag<'_>> {
                 length: index + 1,
                 declared,
                 attributes,
+                longest_uri,
                 empty: false,
             });
         }
@@ -917,6 +987,7 @@ fn start_tag(rest: &str) -> Option<StartTag<'_>> {
                 length: index + 2,
                 declared,
                 attributes,
+                longest_uri,
                 empty: true,
             });
         }
@@ -947,6 +1018,9 @@ fn start_tag(rest: &str) -> Option<StartTag<'_>> {
         } else {
             attribute.strip_prefix("xmlns:").map(Some)
         };
+        if declaration.is_some() {
+            longest_uri = longest_uri.max(u64::try_from(value).unwrap_or(u64::MAX));
+        }
         match declaration {
             // The first declaration of its prefix in this tag.
             Some(prefix) if seen.insert(prefix) => {
@@ -972,6 +1046,7 @@ mod tests {
                 length: 32,
                 declared: vec![None, Some("b")],
                 attributes: 1,
+                longest_uri: 1,
                 empty: true,
             })
         );
@@ -981,6 +1056,7 @@ mod tests {
                 length: 17,
                 declared: vec![],
                 attributes: 0,
+                longest_uri: 1,
                 empty: false,
             })
         );
@@ -991,6 +1067,7 @@ mod tests {
                 length: 29,
                 declared: vec![],
                 attributes: 3,
+                longest_uri: 0,
                 empty: false,
             })
         );
@@ -1005,6 +1082,7 @@ mod tests {
                 length: 92,
                 declared: vec![None, Some("p")],
                 attributes: 5,
+                longest_uri: 1,
                 empty: true,
             })
         );

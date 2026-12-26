@@ -10,7 +10,8 @@
 //! element-form reference is written as an attribute; a C++ name shape is written
 //! as a child, one level deeper. So a read checks its tolerant written form as the
 //! pre-parse scan checks the input, at each written start tag: the depth, then the
-//! bindings in scope, then the attributes. The first breach refuses the read, in
+//! bindings in scope, then the attributes, then the length of the namespace URIs
+//! (LIB-SEC-033). The first breach refuses the read, in
 //! both modes, at the input start tag of the element it is written for.
 //!
 //! The size and node limits, namespace copies included, stay each file's own: a
@@ -300,10 +301,16 @@ enum ElementLimit {
     Depth,
     Bindings,
     Attributes,
+    NamespaceUriBytes,
 }
 
 impl ElementLimit {
-    const ALL: [Self; 3] = [Self::Depth, Self::Bindings, Self::Attributes];
+    const ALL: [Self; 4] = [
+        Self::Depth,
+        Self::Bindings,
+        Self::Attributes,
+        Self::NamespaceUriBytes,
+    ];
 
     /// The default limits with this one set to `value`.
     fn limits(self, value: u64) -> Limits {
@@ -312,6 +319,7 @@ impl ElementLimit {
             Self::Depth => limits.with_max_depth(value),
             Self::Bindings => limits.with_max_namespace_bindings(value),
             Self::Attributes => limits.with_max_attributes(value),
+            Self::NamespaceUriBytes => limits.with_max_namespace_uri_bytes(value),
         }
     }
 }

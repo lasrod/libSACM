@@ -1,4 +1,5 @@
-//! Acceptance tests for `cargo xtask semver` (LIB-QA-006, ADR 0046 D4).
+//! Acceptance tests for `cargo xtask semver` (LIB-QA-006, ADR 0046 D4;
+//! LIB-QA-047).
 //!
 //! The command checks `sacm`'s public API against the newest release with
 //! cargo-semver-checks. What it runs is decided by a pure function,
@@ -19,11 +20,16 @@
 //!   naming the version, and blames no break (slice 0131);
 //! - a break is declared when the `## [Unreleased]` section has a line
 //!   exactly `### Breaking` followed by a `- ` entry before the next `### `
-//!   or `## ` heading;
-//! - a version other than the baseline lets the versions decide (no
-//!   `--release-type`); an unchanged version runs at `major` before 1.0 when a
-//!   break is declared, else at `minor`; from 1.0 a declared break needs the
-//!   major bump.
+//!   or `## ` heading; it is a break of the Rust API when the entry starts
+//!   with `- **API:** ` (LIB-QA-047);
+//! - before 1.0, an unchanged version runs at `major` when an API break is
+//!   declared, else at `minor`;
+//! - before 1.0, a bumped version is read the same way from its own section,
+//!   `## [X.Y.Z]`: without a declared API break it runs at `minor`, with one
+//!   a breaking bump runs at `major`. A patch bump allows no break, so there
+//!   the versions decide (no `--release-type`) and the break fails;
+//! - from 1.0 the versions decide on a bump, and any declared break, with the
+//!   marker or not, needs the major bump.
 
 use std::path::Path;
 
@@ -53,7 +59,7 @@ fn changelog(unreleased: &str) -> String {
          \n\
          ### Breaking\n\
          \n\
-         - an old break, already released\n\
+         - **API:** an old break, already released\n\
          \n\
          ### Added\n\
          \n\
@@ -61,11 +67,31 @@ fn changelog(unreleased: &str) -> String {
     )
 }
 
-/// An `[Unreleased]` section that declares a break.
+/// [`changelog`] of a release pull request for `version`: `[Unreleased]` is
+/// empty, and the section of `version` is `released`.
+fn changelog_of(version: &str, released: &str) -> String {
+    changelog(&format!("## [{version}] - 2026-12-26\n\n{released}"))
+}
+
+/// The start of a `### Breaking` entry that declares a break of the Rust API.
+const API_MARKER: &str = "- **API:** ";
+
+/// A section that declares a break of behaviour, not of the Rust API.
+const BEHAVIOUR: &str = "\
+### Breaking
+
+- A namespace address over 512 bytes is refused in both modes.
+
+### Added
+
+- **API:** the marker counts only under `### Breaking`.
+";
+
+/// An `[Unreleased]` section that declares a break of the Rust API.
 const DECLARED: &str = "\
 ### Breaking
 
-- `AddReference::href` is removed [LIB-API-025].
+- **API:** `AddReference::href` is removed [LIB-API-025].
 
 ### Added
 
@@ -147,7 +173,7 @@ fn lib_qa_006_before_1_0_a_declared_break_runs_at_major_and_is_reported() {
          [Unreleased] ### Breaking runs at `major` and reports the breaks"
     );
     // The heading need not be the section's first.
-    let later = "### Added\n\n- something\n\n### Breaking\n\n- a break\n";
+    let later = "### Added\n\n- something\n\n### Breaking\n\n- **API:** a break\n";
     assert_eq!(
         semver_plan(&changelog(later), "0.4.0", &TAGS),
         Ok(plan("0.4.0", Some(ReleaseType::Major), true)),
@@ -198,11 +224,11 @@ fn lib_qa_006_a_breaking_heading_with_no_entry_declares_nothing() {
         ),
         (
             "named otherwise (`### Breaking changes`)",
-            "### Breaking changes\n\n- a break\n",
+            "### Breaking changes\n\n- **API:** a break\n",
         ),
         (
             "at another level (`#### Breaking`)",
-            "#### Breaking\n\n- a break\n",
+            "#### Breaking\n\n- **API:** a break\n",
         ),
     ] {
         assert_eq!(
@@ -215,9 +241,8 @@ fn lib_qa_006_a_breaking_heading_with_no_entry_declares_nothing() {
 
 #[test]
 fn lib_qa_006_a_version_bump_lets_the_versions_decide() {
+    // Before 1.0, the bumped version's own section decides: LIB-QA-047.
     for (baseline, version, breaking) in [
-        ("0.4.0", "0.5.0", true),
-        ("0.4.0", "0.4.1", false),
         ("0.4.0", "1.0.0", true),
         ("1.2.3", "1.2.4", false),
         ("1.2.3", "1.3.0", false),
@@ -230,8 +255,7 @@ fn lib_qa_006_a_version_bump_lets_the_versions_decide() {
                 semver_plan(&changelog(unreleased), version, &tags),
                 Ok(plan(baseline, None, breaking)),
                 "LIB-QA-006: {baseline} -> {version}: the versions decide (no release type), \
-                 and the breaks are reported only for a breaking bump (0.x minor, or major), \
-                 declared or not"
+                 and the breaks are reported only for a major bump, declared or not"
             );
         }
     }
@@ -268,6 +292,178 @@ fn lib_qa_006_from_1_0_a_declared_break_needs_the_major_bump() {
         semver_plan(&changelog(DECLARED), "2.0.0", &tags),
         Ok(plan("1.0.0", None, true)),
         "LIB-QA-006: from 1.0, the major bump lets the versions decide and reports the breaks"
+    );
+}
+
+#[test]
+fn lib_qa_047_before_1_0_only_an_entry_with_the_api_marker_runs_at_major() {
+    let two = "### Breaking\n\n- a new refusal\n- **API:** `x` is removed\n";
+    for (what, unreleased) in [
+        ("the only entry", DECLARED),
+        ("an entry after one without it", two),
+    ] {
+        assert_eq!(
+            semver_plan(&changelog(unreleased), "0.4.0", &TAGS),
+            Ok(plan("0.4.0", Some(ReleaseType::Major), true)),
+            "LIB-QA-047: with `{API_MARKER}` on {what} under ### Breaking, the check runs at \
+             `major` and reports the breaks"
+        );
+    }
+    assert_eq!(
+        semver_plan(&changelog(BEHAVIOUR), "0.4.0", &TAGS),
+        Ok(plan("0.4.0", Some(ReleaseType::Minor), false)),
+        "LIB-QA-047: a declared break of behaviour runs at `minor`, so that an undeclared API \
+         break beside it fails; the marker under ### Added declares nothing"
+    );
+    for entry in [
+        "- API: a break",
+        "- **API**: a break",
+        "- **Api:** a break",
+        "- **API:**a break",
+        "- The **API:** a break",
+        "- a break\n  - **API:** nested under it",
+        "**API:** a break, in prose",
+    ] {
+        assert_eq!(
+            semver_plan(
+                &changelog(&format!("### Breaking\n\n{entry}\n")),
+                "0.4.0",
+                &TAGS
+            ),
+            Ok(plan("0.4.0", Some(ReleaseType::Minor), false)),
+            "LIB-QA-047: `{entry}` does not start with `{API_MARKER}`, so it declares no API break"
+        );
+    }
+}
+
+#[test]
+fn lib_qa_047_before_1_0_a_bump_reads_the_section_of_the_new_version() {
+    let minor = Ok(plan("0.4.0", Some(ReleaseType::Minor), false));
+    assert_eq!(
+        semver_plan(&changelog_of("0.5.0", DECLARED), "0.5.0", &TAGS),
+        Ok(plan("0.4.0", Some(ReleaseType::Major), true)),
+        "LIB-QA-047: 0.4.0 -> 0.5.0 with an API break declared in [0.5.0] runs at `major` and \
+         reports the breaks"
+    );
+    // An empty [Unreleased] and an older section that declares a break stand
+    // around the new section in each.
+    for (what, text) in [
+        (
+            "a break of behaviour only",
+            changelog_of("0.5.0", BEHAVIOUR),
+        ),
+        ("no declared break", changelog_of("0.5.0", UNDECLARED)),
+        ("no section of its own", changelog("")),
+        (
+            "an API break declared under [Unreleased] only",
+            changelog(&format!(
+                "{DECLARED}\n## [0.5.0] - 2026-12-26\n\n{UNDECLARED}"
+            )),
+        ),
+        (
+            "an API break declared in the section of 0.5.01 only",
+            changelog_of("0.5.01", DECLARED),
+        ),
+    ] {
+        assert_eq!(
+            semver_plan(&text, "0.5.0", &TAGS),
+            minor,
+            "LIB-QA-047: 0.4.0 -> 0.5.0 with {what} runs at `minor`, so an undeclared API break \
+             fails though the bump would allow it"
+        );
+    }
+    // A patch bump allows no break: declaring one does not let it through.
+    assert_eq!(
+        semver_plan(&changelog_of("0.4.1", UNDECLARED), "0.4.1", &TAGS),
+        minor,
+        "LIB-QA-047: 0.4.0 -> 0.4.1 without a declared API break runs at `minor`"
+    );
+    assert_eq!(
+        semver_plan(&changelog_of("0.4.1", DECLARED), "0.4.1", &TAGS),
+        Ok(plan("0.4.0", None, false)),
+        "LIB-QA-047: 0.4.0 -> 0.4.1 with a declared API break leaves it to the versions, which \
+         refuse the break in a patch release"
+    );
+}
+
+#[test]
+fn lib_qa_047_from_1_0_any_declared_break_needs_the_major_bump() {
+    let tags = ["v0.4.0", "v1.0.0"];
+    for unreleased in [DECLARED, BEHAVIOUR] {
+        assert_eq!(
+            semver_plan(&changelog(unreleased), "1.0.0", &tags),
+            Err(AFTER_1_0.to_owned()),
+            "LIB-QA-047: from 1.0, a declared break, with `{API_MARKER}` or without, is an error \
+             while the version is unchanged"
+        );
+    }
+    for (version, breaking) in [("1.1.0", false), ("2.0.0", true)] {
+        for released in [DECLARED, BEHAVIOUR, UNDECLARED] {
+            assert_eq!(
+                semver_plan(&changelog_of(version, released), version, &tags),
+                Ok(plan("1.0.0", None, breaking)),
+                "LIB-QA-047: from 1.0, 1.0.0 -> {version} lets the versions decide, as before"
+            );
+        }
+    }
+}
+
+#[test]
+fn lib_qa_047_the_errors_and_the_documents_name_the_marker() {
+    let failing = Statuses {
+        minor: 1,
+        other: 1,
+        ..ALL_PASS
+    };
+    let marker = API_MARKER.trim_end();
+    for (what, text, version, section) in [
+        (
+            "an undeclared API break beside a break of behaviour",
+            changelog(BEHAVIOUR),
+            "0.4.0",
+            "[Unreleased]",
+        ),
+        (
+            "the same after the bump",
+            changelog_of("0.5.0", BEHAVIOUR),
+            "0.5.0",
+            "[0.5.0]",
+        ),
+    ] {
+        let scratch = Scratch::new("lib-qa-047-undeclared", &text, version, &["v0.4.0"]);
+        let run = scratch.run(failing);
+        assert!(!run.success, "LIB-QA-047: {what} fails: {run:#?}");
+        assert_eq!(
+            run.calls,
+            [
+                VERSION_CALL.to_owned(),
+                check_call("0.4.0", Some(ReleaseType::Minor))
+            ],
+            "LIB-QA-047: {what}: the check runs once, at `minor`: {run:#?}"
+        );
+        let error = run.stderr.lines().next().unwrap_or_default();
+        for needle in ["CHANGELOG.md", section, "### Breaking", marker] {
+            assert!(
+                error.contains(needle),
+                "LIB-QA-047: {what}: the error names `{needle}`: {run:#?}"
+            );
+        }
+    }
+
+    let read = |rel: &str| {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(rel);
+        std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("LIB-QA-047: read {}: {e}", path.display()))
+    };
+    let changelog = read("CHANGELOG.md");
+    let introduction = changelog.split("\n## ").next().unwrap_or_default();
+    assert!(
+        introduction.contains(marker),
+        "LIB-QA-047: the introduction of CHANGELOG.md names the marker `{marker}`"
+    );
+    assert!(
+        read("docs/releasing.md").contains(marker),
+        "LIB-QA-047: docs/releasing.md names the marker `{marker}`"
     );
 }
 
@@ -711,7 +907,7 @@ fn lib_qa_006_cargo_xtask_semver_names_the_check_that_failed() {
             "0.4.0",
             &["v0.3.0", "v0.4.0"][..],
             "minor",
-            "a breaking change CHANGELOG.md does not list under [Unreleased] ### Breaking",
+            "CHANGELOG.md does not list under [Unreleased] ### Breaking",
         ),
         (
             "an undeclared break from 1.0",
@@ -724,10 +920,10 @@ fn lib_qa_006_cargo_xtask_semver_names_the_check_that_failed() {
         (
             "a break larger than the version bump",
             UNDECLARED,
-            "0.5.0",
-            &["v0.4.0"][..],
+            "1.1.0",
+            &["v1.0.0"][..],
             "from the versions",
-            "the change needs a larger version bump than 0.4.0 → 0.5.0",
+            "the change needs a larger version bump than 1.0.0 → 1.1.0",
         ),
         (
             "a failed check at `major`",
@@ -836,14 +1032,17 @@ fn lib_qa_006_on_the_release_commit_the_baseline_is_the_release_before_it() {
     let run = scratch.run(ALL_PASS);
     assert_eq!(
         run.stdout.lines().next(),
-        Some(plan_line("0.7.3", "0.7.2", "from the versions").as_str()),
+        Some(plan_line("0.7.3", "0.7.2", "minor").as_str()),
         "LIB-QA-006: on the release commit, whose tag v0.7.3 names the workspace version, the \
-         baseline is the tag before it, v0.7.2, and the version bump decides: {run:#?}"
+         baseline is the tag before it, v0.7.2; no API break is declared (LIB-QA-047): {run:#?}"
     );
     assert_eq!(
         run.calls,
-        [VERSION_CALL.to_owned(), check_call("0.7.2", None)],
-        "LIB-QA-006: the release commit is checked against 0.7.2 with no release type: {run:#?}"
+        [
+            VERSION_CALL.to_owned(),
+            check_call("0.7.2", Some(ReleaseType::Minor))
+        ],
+        "LIB-QA-006: the release commit is checked against 0.7.2 at `minor`: {run:#?}"
     );
     assert!(
         run.success,
@@ -904,8 +1103,8 @@ fn lib_qa_006_cargo_xtask_semver_says_when_the_baseline_is_not_on_crates_io() {
         (
             "a version bump",
             UNDECLARED,
-            "0.5.0",
-            &["v0.4.0"][..],
+            "1.1.0",
+            &["v1.0.0"][..],
             "from the versions",
         ),
     ] {

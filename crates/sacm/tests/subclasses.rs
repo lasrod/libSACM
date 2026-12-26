@@ -1892,9 +1892,11 @@ fn lib_compat_017_a_subclass_counts_its_namespace_text_against_the_size_limit() 
          <argumentElement xmi:type=\"p:Proposition\" xmi:id=\"c1\"/></sacm:ArgumentPackage>",
         "a".repeat(2_000)
     );
-    let limits = Limits::default().with_max_input_bytes(
-        u64::try_from(input.len()).unwrap_or_else(|_| panic!("{ROW}: setup: the input's size")),
-    );
+    let limits = Limits::default()
+        .with_max_input_bytes(
+            u64::try_from(input.len()).unwrap_or_else(|_| panic!("{ROW}: setup: the input's size")),
+        )
+        .with_max_namespace_uri_bytes(u64::MAX);
     // Without the declaration, the element is kept whole within the limit.
     let plain = read_with(
         what,

@@ -145,6 +145,9 @@ templates! {
     SEC_003_ATTRIBUTES = LIMIT_EXCEEDED, Read("LimitExceeded"), "SACM-SEC-003/attributes",
         [Count("max")],
         "an element has more attributes than the limit of {max}";
+    SEC_003_NAMESPACE_URI_BYTES = LIMIT_EXCEEDED, Read("LimitExceeded"), "SACM-SEC-003/namespace-uri-bytes",
+        [Count("max")],
+        "an element declares a namespace URI longer than the limit of {max} bytes";
     SEC_004_FINDINGS_LEFT_OUT = VALIDATION_OUTPUT_LIMIT, Diagnostic, "SACM-SEC-004/findings-left-out",
         [Count("max")],
         "validation stopped at its output limit of {max} bytes, so the document has findings that are not listed";
@@ -931,7 +934,7 @@ mod tests {
         // (LIB-SEC-012); slice 0121 added one refusal template (LIB-SEC-023;
         // ADR 0041 amendment 5); slice 0125 added one refusal template
         // (LIB-SEC-030).
-        assert_eq!(count, 223, "LIB-API-017: the number of templates");
+        assert_eq!(count, 224, "LIB-API-017: the number of templates");
         let diagnostics = TEMPLATES
             .iter()
             .filter(|template| template.carrier == Carrier::Diagnostic)

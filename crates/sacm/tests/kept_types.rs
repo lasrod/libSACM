@@ -1503,7 +1503,11 @@ fn lib_compat_019_a_type_values_binding_counts_against_the_size_limit() {
     let size = u64::try_from(input.len()).unwrap_or_else(|_| panic!("{ROW}: setup: the size"));
     // Within the input's size, the two bindings of `p` pass it at the
     // second type.
-    let limited = tolerant().with_limits(Limits::default().with_max_input_bytes(size));
+    let limited = tolerant().with_limits(
+        Limits::default()
+            .with_max_input_bytes(size)
+            .with_max_namespace_uri_bytes(u64::MAX),
+    );
     let Err(error) = xmi::read(input.as_bytes(), &limited) else {
         panic!("{ROW}: {what}: the read is not refused");
     };
@@ -1521,7 +1525,11 @@ fn lib_compat_019_a_type_values_binding_counts_against_the_size_limit() {
         "{ROW}: {what}: the refusal: {error:?}"
     );
     // With room for them, it reads and writes back.
-    let roomy = tolerant().with_limits(Limits::default().with_max_input_bytes(size * 4));
+    let roomy = tolerant().with_limits(
+        Limits::default()
+            .with_max_input_bytes(size * 4)
+            .with_max_namespace_uri_bytes(u64::MAX),
+    );
     let document = read_with(what, &input, &roomy).into_document();
     assert_writes_back(what, &document, &roomy);
 }

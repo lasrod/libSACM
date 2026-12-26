@@ -5,7 +5,9 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Breaking:** a breaking change, which bumps the minor version before 1.0, and a new
-  read refusal in both modes.
+  read refusal in both modes. Before 1.0, an entry that breaks the Rust API starts with
+  `- **API:**`: with one such entry, the API check in CI only lists the breaks it finds;
+  without one, any API break fails it.
 - **Changed:** a change to existing behaviour that is not breaking, such as a new refusal
   in strict mode only, of a read or a write. A strict
   `xmi::write` checks schema validity only, so a new validation rule never changes what it
@@ -25,6 +27,37 @@ All notable changes to this project are documented here. The format follows
   it for a namespace declaration, so it was lost without a diagnostic, and a tolerant write
   could give a preserved element another namespace. To read such a file, rename or remove the
   attribute [LIB-SEC-032].
+- A namespace URI longer than 512 bytes, as written where an element declares it, is refused in
+  both modes with SACM-SEC-003 (`SACM-SEC-003/namespace-uri-bytes`,
+  `Limit::NamespaceUriBytes`). To read a file you trust with a longer one, raise the limit with
+  `Limits::with_max_namespace_uri_bytes`. The longest in the files this project tests with is
+  under 80 bytes [LIB-SEC-033].
+- **API:** a `PreservedElement` or a `PreservedChild` must be declared after the `Document` it
+  borrows from. Code that declares the variable first no longer compiles (`error[E0597]`):
+  declare the document first [LIB-SEC-036].
+
+### Changed
+
+- `sacm` requires roxmltree 0.21.3 or later, which reserves memory in proportion to the size of
+  the input [LIB-SEC-038].
+- `Document::reserve_ids` renews the revision before it reserves the first new id. When the
+  caller's iterator panics, the ids reserved before the panic stay reserved, and a preview taken
+  before is expired [LIB-SEC-037].
+
+### Fixed
+
+- A read takes less memory for preserved attributes with long namespace URIs, and less time
+  for preserved content where long namespace prefixes or URIs are in scope. What is read is
+  the same, except that a renamed attribute may get a lower `nsN` prefix where the input binds
+  a prefix of `ns` and more than 20 digits [LIB-SEC-034, LIB-SEC-035].
+- A tolerant read of an Event with very many `occurece` children no longer takes time quadratic
+  in their number. What is read and reported is the same [LIB-SEC-040].
+- Dropping a `PreservedElement` of deeply nested content no longer overflows the stack. It
+  could only where `Limits::with_max_depth` was raised far above its default [LIB-SEC-036].
+- A usage error of `sacm` quotes an argument that holds a line feed on one line, with the
+  character escaped. Before, such an argument could begin a line of its own, such as a false
+  `error:` line. Other control characters are escaped too; before, most of them were left out
+  of the quoted argument [LIB-CLI-013].
 
 ## [0.7.4] - 2026-12-26
 

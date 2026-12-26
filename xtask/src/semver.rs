@@ -1,5 +1,5 @@
 //! The semver check of `sacm`'s public API, `cargo xtask semver`
-//! (LIB-QA-006; ADR 0046 D4).
+//! (LIB-QA-006, LIB-QA-047; ADR 0046 D4 and its amendment 1).
 //!
 //! cargo-semver-checks compares the crate with the newest release on
 //! crates.io, with the `serde` feature only (ADR 0045 D7). [`semver_plan`]
@@ -9,15 +9,23 @@
 //!   a pre-release are not releases. On the release commit, where that tag
 //!   names the workspace version and is on the commit checked (`HEAD`), it is
 //!   left out, because the release may not be on crates.io yet: the tag
-//!   before it is the baseline, and the version bump decides. [`cmd_semver`]
-//!   leaves it out before it calls [`semver_plan`].
-//! - **Declared break.** The `## [Unreleased]` section of `CHANGELOG.md` has a
-//!   line `### Breaking` followed by a `- ` entry before the next `### ` or
-//!   `## ` heading.
-//! - **Workspace version.** When it differs from the baseline, the versions
-//!   decide. When it is the same, a declared break runs at `major` before 1.0
-//!   and is an error from 1.0; otherwise the check runs at `minor`, so any
-//!   break fails.
+//!   before it is the baseline. [`cmd_semver`] leaves it out before it calls
+//!   [`semver_plan`].
+//! - **Declared break.** A section of `CHANGELOG.md` has a line `### Breaking`
+//!   followed by a `- ` entry before the next `### ` or `## ` heading. It is a
+//!   break of the Rust API when the entry starts with `- **API:** `. The
+//!   section is `## [Unreleased]`, or `## [X.Y.Z]` when the workspace version
+//!   X.Y.Z differs from the baseline.
+//! - **Workspace version.** It says which rule applies:
+//!
+//! | Workspace version | A break is declared | Release type |
+//! |---|---|---|
+//! | 0.x, no bump or a minor bump | of the API | `major`, and the breaks are reported |
+//! | 0.x, a patch bump | of the API | the versions decide, so the break fails |
+//! | 0.x | not of the API, or none | `minor`, so any API break fails |
+//! | from 1.0, no bump | any | an error: it needs the major bump |
+//! | from 1.0, no bump | none | `minor` |
+//! | from 1.0, a bump, also 0.x to 1.0.0 | not read | the versions decide |
 //!
 //! cargo-semver-checks' `--release-type` is absolute: at `minor`, a 0.x
 //! break fails even though Cargo would accept it in a 0.x minor bump.
@@ -41,13 +49,20 @@ const AFTER_1_0: &str =
 /// registry (`crate sacm version 0.7.2 not found in registry`).
 const NOT_IN_REGISTRY: &str = "not found in registry";
 
-/// The heading of a declared break in the `## [Unreleased]` section.
+/// The heading of the declared breaks in a section of `CHANGELOG.md`.
 const BREAKING: &str = "### Breaking";
+
+/// How an entry under [`BREAKING`] that declares a break of the Rust API
+/// starts.
+const API_ENTRY: &str = "- **API:** ";
+
+/// The heading of the section for the next release.
+const UNRELEASED: &str = "## [Unreleased]";
 
 /// The release type cargo-semver-checks checks against (`--release-type`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReleaseType {
-    /// Any change is allowed: a declared break before 1.0.
+    /// Any change is allowed: a declared API break before 1.0.
     Major,
     /// A breaking change fails the check.
     Minor,
@@ -76,7 +91,7 @@ pub struct SemverPlan {
     /// The release type to pass, or `None` when the versions decide.
     pub release_type: Option<ReleaseType>,
     /// Whether to list the breaks in the output and the job summary: for a
-    /// declared break before 1.0, or a breaking version bump.
+    /// declared API break before 1.0, or a major version bump.
     pub report_breaks: bool,
 }
 
@@ -86,11 +101,15 @@ pub struct SemverPlan {
 /// ```
 /// use xtask::semver::{ReleaseType, semver_plan};
 ///
-/// let changelog = "## [Unreleased]\n\n### Breaking\n\n- removed `x`\n\n## [0.4.0] - 2026-11-26\n";
+/// let changelog = "## [Unreleased]\n\n### Breaking\n\n- **API:** removed `x`\n\n## [0.4.0] - 2026-11-26\n";
 /// let plan = semver_plan(changelog, "0.4.0", &["v0.3.0", "v0.4.0"])?;
 /// assert_eq!(plan.baseline, "0.4.0");
 /// assert_eq!(plan.release_type, Some(ReleaseType::Major));
 /// assert!(plan.report_breaks);
+///
+/// // Without the marker, the entry declares no break of the Rust API.
+/// let plan = semver_plan(&changelog.replace("**API:** ", ""), "0.4.0", &["v0.4.0"])?;
+/// assert_eq!(plan.release_type, Some(ReleaseType::Minor));
 /// # Ok::<(), String>(())
 /// ```
 ///
@@ -105,8 +124,8 @@ pub fn semver_plan(
     workspace_version: &str,
     tags: &[&str],
 ) -> Result<SemverPlan, String> {
-    let declared = declares_break(changelog)
-        .ok_or_else(|| "CHANGELOG.md has no `## [Unreleased]` line".to_owned())?;
+    let unreleased = breaking_entries(changelog, |line| line == UNRELEASED)
+        .ok_or_else(|| format!("CHANGELOG.md has no `{UNRELEASED}` line"))?;
     let (base, baseline) = tags
         .iter()
         .filter_map(|tag| tag.strip_prefix('v'))
@@ -128,35 +147,47 @@ pub fn semver_plan(
         release_type,
         report_breaks,
     };
-    if current != base {
-        let breaking = current.0 != base.0 || (current.0 == 0 && current.1 != base.1);
-        return Ok(plan(None, breaking));
+    let bumped = current != base;
+    if current.0 > 0 {
+        return match (bumped, unreleased.is_empty()) {
+            (true, _) => Ok(plan(None, current.0 != base.0)),
+            (false, true) => Ok(plan(Some(ReleaseType::Minor), false)),
+            (false, false) => Err(AFTER_1_0.to_owned()),
+        };
     }
-    match (declared, base.0 == 0) {
-        (true, true) => Ok(plan(Some(ReleaseType::Major), true)),
-        (true, false) => Err(AFTER_1_0.to_owned()),
-        (false, _) => Ok(plan(Some(ReleaseType::Minor), false)),
+    let entries = if bumped {
+        let heading = format!("## [{workspace_version}]");
+        breaking_entries(changelog, |line| line.starts_with(&heading)).unwrap_or_default()
+    } else {
+        unreleased
+    };
+    if !entries.iter().any(|entry| entry.starts_with(API_ENTRY)) {
+        return Ok(plan(Some(ReleaseType::Minor), false));
     }
+    if bumped && current.1 == base.1 {
+        // A patch bump allows no break, declared or not.
+        return Ok(plan(None, false));
+    }
+    Ok(plan(Some(ReleaseType::Major), true))
 }
 
-/// Whether the `## [Unreleased]` section declares a break, or `None` when
-/// there is no such section.
-fn declares_break(changelog: &str) -> Option<bool> {
-    let mut lines = changelog
-        .lines()
-        .skip_while(|line| *line != "## [Unreleased]");
+/// The first line of each entry under `### Breaking` in the first section
+/// whose heading `is_heading` accepts, or `None` when there is no such section.
+fn breaking_entries(changelog: &str, is_heading: impl Fn(&str) -> bool) -> Option<Vec<&str>> {
+    let mut lines = changelog.lines().skip_while(|line| !is_heading(line));
     lines.next()?;
     let mut in_breaking = false;
+    let mut entries = Vec::new();
     for line in lines.take_while(|line| !line.starts_with("## ")) {
         if line == BREAKING {
             in_breaking = true;
         } else if line.starts_with("### ") {
             in_breaking = false;
         } else if in_breaking && line.starts_with("- ") {
-            return Some(true);
+            entries.push(line);
         }
     }
-    Some(false)
+    Some(entries)
 }
 
 /// `X.Y.Z` as numbers, or `None` for anything else.
@@ -264,9 +295,15 @@ pub fn cmd_semver(root: &Path, out: &mut dyn Write) -> Result<(), String> {
         }
         return Err(match plan.release_type {
             Some(ReleaseType::Minor) if version(&plan.baseline).is_some_and(|v| v.0 == 0) => {
+                let section = if workspace_version == plan.baseline {
+                    "Unreleased"
+                } else {
+                    &workspace_version
+                };
                 format!(
-                    "cargo semver-checks {status}: a breaking change CHANGELOG.md does not list \
-                     under [Unreleased] ### Breaking"
+                    "cargo semver-checks {status}: a break of the Rust API that CHANGELOG.md does \
+                     not list under [{section}] {BREAKING}, in an entry that starts with `{}`",
+                    API_ENTRY.trim_end()
                 )
             }
             Some(ReleaseType::Minor) => AFTER_1_0.to_owned(),
@@ -426,7 +463,7 @@ fn tags(root: &Path, filter: &[&str]) -> Result<Vec<String>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{baseline_tags, version};
+    use super::{ReleaseType, baseline_tags, semver_plan, version};
 
     fn strings(items: &[&str]) -> Vec<String> {
         items.iter().map(|&item| item.to_owned()).collect()
@@ -482,6 +519,26 @@ mod tests {
             baseline_tags(&strings(&["v0.1.0"]), &strings(&["v0.1.0"]), "0.1.0"),
             Vec::<&str>::new(),
             "LIB-QA-006: the first release commit leaves no baseline"
+        );
+    }
+
+    #[test]
+    fn a_bump_without_its_own_section_does_not_read_unreleased() {
+        let changelog = "## [Unreleased]\n\n### Breaking\n\n- **API:** a break\n";
+        assert_eq!(
+            semver_plan(changelog, "0.5.0", &["v0.4.0"]).map(|plan| plan.release_type),
+            Ok(Some(ReleaseType::Minor)),
+            "LIB-QA-047: 0.4.0 -> 0.5.0 with no [0.5.0] section"
+        );
+    }
+
+    #[test]
+    fn a_dash_inside_a_line_starts_no_entry() {
+        let changelog = "## [Unreleased]\n\n### Breaking\n\nNothing yet - see below.\n";
+        assert_eq!(
+            semver_plan(changelog, "1.0.0", &["v1.0.0"]).map(|plan| plan.release_type),
+            Ok(Some(ReleaseType::Minor)),
+            "LIB-QA-006: prose under ### Breaking declares no break"
         );
     }
 

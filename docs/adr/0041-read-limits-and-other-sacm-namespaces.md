@@ -4,7 +4,8 @@
   accounting in D2).
 - Date: 2026-11-19
 - Matrix rows: LIB-SEC-003, LIB-COMPAT-004, LIB-COMPAT-016; LIB-SEC-007 (amendment 2);
-  LIB-COMPAT-024 (amendment 3); LIB-SEC-022 (amendment 4); LIB-SEC-023 (amendment 5).
+  LIB-COMPAT-024 (amendment 3); LIB-SEC-022 (amendment 4); LIB-SEC-023 (amendment 5);
+  LIB-SEC-033, LIB-SEC-034, LIB-SEC-035 (amendment 7).
 - Issue: https://github.com/lasrod/libSACM/issues/193 (amendment 6).
 - Amends: ADR 0005 B2, ADR 0016 D6 (closed here), ADR 0030 amendment 3 (labels) and ADR 0035 D1.
 
@@ -269,3 +270,21 @@ already in use would misread the file until then); refusing every unrecognised O
 (rejected: older ones are read without known loss, with a Warning).
 
 *Amendment 6 status: accepted (the maintainer, 2026-12-25).*
+
+## Amendment 7 (2026-12-26): a namespace URI has a length limit (LIB-SEC-033, slice 0134)
+
+D8 says "a read at the defaults is linear in its input". That holds for the size of a file, but not for the cost per byte: roxmltree compares the whole URIs of attributes with the same local name, and our own reader read the bindings in scope again for each kept element and copied a URI for each attribute before counting it. An 8 MB file could take seconds, or 1.9 GB.
+
+- **D17. A URI limit.** `Limits::with_max_namespace_uri_bytes` adds a sixth limit, by default 512: the bytes of each namespace URI an element declares, as written between its quotes. Every `xmlns` and `xmlns:p` counts. The pre-parse scan checks it last at each start tag, in both modes, and refuses at the `<` with `SACM-SEC-003/namespace-uri-bytes`. The raw length is enough: without a DTD, no reference is shorter than the character it gives.
+- **D18. The written form too.** Escaping can make a written URI longer than the one read, so D11's check includes this limit.
+- **D19. Our own costs.** What a kept element costs is counted before anything is copied, and bindings are compared by identity, not by text (LIB-SEC-034, LIB-SEC-035).
+- **D15's bound, corrected.** The budget adds at most about 120 MiB, but a plain read of Claims is
+  not the worst read without it: the budget counts neither SACM elements nor lists of ids. 1,000,000
+  small elements and an id list in 33.6 MB peaked at 2,774 MiB. The node and size limits bound them.
+- **D8, corrected.** At the defaults each attribute costs at most 255 comparisons of at most 512 bytes. Read time is linear in the file's size, with a factor that grows with the URI length.
+
+Consequences: breaking, in both modes. The longest namespace URI in the corpus is under 80 bytes. A caller that trusts a file raises the limit and accepts the parser's cost.
+
+Alternatives considered: waiting for a parser fix (rejected: users of released versions stay exposed, and D9 rules out a fork); measuring the value after references (rejected: the scan would have to decode them, and the raw length is an upper bound); limiting prefixes too (rejected: once D19 is in, no cost known grows with their length beyond a constant factor).
+
+*Amendment 7 status: accepted (the maintainer, 2026-12-26: a limit, default 512 bytes).*

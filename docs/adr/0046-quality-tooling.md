@@ -50,3 +50,14 @@ Mutation runs use 16 cases per property, so they stay fast.
 - The weekly run and `coverage` stay reports.
 - Found by the first Assurance Forge review of the security assurance case (R1, F64): the
   case's no-panic claim leaned on a run that could not block a merge.
+
+## Amendment 1 (2026-12-26): only a marked entry relaxes the API check (LIB-QA-047, slice 0134)
+
+Under D4, any entry under `### Breaking` made the check enforce nothing, also an entry about
+behaviour alone, such as a new read refusal. Before 1.0, only an entry that starts with
+`- **API:** ` declares a break of the Rust API and is reported at `major`. With other entries the
+check runs at `minor`, so an undeclared API break fails. When the minor version is raised, the
+new version's section is read instead of `[Unreleased]`. A patch bump allows no API break, marked
+or not. From 1.0 nothing changes.
+
+*Amendment 1 status: accepted (the maintainer, 2026-12-26).*
