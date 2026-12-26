@@ -39,22 +39,25 @@ complete.
 
 ## Security reviews
 
-Serves Sn2, under G2. It shows that two reviews looked for threats the model missed and that
-every finding was closed or accepted. Both reviews were made by AI agents (C4).
+Serves Sn2, under G2. The case at `1f839f9` cites the first two reviews (C4).
+This working index also records the later review of changes through `b779821`.
+AI agents performed all three reviews. The top claim and the case's 30 evidence links
+remain at `1f839f9`.
 
 | Record | Scope | Findings |
 |---|---|---|
 | [review-2026-12-07.md](review-2026-12-07.md) | Library, CLI, build and release chain, repository tooling | 1 high, 4 medium, 10 low, 3 informational |
 | [review-2026-12-10.md](review-2026-12-10.md) | Changes from 0.5.3 (`0ad6c32`) to `3125817` | 2 medium, 4 low, 5 informational |
+| [review-2026-12-26.md](review-2026-12-26.md) | Changes from `3125817` to `b779821` | 3 informational |
 
 - Every finding has one disposition: `LIB-SEC-016`, `lib_sec_016_*` (3) in
   `xtask/tests/supply_chain.rs`.
 - The fixes of the second review are verified in
   [0125-af-review-fixes.md](../verification/0125-af-review-fixes.md).
-- Not security-reviewed: the changes after `3125817`. At `0d7a919` they are 20 files of
-  `crates/sacm/src` and `crates/sacm-cli/src`, 1,787 lines added and 168 removed (the fixes
-  of slice 0125, slice 0127, release 0.7.1). They were verified, in records 0125 and
-  [0127](../verification/0127-preserved-reads.md).
+- The later review covers the changes after `3125817` through `b779821`, including
+  [0127](../verification/0127-preserved-reads.md) and
+  [0134](../verification/0134-security-review-080.md). Its
+  [release follow-up](review-2026-12-26.md#before-release) covers the remaining work.
 
 ## Input refusal and read limits
 
@@ -200,16 +203,19 @@ at all) and G19 (what the CLI prints is escaped).
 | `LIB-CLI-010` | `hardening.rs` | `lib_cli_010_*` (1): output over the read limits is "not checked" |
 | `LIB-CLI-011` | `os_errors.rs` | `lib_cli_011_operating_system_error_text_is_escaped` |
 | `LIB-CLI-012` | `hardening.rs` | `lib_cli_012_a_replaced_output_does_not_keep_setuid_or_setgid` |
+| `LIB-CLI-013` | `hardening.rs` | `lib_cli_013_an_argument_cannot_forge_a_line_of_a_usage_error` |
 
 - Records: [0111](../verification/0111-cli-hardening.md) (`LIB-CLI-007` to `LIB-CLI-010`),
-  [0125](../verification/0125-af-review-fixes.md) (`LIB-CLI-011`, `LIB-CLI-012`).
+  [0125](../verification/0125-af-review-fixes.md) (`LIB-CLI-011`, `LIB-CLI-012`),
+  [0134](../verification/0134-security-review-080.md) (`LIB-CLI-013`).
 
 ## Release workflow checks
 
 Serves Sn10, under G9 (each release was built by `release.yml` from a signed tag on main, in
 an approved run) and G20 (no dependency with a known vulnerability is shipped). The tests
-check `.github/workflows/release.yml` as written at the pinned commit. What each release run
-did is in [Releases](#releases).
+check the workflow at the revision under test. The rows from
+[0134](../verification/0134-security-review-080.md) postdate the case's pinned commit.
+What each release run did is in [Releases](#releases).
 
 | Row | Test | File in `xtask/tests/` |
 |---|---|---|
@@ -220,6 +226,11 @@ did is in [Releases](#releases).
 | `LIB-QA-034` | `lib_qa_034_*` (3) | `supply_chain.rs` |
 | `LIB-QA-023` | `lib_qa_023_*` (2) | `supply_chain.rs` |
 | `LIB-QA-036` | `lib_qa_036_*` (8): each SBOM is scanned before it is recorded | `release.rs` |
+| `LIB-QA-046` | `lib_qa_046_*` (2) check the push to main and its documentation | `supply_chain.rs` |
+| `LIB-QA-048` | `lib_qa_048_the_release_installs_rust_with_the_runners_rustup` | `supply_chain.rs` |
+
+The related API check has four `lib_qa_047_*` tests in `xtask/tests/semver.rs`.
+They distinguish a declared API break from a behavior change.
 
 ## Releases
 
@@ -298,6 +309,9 @@ advisories is in [Vulnerability response](#vulnerability-response).
 - `cargo-deny` is a required check of `main` (see
   [Repository settings](#repository-settings)).
 - Row: `LIB-QA-003`. The daily scan is `LIB-QA-032`.
+- At `b779821`, three `lib_qa_049_*` tests in `xtask/tests/supply_chain.rs` also
+  check the reviewed package names in both lockfiles, their sources and the policy
+  in the threat model (LIB-QA-049).
 
 ## No I/O deny-list
 
@@ -342,6 +356,8 @@ reading of the seven workflows on 2026-12-11, and no test checks it.
 
 - Read-only extras: `release.yml` `check` has `checks: read`; `ci.yml` `changes` has
   `actions: read`.
+- At `b779821`, the release check also needs `actions: read` to associate check runs
+  with workflow runs triggered by pushes to main (LIB-QA-046).
 - Rows: `LIB-QA-020`, `LIB-QA-031`.
 
 ## Edit atomicity
@@ -453,7 +469,7 @@ gathers every accepted or open risk with its source.
 | Text returned raw (ids, names, argument values, preserved content) | The caller escapes (A3) | Threat model, "Out of scope"; [Display escaping](#display-escaping) |
 | No second person reviews a merge or approves a release (CICD-SEC-1, Medium) | Accepted: one maintainer | [owasp.md](owasp.md), "Gaps"; Scorecard Code-Review 0, Contributors 0, Branch-Protection 3 (run of 2026-12-10) |
 | The four other gaps of the OWASP mapping (all Low) | Accepted, or later | [owasp.md](owasp.md), "Gaps" |
-| The security reviews and this case were made by AI agents; changes after `3125817` were verified, not security-reviewed | Stated in C4 | [Security reviews](#security-reviews) |
+| AI agents made the security reviews and this case | C4 covers the two reviews at the case revision. The later review has its own scope and limits. | [Security reviews](#security-reviews) |
 | A merged commit is not checked before it lands (`strict: false`) | Accepted; a release checks its tagged commit (`LIB-QA-042`) | [Repository settings](#repository-settings) |
 | Changes before 2026-12-09 reached `main` without a required pull request | Accepted; G9 covers what was released | Threat model, "OpenSSF Scorecard" |
 | CodeQL does not scan the test folders; the 243 alerts in tests and repository tooling were dismissed as not reachable by untrusted input | Accepted, `LIB-QA-043`, `LIB-QA-045` | [Static analysis](#static-analysis); [codeql-alerts-2026-12-15.md](codeql-alerts-2026-12-15.md) |

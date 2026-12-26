@@ -7,7 +7,8 @@ lists what it trusts, how it defends itself, and what it leaves to you.
 
 The model is reviewed again before each minor release and whenever a new public input path is
 added ([releasing.md](releasing.md), Steps); the reviews are kept in
-[docs/security/](security/).
+[docs/security/](security/). The [26 December review](security/review-2026-12-26.md)
+covers the changes through `b779821`. Check later changes against the release candidate.
 
 Its threats were found by a first analysis of what the library reads and does, then tested
 by the security reviews in [docs/security/](security/), which checked them against the
@@ -129,6 +130,10 @@ The steps are in [releasing.md](releasing.md), step 7.
   strict write's refusal lists schema errors within the validation limit. `sacm roundtrip`
   and `convert` exit 2 when their own output is over the read limits (LIB-CLI-010).
 - **Your application.** Storage, access control, and how untrusted text is shown.
+- **Caller reservations.** Reserve external ids again after reading XMI. Explicit ids can
+  still use a reservation. Use `CopyElements::avoiding_reserved` to avoid keeping one
+  during a copy. A new reservation invalidates older previews even if the caller's
+  iterator later panics (LIB-SEC-037).
 - **Values returned as text.** Ids, names, `message()`, argument values, and the names,
   attribute values and text of preserved content are returned as written; escape them
   before showing them.
