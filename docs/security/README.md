@@ -21,6 +21,7 @@ Where to find what libSACM claims about security, and the evidence for each clai
 |---|---|---|---|
 | 2026-12-07 | Library, CLI, build and release chain, repository tooling | 1 high, 4 medium, 10 low, 3 informational | [review-2026-12-07.md](review-2026-12-07.md) |
 | 2026-12-10 | The changes from 0.5.3 to 0.7.0: library, CLI, CI and release, repository tooling | 2 medium, 4 low, 5 informational | [review-2026-12-10.md](review-2026-12-10.md) |
+| 2026-12-26 | Changes from `3125817` to `b779821`, including the controls for 0.8.0 | 3 informational | [review-2026-12-26.md](review-2026-12-26.md) |
 
 ## How the security case is kept
 
