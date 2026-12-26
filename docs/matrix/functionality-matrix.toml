@@ -2572,12 +2572,13 @@ id = "LIB-CLI-002"
 area = "CLI"
 milestone = "M1"
 title = "`sacm validate`"
-requirement = "`sacm validate <file> [--strict | --tolerant] [--format human|json]` reads the file strictly by default (`--strict` names the default, `--tolerant` reads in tolerant mode, both together are a usage error), runs `validation::validate` on the document read, and reports the read and validation diagnostics together, sorted (ADR 0023 amendment of 2026-11-16). A file passes only when a strict read accepts it and no diagnostic is an Error. Human format: each diagnostic's `Display` on stdout, then `<file>: <result> (E errors, W warnings, I info)`, where `<result>` is `valid` or `invalid` in strict mode and `readable` or `invalid` with `--tolerant`; tolerant acceptance is never reported as `valid`. A strict refusal of a file that a tolerant read opens prints `<file>: <code|error> <ReadError>` and `<file>: invalid (refused by a strict read; --tolerant opens it)` on stdout. JSON: one object `{format: 1, file, mode, result, refusal, diagnostics}`, `mode` `strict` or `tolerant`, `result` `valid`, `readable`, `invalid` or `unreadable`; each diagnostic `{code, severity, requirement, clause, location, affected, message}`, keys always present, RFC 8259 escaping; `refusal` is the strict refusal of a file only a tolerant read opens (with `result: \"invalid\"` and `diagnostics: []`), or the refusal of an unreadable file. Exit 0 when the check passes (`valid`, or `readable` with `--tolerant`), 1 when it fails (an Error diagnostic, or a strict refusal of a file a tolerant read opens), 2 when the arguments are invalid, the file cannot be read from disk, or neither a strict nor a tolerant read opens it; an unreadable file prints `sacm: <file>: <code|error> <ReadError>`, the refusal in the mode asked for, on stderr in the human format."
+requirement = "`sacm validate <file> [--strict | --tolerant] [--format human|json]` reads the file strictly by default (`--strict` names the default, `--tolerant` reads in tolerant mode, both together are a usage error), runs `validation::validate` on the document read, and reports the read and validation diagnostics together, sorted (ADR 0023 amendment of 2026-11-16). In strict mode a file passes only when a strict read accepts it and no diagnostic is an Error. The human and JSON results give no XSD verdict. Human format: each diagnostic's `Display` on stdout, then `<file>: <result> (E errors, W warnings, I info)`, where `<result>` is `valid` or `invalid` in strict mode and `readable` or `invalid` with `--tolerant`; tolerant acceptance is never reported as `valid`. A strict refusal of a file that a tolerant read opens prints `<file>: <code|error> <ReadError>` and `<file>: invalid (refused by a strict read; --tolerant opens it)` on stdout. JSON: one object `{format: 1, file, mode, result, refusal, diagnostics}`, `mode` `strict` or `tolerant`, `result` `valid`, `readable`, `invalid` or `unreadable`; each diagnostic `{code, severity, requirement, clause, location, affected, message}`, keys always present, RFC 8259 escaping; `refusal` is the strict refusal of a file only a tolerant read opens (with `result: \"invalid\"` and `diagnostics: []`), or the refusal of an unreadable file. Exit 0 when the check passes (`valid`, or `readable` with `--tolerant`), 1 when it fails (an Error diagnostic, or a strict refusal of a file a tolerant read opens), 2 when the arguments are invalid, the file cannot be read from disk, or neither a strict nor a tolerant read opens it; an unreadable file prints `sacm: <file>: <code|error> <ReadError>`, the refusal in the mode asked for, on stderr in the human format."
 source = "ADR 0023 (amended 2026-11-16); the maintainer, 2026-11-16 (strict by default: anything a strict read refuses is an error and exit 1; `--tolerant` says readable, not valid); D-STRICT \"Tolerant acceptance is never presented as conformance.\"; SACM 2.3 formal/23-05-08 §2.4 (import and export of XMI documents that conform with the SACM XML Schema); ADR 0035 D1 (what a tolerant read refuses); D-API; D-DIAG; RFC 8259 §7; assurance-forge `libs/sacm/tools/sacm_cli.cpp` (differs: exit 1 for unreadable files; no location, affected ids or clause)"
 kind = "cli"
 status = "verified"
 depends_on = ["LIB-CLI-001", "SACM23-XMI-001", "SACM23-VAL-001", "LIB-COMPAT-001", "SACM23-VAL-018"]
 acceptance = [
+  "Both exporter spellings in XMI documentation give exit 0 and `valid` in strict human and JSON format 1 output. Help explains that the read and model checks give no XSD verdict.",
   "A clean file exits 0 and prints only `<file>: valid (0 errors, 0 warnings, 0 info)`, by default and with `--strict`; stderr is empty.",
   "With `--tolerant` the summary never says `valid`: a clean file prints only `<file>: readable (0 errors, 0 warnings, 0 info)` and exits 0; `xsi-type.sacm.xmi` prints its `warning SACM-XMI-010` line and `readable (0 errors, 1 warning, 0 info)` and exits 0; a nameless Claim is `invalid` and exits 1.",
   "A file with a nameless Claim exits 1; stdout has the `error SACM-MULT-001 ...` line and an `invalid` summary.",
@@ -2588,6 +2589,8 @@ acceptance = [
   "An unknown flag, `--format xml`, `--strict` together with `--tolerant`, or a missing `<file>` exits 2 with a usage message on stderr.",
 ]
 tests = [
+  "crates/sacm-cli/tests/validate.rs::lib_cli_002_metadata_results_report_the_model_check_in_both_formats",
+  "crates/sacm-cli/tests/validate.rs::lib_cli_002_help_distinguishes_model_checks_from_xsd_validation",
   "crates/sacm-cli/tests/validate.rs::lib_cli_002_a_clean_file_exits_0_and_prints_only_the_valid_summary",
   "crates/sacm-cli/tests/validate.rs::lib_cli_002_a_nameless_claim_exits_1_with_the_mult_001_line_and_an_invalid_summary",
   "crates/sacm-cli/tests/validate.rs::lib_cli_002_xsi_type_is_an_error_by_default_and_a_warning_with_tolerant",
@@ -2614,13 +2617,14 @@ id = "LIB-CLI-003"
 area = "CLI"
 milestone = "M1"
 title = "`sacm roundtrip`"
-requirement = "`sacm roundtrip <file> [--strict] [-o <out>]` reads the file (tolerant by default), writes it in strict mode to memory, reads that output back in strict mode, and compares the two with `compare::semantic_compare` (ADR 0023). It prints each `Difference` on one line, then `<file>: round trip ok` or `<file>: round trip failed: <reason>`. Exit 0 when the strict save succeeds, the output reads back with no Error and there is no difference; 1 when the strict save refuses (each Error printed), the output does not read back cleanly, or there is a difference; 2 when the input cannot be read, `-o` cannot be written, or the arguments are invalid. `-o <out>` writes the strict output only when the round trip is faithful."
+requirement = "`sacm roundtrip <file> [--strict] [-o <out>]` reads the file (tolerant by default), writes it in strict mode to memory, reads that output back in strict mode, and compares the two with `compare::semantic_compare` (ADR 0023). This check does not validate the XML against an XSD. It prints each `Difference` on one line, then `<file>: round trip ok` or `<file>: round trip failed: <reason>`. Exit 0 when the strict save succeeds, the output reads back with no Error and there is no difference; 1 when the strict save refuses (each Error printed), the output does not read back cleanly, or there is a difference; 2 when the input cannot be read, `-o` cannot be written, or the arguments are invalid. `-o <out>` writes the strict output only when the round trip is faithful."
 source = "ADR 0023; D-API; D-RT; LIB-RT-002; LIB-COMPAT-007; assurance-forge `sacm_cli.cpp` `run_roundtrip` (differs: it fails on load Errors and has no `-o`)"
 kind = "cli"
 status = "verified"
 verification = "docs/verification/0038-m1-audit-fixes.md"
 depends_on = ["LIB-CLI-002", "LIB-RT-002", "LIB-COMPAT-007"]
 acceptance = [
+  "Strict round trips preserve both exporter spellings. Help describes semantic comparison. The schema job runs xmllint on both outputs and requires an XSD failure only for the qualified xmi:exporter.",
   "A clean fixture (packages, Claims, names, every `assertionDeclaration`) exits 0 with stdout exactly `<file>: round trip ok`.",
   "With `-o out.xmi` the file's bytes equal `xmi::write(&document, &WriteOptions::default())`, identical across runs.",
   "A reference naming no element (`dangling-reference.sacm.xmi`) makes the strict save refuse: exit 1, the `error SACM-REF-001 ...` line, and `round trip failed: ...`; no `-o` file is created.",
@@ -2630,6 +2634,8 @@ acceptance = [
   "`--strict` gives the same exit code and stdout as without it, for a clean fixture and for an `xsi:type` input (read diagnostics are not checked; ADR 0023).",
 ]
 tests = [
+  "crates/sacm-cli/tests/roundtrip.rs::lib_cli_003_metadata_round_trips_even_when_xmi_xsd_rejects_the_exporter",
+  "crates/sacm-cli/tests/roundtrip.rs::lib_cli_003_help_distinguishes_semantic_comparison_from_xsd_validation",
   "crates/sacm-cli/tests/roundtrip.rs::lib_cli_003_a_clean_fixture_exits_0_with_only_the_round_trip_ok_line",
   "crates/sacm-cli/tests/roundtrip.rs::lib_cli_003_o_writes_the_strict_output_byte_for_byte_and_identically_across_runs",
   "crates/sacm-cli/tests/roundtrip.rs::lib_cli_003_a_refused_strict_save_exits_1_with_each_error_and_writes_no_output",
@@ -6680,9 +6686,10 @@ title = "Assurance Case Model compliance point (mandatory)"
 requirement = "The mandatory Assurance Case Model compliance point of SACM 2.3 §2.4 is claimed: the same four properties as SACM23-CP-002 to -004 (strict import without loss, schema-valid strict export, lossless round trip, constraints reported by `validate`) for every document whose root is an AssuranceCasePackage (or its interface or binding), with nested assurance case packages and the argument, artifact and terminology packages in them. `assurance-case-unit.sacm.xmi` holds every concrete class (41) and every property (60 in ptc/22-03-13, plus `Resource.location`) of the whole model. The limits are those of docs/sacm/compliance-points.md."
 source = "formal/23-05-08 clause 2 (pp. 4-5), quoted in docs/sacm/compliance-points.md; XMI 2.5.1 §2.2.1, clause 8; M6 decisions Q1 (the maintainer, 2026-11-19); ADR 0043; design brief target/slice-0074-design.md sections 2 and 5"
 kind = "compliance"
-code = ["docs/sacm/compliance-points.md", "crates/sacm/tests/data/sacm23/cp/assurance-case-unit.sacm.xmi", "README.md", "crates/sacm/README.md", "crates/sacm/src/lib.rs"]
+code = ["docs/sacm/compliance-points.md", "crates/sacm/tests/data/sacm23/cp/assurance-case-unit.sacm.xmi", "crates/sacm/tests/data/sacm23/xmi/golden/migration-source.golden.sacm.xmi", "README.md", "crates/sacm/README.md", "crates/sacm/src/lib.rs"]
 tests = [
   "crates/sacm/tests/compliance_points.rs::sacm23_cp_001_the_assurance_case_unit_document_reads_validates_and_is_its_own_strict_output",
+  "crates/sacm/tests/compliance_points.rs::sacm23_cp_001_migration_source_keeps_assertion_states_and_evidence_links",
   "xtask/tests/compliance.rs::sacm23_cp_001_the_assurance_case_unit_document_holds_every_class_and_property_of_the_model",
 ]
 notes = "Slices 0075a to 0079 changed the strict read (EMF names, the attribute limit, repeated declarations, typed-root proxies); the unit documents and compliance tests are unchanged and pass; the statement gained the attribute limit (slice 0077) and the Difference-target limit (slice 0080); re-checked at the M6 close."
@@ -6702,6 +6709,7 @@ acceptance = [
   "`crates/sacm/tests/compliance_points.rs::sacm23_cp_001_the_assurance_case_unit_document_reads_validates_and_is_its_own_strict_output`: a strict `xmi::read` of `crates/sacm/tests/data/sacm23/cp/assurance-case-unit.sacm.xmi` gives no diagnostic and `has_preserved_content() == false`; `validate` returns none; a default `xmi::write` returns the fixture's bytes exactly; a tolerant read gives a `semantic_compare`-equal document; the root is an `AssuranceCasePackage`.",
   "`xtask/tests/compliance.rs::sacm23_cp_001_the_assurance_case_unit_document_holds_every_class_and_property_of_the_model`: the completeness walk of the design brief over packages {Base, AssuranceCase, Artifact, Argumentation, Terminology}: 41 concrete classes seen; every property declared by a class of those packages seen. Skipped without the spec, as the corpus test is.",
   "CI's `SACM XML Schema` job prints `ok outputs/cp__assurance-case-unit.sacm.xmi`.",
+  "`sacm23_cp_001_migration_source_keeps_assertion_states_and_evidence_links` checks the 2.3 migration source as its own strict output and verifies the assertion declarations, citation, inference, evidence chain, review tag, dates and multilingual location.",
   "`docs/sacm/compliance-points.md` is the conformance statement of section 5 of the design brief.",
   "README.md's first paragraph, crates/sacm/README.md and the crate documentation (crates/sacm/src/lib.rs) carry the \"after\" wording of section 5 of the design brief; CHANGELOG.md has the `### Added` entry of section 6.",
 ]
@@ -8968,10 +8976,11 @@ requirement = "`cargo xtask schema [--out DIR]` generates `DIR/SACM-2.3.xsd` (de
 source = "formal/23-05-08 §2.2-2.5; XMI 2.5.1 §2.2.1, §7.2, §7.8, §7.11.1, clause 8, §9.5.2 rule 2a; M6 decisions Q1 (the maintainer, 2026-11-19); Q-A and Q-B of the slice 0074 design (the maintainer, 2026-11-22); ADR 0043; OMG's SACM 2.3 page lists no XML Schema (2026-11-21); design brief target/slice-0074-design.md section 3"
 kind = "tooling"
 acceptance = [
-  "In `xtask/tests/schema.rs` (tests 6 and 7 need the spec, with the same SKIPPED rule as LIB-TOOL-004): `lib_tool_023_the_sample_model_gives_the_sample_schema`: `generate(&parse(SAMPLE_MODEL)?)? == SAMPLE_SCHEMA`, byte for byte, with the design brief's `SAMPLE_MODEL` and `SAMPLE_SCHEMA`.",
+  "In `xtask/tests/schema.rs` (the hash, package name and schema file tests need the spec, with the same SKIPPED rule as LIB-TOOL-004): `lib_tool_023_the_sample_model_gives_the_sample_schema`: `generate(&parse(SAMPLE_MODEL)?)? == SAMPLE_SCHEMA`, byte for byte, with the design brief's `SAMPLE_MODEL` and `SAMPLE_SCHEMA`.",
   "`lib_tool_023_generation_is_deterministic_text`: two calls are equal; LF only; no tab; no trailing space; one final newline; the four header lines exactly.",
   "`lib_tool_023_a_composition_is_typed_by_its_one_candidate_or_by_a_candidate_type`: `tag` is `sacm:Tag`, `item` is `sacm:Item.candidates`, and the output contains no `<xsd:element ref=\"sacm:` (rule 4f's child-element form is never generated).",
   "`lib_tool_023_a_candidate_type_merges_properties_of_one_name`: in `Item.candidates`, `item` has the composition element and an `IDREF` attribute, and `next` is `IDREFS`.",
+  "`lib_tool_023_package_names_use_the_property_form_on_all_four_roots` checks the generated name type, strict read and write of a direct name, and the diagnostic and strict write refusal for a nested class element (ADR 0043 S4).",
   "`lib_tool_023_conflicting_properties_in_a_candidate_type_are_an_error`: two candidates declaring `x` as Data and as Enumeration give `schema: property x of <T>.candidates is declared as <kind> and <kind>`.",
   "`lib_tool_023_the_schema_of_the_pinned_model_has_the_pinned_hash`: `sha256_hex(generate(&load(dir)?.corrected()?)?) == GENERATED_SHA256` (`2dde06a5d97d8c855873092b5a0d37bb8be79ea738412673d55fce56637792cc`, 2,589 lines, 145,742 bytes); exactly 62 `<xsd:complexType name=`; the eight candidate type names.",
   "`lib_tool_023_cmd_schema_writes_the_schema_and_the_xmi_xsd_copy`: in a temporary out dir, both report lines (`wrote <DIR>/SACM-2.3.xsd (54 classes, 1 enumeration, 8 candidate types)`, `wrote <DIR>/XMI.xsd`); the `XMI.xsd` hash equals its pin.",
@@ -9000,6 +9009,7 @@ tests = [
   "xtask/tests/schema.rs::lib_tool_023_a_candidate_type_merges_properties_of_one_name",
   "xtask/tests/schema.rs::lib_tool_023_conflicting_properties_in_a_candidate_type_are_an_error",
   "xtask/tests/schema.rs::lib_tool_023_the_schema_of_the_pinned_model_has_the_pinned_hash",
+  "xtask/tests/schema.rs::lib_tool_023_package_names_use_the_property_form_on_all_four_roots",
   "xtask/tests/schema.rs::lib_tool_023_cmd_schema_writes_the_schema_and_the_xmi_xsd_copy",
   "xtask/tests/schema.rs::lib_tool_023_cmd_schema_names_fetch_spec_when_the_model_is_missing_or_changed",
   "xtask/tests/schema.rs::lib_tool_023_judge_reads_xmllint_exit_codes",

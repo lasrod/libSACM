@@ -10,8 +10,9 @@
 //! `SACM XML Schema` job runs the real one (`cmd_validate`).
 //!
 //! Tests 1 to 5 use the design brief's sample model (`common/sample.rs`) and
-//! its schema, `SAMPLE_SCHEMA` below. Tests 6 and 7 need the pinned model:
-//! see `common/spec.rs` for where it is found and when a test is skipped.
+//! its schema, `SAMPLE_SCHEMA` below. The hash, package name and schema
+//! file tests need the pinned model. See `common/spec.rs` for where it is
+//! found and when a test is skipped.
 
 #[path = "common/sample.rs"]
 mod sample;
@@ -909,6 +910,84 @@ fn lib_tool_023_the_schema_of_the_pinned_model_has_the_pinned_hash() {
         candidates, CANDIDATE_TYPES,
         "{ROW}: the eight candidate types, by name"
     );
+}
+
+/// XMI §9.5.2 rule 2a puts the object on the property itself. The nested
+/// class choice in §7.8.6 gives a different document even with explicit types.
+#[test]
+fn lib_tool_023_package_names_use_the_property_form_on_all_four_roots() {
+    use sacm::diagnostic::{Code, Severity};
+    use sacm::model::ElementId;
+    use sacm::xmi::{self, ReadOptions, WriteOptions};
+
+    let Some(dir) = spec_dir(ROW, &[MODEL_FILE]) else {
+        return;
+    };
+    let model = load(&dir)
+        .and_then(|raw| raw.corrected())
+        .unwrap_or_else(|e| panic!("{ROW}: load the corrected model: {e}"));
+    let schema = generated("the pinned model", &model);
+    for root in [
+        "AssuranceCasePackage",
+        "ArgumentPackage",
+        "ArtifactPackage",
+        "TerminologyPackage",
+    ] {
+        assert!(
+            complex_type(&schema, root).iter().any(|line| {
+                line.starts_with(r#"<xsd:element name="name" "#)
+                    && line.contains(r#"type="sacm:LangString.candidates""#)
+            }),
+            "{ROW}: {root}.name takes the LangString candidate type"
+        );
+        let read = |name: &str| {
+            let xml = format!(
+                r#"<sacm:{root} xmlns:sacm="http://www.omg.org/spec/SACM/20220301"
+                    xmlns:xmi="http://www.omg.org/spec/XMI/20131001"
+                    xmi:id="p" xmi:type="sacm:{root}">{name}</sacm:{root}>"#
+            );
+            xmi::read(xml.as_bytes(), &ReadOptions::default())
+                .unwrap_or_else(|e| panic!("{ROW}: read {root} with {name}: {e}"))
+        };
+        let direct = read(r#"<name xmi:type="sacm:LangString" lang="en" content="P"/>"#);
+        assert!(
+            direct.diagnostics().is_empty(),
+            "{ROW}: clean name on {root}"
+        );
+        let written = xmi::write(direct.document(), &WriteOptions::default())
+            .unwrap_or_else(|e| panic!("{ROW}: write {root}: {e}"));
+        let xml = roxmltree::Document::parse(&written)
+            .unwrap_or_else(|e| panic!("{ROW}: parse the written {root}: {e}"));
+        let name = xml
+            .root_element()
+            .first_element_child()
+            .unwrap_or_else(|| panic!("{ROW}: missing name on {root}"));
+        assert!(
+            name.has_tag_name("name")
+                && name.tag_name().namespace().is_none()
+                && name.attribute("lang") == Some("en")
+                && name.attribute("content") == Some("P")
+                && name.first_element_child().is_none(),
+            "{ROW}: {root} writes the value directly on name"
+        );
+
+        let nested = read(
+            r#"<name><sacm:LangString xmi:type="sacm:LangString" lang="en" content="P"/></name>"#,
+        );
+        assert!(
+            nested.diagnostics().iter().any(|d| {
+                d.code() == Code::XMI_UNKNOWN_CONTENT
+                    && d.severity() == Severity::Error
+                    && d.affected().iter().map(ElementId::as_str).eq(["p"])
+            }),
+            "{ROW}: {root} reports the nested class on p"
+        );
+        assert!(
+            matches!(xmi::write(nested.document(), &WriteOptions::default()),
+                Err(e) if e.code() == Code::XMI_STRICT_SAVE_REFUSED),
+            "{ROW}: strict write cannot discard the nested class on {root}"
+        );
+    }
 }
 
 /// A root holding the pinned `files` from `dir` where `fetch-spec` puts them.

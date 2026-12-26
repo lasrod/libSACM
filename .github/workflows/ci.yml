@@ -311,6 +311,10 @@ jobs:
       - run: cargo xtask fetch-corpus
       - run: cargo build -p sacm-cli
       - run: cargo xtask schema validate
+      - name: Check CLI results and XSD verdicts for both XMI metadata forms
+        env:
+          SACM_TEST_XSD: ${{ github.workspace }}/target/schema/SACM-2.3.xsd
+        run: cargo test -p sacm-cli --test validate --test roundtrip metadata_
       - run: cargo test -p xtask --test metamodel --test schema --test compliance
 
   # LIB-QA-006 (ADR 0046 D4): sacm's public API, with the `serde` feature only, against the

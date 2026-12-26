@@ -68,6 +68,7 @@
 "crates/sacm/tests/data/sacm23/xmi/golden/cross-document-references.golden.sacm.xmi" = "valid"
 "crates/sacm/tests/data/sacm23/xmi/golden/difference-target-ids.golden.sacm.xmi" = "valid"
 "crates/sacm/tests/data/sacm23/xmi/golden/expression-lang-string.golden.sacm.xmi" = "valid"
+"crates/sacm/tests/data/sacm23/xmi/golden/migration-source.golden.sacm.xmi" = "valid"
 "crates/sacm/tests/data/sacm23/xmi/golden/model-spellings.golden.sacm.xmi" = "valid"
 "crates/sacm/tests/data/sacm23/xmi/golden/named.golden.sacm.xmi" = "valid"
 "crates/sacm/tests/data/sacm23/xmi/golden/needs-support-claim.golden.sacm.xmi" = "valid"
