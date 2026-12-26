@@ -216,9 +216,8 @@ catalog! {
     /// has an attribute the parser drops.
     ///
     /// - **The limits.** More than 65,535 distinct namespace bindings, 2³²
-    ///   attributes (with roxmltree 0.21.3 or later, also 65,535 on one
-    ///   element), or more nodes than the parser can hold under a node limit
-    ///   of 2³² or more.
+    ///   attributes, 65,535 attributes on one element, or more nodes than the
+    ///   parser can hold under a node limit of 2³² or more.
     /// - **The attribute.** One with the local name `xmlns` and a prefix, such as
     ///   `p:xmlns`, which the parser takes for a namespace declaration
     ///   (LIB-SEC-032). Fix: rename or remove it.

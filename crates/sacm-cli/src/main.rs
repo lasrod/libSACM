@@ -20,12 +20,15 @@
 //! - **`-o`** is written through [`replace_file`]: beside the output, then
 //!   renamed over it (LIB-CLI-008).
 //! - **File names and usage errors** are printed through [`escaped`]
-//!   (LIB-CLI-009), and operating-system errors through [`os_error`]
-//!   (LIB-CLI-011).
+//!   (LIB-CLI-009), a usage error with the control characters of its arguments
+//!   kept apart from clap's own (LIB-CLI-013), and operating-system errors
+//!   through [`os_error`] (LIB-CLI-011).
 
 mod escape;
 mod json;
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -144,7 +147,7 @@ enum Format {
 fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
-        Err(error) => return ExitCode::from(usage_error(&error)),
+        Err(error) => return ExitCode::from(usage_error(error)),
     };
     let result = run(&cli, &mut io::stdout().lock(), &mut io::stderr().lock());
     ExitCode::from(exit_code(result))
@@ -154,15 +157,16 @@ fn main() -> ExitCode {
 /// go to stdout and pass. Any other error goes to stderr with the usage of
 /// the subcommand it concerns, which clap leaves out of some errors (such as
 /// an invalid `--format`), and exits 2. The text quotes arguments, so it is
-/// written through [`escaped_lines`] (LIB-CLI-009).
-fn usage_error(error: &clap::Error) -> u8 {
+/// that of [`error_text`] (LIB-CLI-013), written through
+/// [`escaped_lines`] (LIB-CLI-009).
+fn usage_error(error: clap::Error) -> u8 {
     if !error.use_stderr() {
         return match error.print() {
             Ok(()) => PASSED,
             Err(_) => NOT_DONE,
         };
     }
-    let mut text = error.render().to_string();
+    let mut text = error_text(error, std::env::args_os().collect());
     if !text.contains("Usage:") {
         let mut command = <Cli as clap::CommandFactory>::command();
         command.build();
@@ -179,6 +183,59 @@ fn usage_error(error: &clap::Error) -> u8 {
     }
     let _ = io::stderr().write_all(escaped_lines(&text).as_bytes());
     NOT_DONE
+}
+
+/// clap's text for `error`, which refused `args`, with their control
+/// characters written as `char::escape_debug` writes them. In that text a
+/// line feed of an argument looks like one of clap's own, and clap drops most
+/// other control characters. So when `args` hold any, they are parsed again
+/// with one placeholder character for each, and the placeholders in that
+/// error's text are replaced with the escapes. clap sees one character for
+/// one, so it quotes what it would have quoted. Should the changed arguments
+/// parse, `error` stays.
+fn error_text(error: clap::Error, args: Vec<OsString>) -> String {
+    let (args, placeholders) = with_placeholders(args);
+    if placeholders.is_empty() {
+        return error.render().to_string();
+    }
+    let error = Cli::try_parse_from(args).err().unwrap_or(error);
+    let mut text = error.render().to_string();
+    for (control, placeholder) in placeholders {
+        text = text.replace(placeholder, &control.escape_debug().to_string());
+    }
+    text
+}
+
+/// `args` with each control character replaced by its placeholder, and the
+/// pairs of the two. The placeholders are the first characters from U+E000,
+/// the private use area, that `args` do not hold, so none is taken for one
+/// the user typed. An argument with a control character that is not Unicode
+/// gets U+FFFD for what is not, as clap quotes it; an argument without one is
+/// kept as it is.
+fn with_placeholders(mut args: Vec<OsString>) -> (Vec<OsString>, BTreeMap<char, char>) {
+    let used: BTreeSet<char> = args
+        .iter()
+        .flat_map(|arg| arg.to_string_lossy().chars().collect::<Vec<_>>())
+        .collect();
+    // Unicode has 65 control characters, so the free ones do not run out.
+    let free = ('\u{e000}'..=char::MAX).filter(|c| !used.contains(c));
+    let placeholders: BTreeMap<char, char> = used
+        .iter()
+        .copied()
+        .filter(|c| c.is_control())
+        .zip(free)
+        .collect();
+    for arg in &mut args {
+        let text = arg.to_string_lossy();
+        if text.contains(char::is_control) {
+            let text: String = text
+                .chars()
+                .map(|c| placeholders.get(&c).copied().unwrap_or(c))
+                .collect();
+            *arg = text.into();
+        }
+    }
+    (args, placeholders)
 }
 
 /// The exit code for the result of [`run`]. A closed stdout pipe
@@ -1278,6 +1335,67 @@ mod tests {
         );
         assert_eq!(escaped_lines("a\u{202e}\n\nb\r\n"), "a\\u{202e}\n\nb\\r\n");
         assert_eq!(escaped_lines("a\nb\u{7f}"), "a\nb\\u{7f}");
+    }
+
+    // The error of the arguments as given stays when the ones with
+    // placeholders parse. clap refuses both, so the binary cannot be driven
+    // into it (LIB-CLI-013).
+    #[test]
+    fn the_first_error_stays_when_the_changed_arguments_parse() {
+        let Err(first) = Cli::try_parse_from(["sacm", "b"]) else {
+            panic!("an unknown subcommand parsed");
+        };
+        let text = first.to_string();
+        let args = ["sacm", "validate", "a\nb"].map(OsString::from);
+        assert_eq!(error_text(first, args.into()), text);
+    }
+
+    // An argument need not be Unicode (LIB-CLI-013): it is changed only when
+    // it holds a control character.
+    #[test]
+    fn an_argument_that_is_not_unicode_is_changed_without_a_panic() {
+        #[cfg(unix)]
+        let broken: OsString = std::os::unix::ffi::OsStringExt::from_vec(vec![b'b', 0xff]);
+        #[cfg(windows)]
+        let broken: OsString =
+            std::os::windows::ffi::OsStringExt::from_wide(&[u16::from(b'b'), 0xd800]);
+        assert_eq!(broken.to_str(), None);
+
+        let plain = vec!["a".into(), broken.clone()];
+        assert_eq!(with_placeholders(plain.clone()), (plain, BTreeMap::new()));
+        let mut forged = broken.clone();
+        forged.push("\nerror: forged");
+        assert_eq!(
+            with_placeholders(vec![broken.clone(), forged]),
+            (
+                vec![broken, "b\u{fffd}\u{e000}error: forged".into()],
+                BTreeMap::from([('\n', '\u{e000}')])
+            )
+        );
+    }
+
+    // Each control character is quoted as its own escape, also those clap
+    // drops, and a character the user typed is never taken for a placeholder
+    // (LIB-CLI-013).
+    #[test]
+    fn an_error_quotes_each_character_of_an_argument_as_typed() {
+        for (argument, quoted) in [
+            ("b\n\r\u{1b}[2J\u{85}\n", r"'b\n\r\u{1b}[2J\u{85}\n'"),
+            (
+                "b\u{e000}\n\u{e002}\r\u{202e}",
+                r"'b\u{e000}\n\u{e002}\r\u{202e}'",
+            ),
+        ] {
+            let args = ["sacm", "validate", "a", argument].map(OsString::from);
+            let Err(error) = Cli::try_parse_from(&args) else {
+                panic!("an unexpected argument parsed");
+            };
+            let text = escaped_lines(&error_text(error, args.into()));
+            assert_eq!(
+                text.lines().next(),
+                Some(format!("error: unexpected argument {quoted} found").as_str())
+            );
+        }
     }
 
     // An operating-system error's text is escaped where the tool writes it

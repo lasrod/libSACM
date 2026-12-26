@@ -16,7 +16,7 @@ pulldown-cmark = { version = "0.13", default-features = false }
 # Reads the pinned ptc/22-03-13, namespaced XML with id references, for the
 # metamodel check and the schema generator (LIB-TOOL-004, LIB-TOOL-023). The
 # library's own XML backend (ADR 0005), at the version already in Cargo.lock.
-roxmltree = { version = "0.21.2", default-features = false, features = ["std"] }
+roxmltree = { version = "0.21.3", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 # Writes crates/sacm/src/diagnostic/catalog.json (`cargo xtask catalog`,
 # LIB-DIAG-006). MIT OR Apache-2.0, already in Cargo.lock through the sacm tests.

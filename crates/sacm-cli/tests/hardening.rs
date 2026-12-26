@@ -8,7 +8,9 @@
 //! - LIB-CLI-010: strict output over the read limits is "not checked"
 //!   (exit 2), not "round trip failed";
 //! - LIB-CLI-012 (security review 2026-12-10): a replaced output does not
-//!   keep setuid, setgid or the sticky bit (Unix only).
+//!   keep setuid, setgid or the sticky bit (Unix only);
+//! - LIB-CLI-013 (security review 2026-12-26): an argument that holds a line
+//!   feed cannot forge a line of a usage error.
 //!
 //! Each test has its own directory under `CARGO_TARGET_TMPDIR`, emptied when
 //! the test starts. The binary runs in that directory and is given file names
@@ -923,6 +925,117 @@ fn lib_cli_009_a_usage_error_escapes_the_argument_it_quotes() {
         run.stderr.escape_debug()
     );
     assert_nothing_raw("usage error", &run);
+}
+
+/// The tool must report an argument with a line feed or a carriage return as
+/// it reports the argument that spells the escapes out, which has nothing
+/// left to escape. The exception is a line feed or carriage return right after
+/// one `-`: clap quotes only the first character of a group of short options,
+/// which is a backslash when the escape is spelled out. A line feed can be in
+/// an argument on every system: only a NUL cannot.
+#[test]
+fn lib_cli_013_an_argument_cannot_forge_a_line_of_a_usage_error() {
+    let row = "LIB-CLI-013";
+    let dir = fresh_dir(row, "lib-cli-013-usage");
+    // What is wrong with the arguments, the arguments with `{}` for the
+    // forgery, how the first line quotes the bad one, with `{first}` for the
+    // forgery's first character, and the usage.
+    let cases: [(&str, &[&str], &str, &str); 7] = [
+        (
+            "an unexpected argument",
+            &["validate", "a.xmi", "b{}"],
+            "'b{}'",
+            "Usage: sacm validate",
+        ),
+        (
+            "an unexpected option",
+            &["validate", "a.xmi", "--b{}"],
+            "'--b{}'",
+            "Usage: sacm validate",
+        ),
+        (
+            "an unknown subcommand",
+            &["b{}"],
+            "'b{}'",
+            "Usage: sacm <COMMAND>",
+        ),
+        (
+            "an invalid option value",
+            &["validate", "--format", "b{}", "a.xmi"],
+            "'b{}'",
+            "Usage: sacm validate",
+        ),
+        (
+            "an invalid option value after `=`",
+            &["validate", "--format=b{}", "a.xmi"],
+            "'b{}'",
+            "Usage: sacm validate",
+        ),
+        (
+            "an unexpected short option",
+            &["validate", "a.xmi", "-{}"],
+            "'-{first}'",
+            "Usage: sacm validate",
+        ),
+        (
+            "a short option as the only argument",
+            &["-{}"],
+            "'-{first}'",
+            "Usage: sacm <COMMAND>",
+        ),
+    ];
+    let forgeries = [
+        ("\nerror: forged", r"\nerror: forged"),
+        ("\rerror: forged", r"\rerror: forged"),
+        ("\r\nerror: forged\n", r"\r\nerror: forged\n"),
+    ];
+    for (what, args, quoted, usage) in cases {
+        for (raw, escaped) in forgeries {
+            let run_with = |text: &str| {
+                let args: Vec<String> = args.iter().map(|arg| arg.replace("{}", text)).collect();
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                sacm_in(row, &dir, &args)
+            };
+            let run = run_with(raw);
+            let shown = run.stderr.escape_debug();
+            assert_eq!(
+                run.code,
+                Some(2),
+                "{row}: {what}: exit code; stderr: {shown}"
+            );
+            assert_eq!(run.stdout, "", "{row}: {what}: stdout is not empty");
+            let first = run.stderr.lines().next().unwrap_or_default();
+            // Each forgery begins with `\n` or `\r`, two characters escaped.
+            let expected = quoted
+                .replace("{first}", &escaped[..2])
+                .replace("{}", escaped);
+            assert!(
+                first.starts_with("error: ") && first.contains(&expected),
+                "{row}: {what}: the first line does not quote the argument on one line, as \
+                 {expected}: {shown}"
+            );
+            assert_eq!(
+                run.stderr
+                    .split(['\n', '\r'])
+                    .filter(|line| line.starts_with("error:"))
+                    .count(),
+                1,
+                "{row}: {what}: the argument began an `error:` line of its own: {shown}"
+            );
+            assert!(
+                run.stderr.lines().any(|line| line.starts_with(usage)),
+                "{row}: {what}: no line starts with `{usage}`: {shown}"
+            );
+            if !quoted.contains("{first}") {
+                assert_eq!(
+                    run.stderr,
+                    run_with(escaped).stderr,
+                    "{row}: {what}: the error differs from that of the argument written \
+                     `{escaped}`"
+                );
+            }
+        }
+    }
 }
 
 /// ESC and a line feed cannot be in a Windows file name.

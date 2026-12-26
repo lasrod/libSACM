@@ -1949,7 +1949,13 @@ impl Document {
     ///   before any reservation can be made. The read is deterministic, so the same file gives
     ///   the same ids.
     /// - **Cost.** Logarithmic in the reserved ids per id given. The first new id after a
-    ///   clone also copies the set once.
+    ///   clone also copies the set once, so a loop that clones the document before each call
+    ///   copies it each time: reserve the ids in one call.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic of `ids`. The ids given before it stay reserved, under a fresh
+    /// revision.
     ///
     /// # Examples
     ///
@@ -1967,16 +1973,18 @@ impl Document {
     /// # Ok::<(), sacm::edit::EditError>(())
     /// ```
     pub fn reserve_ids(&mut self, ids: impl IntoIterator<Item = impl Into<ElementId>>) {
-        let mut grew = false;
+        let mut renewed = false;
         for id in ids {
             let id = id.into();
             if !self.reserved.contains(&id) {
+                if !renewed {
+                    // Before the first insertion: a panic in `ids` then leaves no id
+                    // reserved under the old revision (LIB-SEC-037).
+                    self.renew_revision();
+                    renewed = true;
+                }
                 Arc::make_mut(&mut self.reserved).insert(id);
-                grew = true;
             }
-        }
-        if grew {
-            self.renew_revision();
         }
     }
 
@@ -5943,7 +5951,9 @@ impl Document {
     ///
     /// - **`None`** for an element's id ([`get`](Self::get) finds it), the id of a name,
     ///   content or value, an id in XMI metadata, an unknown id and `""`.
-    /// - **Cost.** One lookup, then one pass over the content its holder keeps.
+    /// - **Cost.** One lookup, then one pass over the content its holder keeps. Each call
+    ///   makes its own pass: to find many ids, walk
+    ///   [`preserved_elements`](Self::preserved_elements) and their children once.
     ///
     /// # Examples
     ///

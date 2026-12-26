@@ -19,6 +19,8 @@
 //!   nothing.
 //! - **LIB-RT-007:** the invariants on every fixture and fuzz input (the
 //!   property is in `properties.rs`).
+//! - **LIB-SEC-036:** a view of deeply nested content drops without
+//!   recursion.
 //! - **LIB-DOC-025:** the guide, the changelog and the docs show the views.
 //!
 //! Fixture F is `tests/data/compat/preserved-reads.xmi`; E1, K1, I1, H1 and S1
@@ -49,7 +51,7 @@ use sacm::model::{
     AssertionDeclaration, ClassName, Document, ElementId, ElementKind, LangString,
     PreservedAttribute, PreservedChild, PreservedElement, SacmElement,
 };
-use sacm::xmi::{self, Mode, ReadError, ReadOptions, ReadOutput, WriteOptions};
+use sacm::xmi::{self, Limits, Mode, ReadError, ReadOptions, ReadOutput, WriteOptions};
 
 const API_031: &str = "LIB-API-031";
 const API_032: &str = "LIB-API-032";
@@ -57,6 +59,7 @@ const API_033: &str = "LIB-API-033";
 const COMPAT_027: &str = "LIB-COMPAT-027";
 const EDIT_029: &str = "LIB-EDIT-029";
 const RT_007: &str = "LIB-RT-007";
+const SEC_036: &str = "LIB-SEC-036";
 const DOC_025: &str = "LIB-DOC-025";
 const QA_005: &str = "LIB-QA-005";
 
@@ -1860,6 +1863,55 @@ fn lib_rt_007_the_views_hold_their_invariants_on_every_fixture_and_fuzz_input() 
         "{RT_007}: {} reads break an invariant:\n{}",
         failures.len(),
         failures.join("\n")
+    );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-SEC-036: a deep view drops without recursion
+// ---------------------------------------------------------------------------
+
+/// The innermost of 100,000 nested `<y>`, each of which rebinds `a`, so that
+/// the view holds a chain of 100,000 scopes. Reached by its id, because
+/// walking down by `children` is quadratic in the depth. A recursive drop of
+/// the chain overflows the stack, which ends the whole test process.
+#[test]
+fn lib_sec_036_a_view_under_100000_bindings_drops_on_an_ordinary_stack() {
+    const DEPTH: usize = 100_000;
+    let mut input = String::from(
+        "<sacm:ArgumentPackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
+         xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" xmlns:z=\"urn:z\" xmi:id=\"p\">",
+    );
+    for n in 0..DEPTH {
+        input.push_str(if n % 2 == 0 {
+            "<y xmlns:a=\"1\">"
+        } else {
+            "<y xmlns:a=\"2\">"
+        });
+    }
+    input.push_str("<y xmi:id=\"deep\" xmi:type=\"z:C\"/>");
+    input.push_str(&"</y>".repeat(DEPTH));
+    input.push_str("</sacm:ArgumentPackage>");
+    let options = plain(Mode::Tolerant).with_limits(Limits::default().with_max_depth(200_000));
+    let worker = std::thread::Builder::new()
+        .name("lib_sec_036".to_owned())
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || {
+            let doc = document(SEC_036, "100,000 nested y", &input, &options);
+            let first = kept_element(SEC_036, &doc, "deep");
+            let second = first.clone();
+            drop(first);
+            let class = preserved_views::class(&second);
+            drop(second);
+            class
+        })
+        .unwrap_or_else(|error| panic!("{SEC_036}: setup: cannot spawn the thread: {error}"));
+    let Ok(class) = worker.join() else {
+        panic!("{SEC_036}: the thread panicked");
+    };
+    assert_eq!(
+        class,
+        Some(c("urn:z", "C")),
+        "{SEC_036}: the class of the second view, after the first is dropped"
     );
 }
 

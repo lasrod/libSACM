@@ -776,17 +776,17 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// # Limits
 ///
 /// Both modes read under the [`Limits`] of [`ReadOptions::with_limits`]
-/// (LIB-SEC-003, LIB-SEC-007). A breach is [`ReadError::LimitExceeded`]
+/// (LIB-SEC-003, LIB-SEC-007, LIB-SEC-033). A breach is [`ReadError::LimitExceeded`]
 /// (SACM-SEC-003).
 ///
-/// The limits bound what a read keeps, preserved elements and attributes included (LIB-SEC-023,
-/// ADR 0041 amendment 5), so whatever fills the budget, a read at the defaults peaks at no more
-/// than a plain strict read of its size and about 120 MiB more.
+/// The limits bound what preserved content and diagnostics take (LIB-SEC-023, ADR 0041
+/// amendment 5), and count it before they copy it (LIB-SEC-034): filling the budget adds about
+/// 120 MiB to the peak of the same read without it.
 ///
-/// The worst measured with a counting allocator (2026-12-09), 32 MiB of Claims and preserved
-/// content up to the budget, peaked at 862 MiB, 1.13 times 32 MiB of plain Claims (766 MiB by
-/// the same count; the table below measures the working set), and 32 MiB of preserved content
-/// alone at 448 MiB.
+/// The budget does not count SACM elements or lists of ids. The size and node limits alone
+/// bound them, and together they set the worst case: the highest peak measured is 2,774 MiB,
+/// for 1,000,000 small elements and an id list in 33.6 MB (see the table). Allow 3 GiB for a
+/// read at the defaults.
 ///
 /// | Limit | Default | Checked |
 /// |---|---|---|
@@ -794,27 +794,30 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// | nesting depth | 256 | by one linear scan before parsing, and on the written form |
 /// | namespace bindings in scope at an element | 256 | by the scan, and on the written form |
 /// | attributes on an element | 256 | by the scan, and on the written form |
+/// | length of a namespace URI, as written | 512 bytes | by the scan, and on the written form |
 /// | XML nodes | 1,000,000 | by the parser |
 ///
 /// - **The written form.** Once the document is built, the read checks how
 ///   [`write()`] writes it, tolerantly and unindented, as the scan checks the
 ///   input: at each written start tag, the depth, then the bindings in scope,
-///   then the attributes (LIB-COMPAT-024, ADR 0041 D11).
+///   then the attributes, then the namespace URIs (LIB-COMPAT-024, ADR 0041 D11, D18).
 /// - **Why.** A write can give an element more: a moved root is nested in its
 ///   holder, a C++ name shape is one level deeper, and a moved root's
-///   `xmi:type`, a generated `xmi:id` or an element-form reference is an attribute.
+///   `xmi:type`, a generated `xmi:id` or an element-form reference is an attribute, and
+///   an escaped character makes a namespace URI longer.
 /// - **Refused up front,** in both modes, at the input start tag of the element
 ///   written, or of the document element for what is outside every element. So
-///   what a read accepts reads back under the same depth, binding and attribute limits.
+///   what a read accepts reads back under the same depth, binding, attribute and
+///   namespace URI limits.
 /// - **The size and node limits are each file's own,** namespace copies included:
 ///   a written file can be larger ([`write()`'s output size](fn@write#output-size))
 ///   and reads back under limits that admit it (ADR 0041 D3).
 /// - **The scan also counts** the bindings in scope at the elements that declare
 ///   one, against the node limit. The first namespace declaration of each prefix
 ///   is not counted.
-/// - **One budget for what a read keeps** besides the parsed tree, against the
-///   size limit (ADR 0041 amendment 1). The read is refused at the element,
-///   attribute or diagnostic where the budget passes the limit.
+/// - **One budget for what a read keeps** besides the parsed tree and the SACM
+///   elements, against the size limit (ADR 0041 amendment 1). The read is refused at
+///   the element, attribute or diagnostic where the budget passes the limit.
 /// - **Kept content** (`SACM-SEC-003/kept-content`): 240 bytes for each element preserved
 ///   content keeps and 96 for each attribute, about the size of what holds each, and the
 ///   namespace URIs their names hold and `prefix + URI + 10` for each binding an element declares.
@@ -835,18 +838,21 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///   diagnostics take at most about seven times what the budget counts for them.
 ///
 /// The peak memory of a read at the defaults, the input included, was measured
-/// (2026-12-09, the last two rows 2026-12-10: a release build, rustc 1.100, Windows 11,
-/// an AMD Ryzen 9 8945HS with 31 GiB; the process's `PeakWorkingSet64`, read through
-/// PowerShell; three runs).
+/// (2026-12-09, the last two rows 2026-12-10, and the first, the sixth, the eighth
+/// and the ninth 2026-12-26 with rustc 1.101: a release build, rustc 1.100, Windows 11, an AMD Ryzen 9
+/// 8945HS with 31 GiB; the process's `PeakWorkingSet64`, read through PowerShell; three runs).
 ///
 /// | Input | Peak | Time |
 /// |---|---|---|
-/// | strict: a flat ArgumentPackage of 341,176 named Claims, 98 bytes each: 33.4 MB | 836 MiB | 2.9 to 4.1 s |
+/// | strict: a flat ArgumentPackage of 341,176 named Claims, 98 bytes each: 33.4 MB | 835 MiB | 1.6 s |
 /// | strict: 487 Claims, each with 254 unknown attributes, the most the budget keeps in whole Claims of that shape: 768,642 bytes | 115 MiB | 0.23 to 0.28 s |
 /// | tolerant: 80,273 preserved `<x/>`, the most the budget keeps: 321,248 bytes | 111 MiB | 0.21 to 0.24 s |
 /// | tolerant: one preserved `<x>` holding 99,863 `<y a=""/>` each followed by `t`, the most the budget keeps of that shape: 998,793 bytes | 124 MiB | 0.12 to 0.14 s |
 /// | tolerant: 21,788 preserved `<x>` of 256 attributes each, up to the size limit, refused at the 1,343rd: 33.6 MB | 460 MiB | 3.4 to 4.2 s |
+/// | tolerant: 250 near-equal namespace URIs of 512 bytes, and 3,260 preserved `<x>` of 250 attributes with one local name, refused at the 221st: 8.3 MB | 104 MiB | 1.4 to 1.5 s |
 /// | strict: a root with 255 bindings whose 3,905 Claims declare one more each, up to the namespace-copy limit: 282,108 bytes | 15 MiB | 0.36 to 0.41 s |
+/// | strict: 1,000,000 `<note>` with only an `xmi:id`: 23.9 MB | 2,050 MiB | 3.8 to 3.9 s |
+/// | strict: 999,990 `<note>`, 162,000 of them without an id, and one AssertedInference whose `source` lists `a` up to the size limit: 33.6 MB | 2,774 MiB | 5.6 to 5.7 s |
 /// | strict: one AssertedInference whose `source` lists `a` 16,000,000 times: 32,000,290 bytes | 1,266 MiB | 2.9 to 3.2 s |
 /// | tolerant: the same input | 1,266 MiB | 3.1 to 3.4 s |
 ///
@@ -854,13 +860,20 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///   diagnostics; a test bounds each at 320 MiB besides the input (LIB-SEC-022).
 ///   Before 0.6.0 a diagnostic's fixed size was not counted, and 999,998
 ///   preserved `<x/>` (4 MB) read at 1,326 MiB; now the 80,274th is refused.
+/// - **Namespace URIs.** The parser compares the whole URIs in the sixth (LIB-SEC-033), so
+///   its shape is the slowest known at the size limit: 13,160 such `<x>` (33.1 MB) take
+///   about 300 MiB, the parsed tree, and 5.7 to 5.8 s, about four times as long as the
+///   same size of plain Claims (the first).
+/// - **Before 0.8.0,** preserved attributes under a very long namespace URI took far more:
+///   8 MB peaked at about 1.9 GB (LIB-SEC-034).
 /// - **Preserved content.** The fourth is mostly its kept elements and text; a
 ///   test bounds it at 160 MiB besides the input (LIB-SEC-023). The fifth is
 ///   refused after 2 MB, so its peak is the parsed tree; 0.6.0 read it at
 ///   1,046 MiB.
-/// - **Id lists.** Each id a reference end lists is held on its own and the budget does
-///   not count it, so the last two, the worst inputs known, take about 41 times their
-///   bytes.
+/// - **Small elements and id lists.** The budget counts neither. Together, up to the node and
+///   size limits, they are the worst input known, at 2,774 MiB. Small elements alone take up to
+///   about 110 times their bytes. Each id a reference end lists is held on its own, so the last
+///   two take about 41 times their bytes.
 /// - **Less memory than that?** An application that reads untrusted files sets
 ///   lower limits.
 ///
@@ -1005,8 +1018,8 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 ///    UTF-16, an unpaired surrogate, at the surrogate, or an odd byte count, after
 ///    the last whole character. ISO-8859-1 has none.
 /// 7. **The scan before parsing** (`LimitExceeded`), at each start tag in document
-///    order: the depth, the bindings and the attributes, as [Limits](#limits)
-///    counts them. The scan stops at a DOCTYPE.
+///    order: the depth, the bindings, the attributes and the length of the namespace
+///    URIs, as [Limits](#limits) counts them. The scan stops at a DOCTYPE.
 /// 8. **The parse.** A DOCTYPE (`Doctype`), the node limit (`LimitExceeded`), or a
 ///    well-formedness error (`Malformed`), whichever comes first.
 /// 9. **This crate's own checks of the XML,** listed below with their refusals, for
@@ -1121,7 +1134,7 @@ pub(crate) use output::{first_unrepresentable, name_texts, string_attribute, val
 /// | Input | Label | Code | A tolerant read |
 /// |---|---|---|---|
 /// | UTF-16 without a byte order mark, UTF-32 or UCS-4 input; a declared encoding other than UTF-8, ASCII or ISO-8859-1 in input without a UTF-16 mark | `(a limit of this version)` | SACM-XML-002 | refuses it |
-/// | more than 65,535 distinct namespace bindings, 2³² attributes or, with roxmltree 0.21.3 or later, 65,535 attributes on one element | `(a limit of this version)` | SACM-SEC-002 | refuses it |
+/// | more than 65,535 distinct namespace bindings, 2³² attributes or 65,535 attributes on one element | `(a limit of this version)` | SACM-SEC-002 | refuses it |
 /// | an attribute with the local name `xmlns` and a prefix, such as `p:xmlns`, at its name (LIB-SEC-032) | `(a limit of this version)` | SACM-SEC-002 | refuses it |
 /// | a root in the namespace of SACM 2.4 (LIB-COMPAT-018) or a later revision | `(a limit of this version)` | SACM-XMI-008 | refuses it |
 /// | an `XMI` element in neither XMI 2.5.1's namespace nor EMF's `http://www.omg.org/XMI`, such as XMI 2.4.1's, or in none | `(a limit of this version)` | SACM-XMI-015 | refuses it |

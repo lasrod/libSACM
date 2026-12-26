@@ -32,7 +32,7 @@ use std::time::Duration;
 
 use sacm::diagnostic::{Diagnostic, Severity, SourceLocation};
 use sacm::model::{Document, ElementId, ElementKind, SacmElement};
-use sacm::xmi::{self, Mode, ReadError, ReadOptions, ReadOutput, WriteOptions};
+use sacm::xmi::{self, Limits, Mode, ReadError, ReadOptions, ReadOutput, WriteOptions};
 
 const ROW: &str = "LIB-COMPAT-004";
 
@@ -1030,7 +1030,9 @@ fn read_in_time(
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         // The receiver is gone only after the deadline has already failed the test.
-        let _ = sender.send(xmi::read(input.as_bytes(), &options(mode)));
+        let options =
+            options(mode).with_limits(Limits::default().with_max_namespace_uri_bytes(u64::MAX));
+        let _ = sender.send(xmi::read(input.as_bytes(), &options));
     });
     match receiver.recv_timeout(deadline) {
         Ok(result) => result,

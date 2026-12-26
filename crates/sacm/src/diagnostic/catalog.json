@@ -1871,6 +1871,18 @@
       "english": "the elements that declare namespaces have more bindings in scope in all than the node limit of {max}"
     },
     {
+      "id": "SACM-SEC-003/namespace-uri-bytes",
+      "code": "SACM-SEC-003",
+      "carrier": "ReadError::LimitExceeded",
+      "arguments": [
+        {
+          "name": "max",
+          "kind": "count"
+        }
+      ],
+      "english": "an element declares a namespace URI longer than the limit of {max} bytes"
+    },
+    {
       "id": "SACM-SEC-003/nodes",
       "code": "SACM-SEC-003",
       "carrier": "ReadError::LimitExceeded",

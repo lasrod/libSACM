@@ -36,6 +36,7 @@ jobs:
     permissions:
       contents: read
       checks: read # the tagged commit's check runs (LIB-QA-042)
+      actions: read # and the workflow runs they belong to (LIB-QA-046)
     outputs:
       version: ${{ steps.tag.outputs.version }}
       commit: ${{ steps.tag.outputs.commit }}
@@ -46,9 +47,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+      - name: Install the pinned toolchain (LIB-QA-048)
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
       - id: tag
         name: The tag is a signed release tag on main (LIB-QA-022)
         env:
@@ -74,12 +74,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       # The token cannot read branch protection, so the list is kept here; it is main's
-      # required checks, as GOVERNANCE.md names them. Every run of a check on the commit
-      # counts, so a failed run of a second workflow on it also stops the release. Only
-      # the runs of GitHub Actions (app 15368), the app branch protection binds, count:
-      # a check run of the same name from another app neither passes nor fails a
-      # required check.
-      - name: Each required check passed on the tagged commit (LIB-QA-042)
+      # required checks, as GOVERNANCE.md names them. Only the runs of GitHub Actions (app
+      # 15368), the app branch protection binds, count, and only those of a push to main:
+      # a pull request's CI tested what it proposed, not what main holds. Every such run of
+      # a check counts, so a failed one stops the release. Only MSRV, which a docs-only
+      # change skips, and fuzz (smoke), which runs only on pull requests, may be skipped.
+      - name: Each required check passed on the tagged commit (LIB-QA-042, LIB-QA-046)
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -104,20 +104,22 @@ jobs:
             fuzz (smoke)
         run: |
           set -euo pipefail
-          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | select(.app.id == 15368) | [.name, .status, .conclusion // "none"] | @tsv')
+          suites=$(gh api --paginate "repos/$REPO/actions/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100" --jq '.workflow_runs[].check_suite_id')
+          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | select(.app.id == 15368) | [.check_suite.id, .name, .status, .conclusion // "none"] | @tsv')
+          runs=$(awk -F '\t' 'NR == FNR { pushed[$1]; next } $1 in pushed' <(echo "$suites") <(echo "$runs"))
           failed=0
           while IFS= read -r name; do
             [ -n "$name" ] || continue
-            found=$(awk -F '\t' -v n="$name" '$1 == n { print $2 "/" $3 }' <<< "$runs" | sort -u)
+            found=$(awk -F '\t' -v n="$name" '$2 == n { print $3 "/" $4 }' <<< "$runs" | sort -u)
             if [ -z "$found" ]; then
-              echo "::error::the required check \"$name\" has no check run on $COMMIT"
+              echo "::error::the required check \"$name\" has no check run on $COMMIT from a push to main"
               failed=1
               continue
             fi
             while IFS= read -r state; do
-              case "$state" in
-                completed/success | completed/skipped) ;;
-                *) echo "::error::the required check \"$name\" is $state on $COMMIT, not completed/success or completed/skipped"; failed=1 ;;
+              case "$name: $state" in
+                *": completed/success" | "MSRV: completed/skipped" | "fuzz (smoke): completed/skipped") ;;
+                *) echo "::error::the required check \"$name\" is $state on $COMMIT, not completed/success"; failed=1 ;;
               esac
             done <<< "$found"
           done <<< "$REQUIRED_CHECKS"
@@ -194,9 +196,8 @@ jobs:
         with:
           ref: ${{ needs.check.outputs.commit }}
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+      - name: Install the pinned toolchain (LIB-QA-048)
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
       # A version already on crates.io is skipped only if it is, byte for byte, what

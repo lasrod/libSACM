@@ -78,8 +78,8 @@ Serves Sn3, under G29 (a read is refused or bounded and resolves no external ent
   `lib_sec_002_deep_nesting_returns_without_recursion`,
   `lib_sec_002_prefixes_and_byte_replacements_never_panic`.
 - Limits: 32 MiB of input, depth 256, 1,000,000 nodes, 256 namespace bindings, 256
-  attributes per element (the last is `LIB-SEC-007`, in
-  [Read budget and time](#read-budget-and-time)).
+  attributes per element, 512 bytes per namespace URI (the last two are `LIB-SEC-007` and
+  `LIB-SEC-033`, in [Read budget and time](#read-budget-and-time)).
 - Limit tests: `lib_sec_003_limits_have_the_stated_defaults_and_setters`,
   `lib_sec_003_the_input_size_is_checked_first_on_the_bytes`,
   `lib_sec_003_a_breach_is_the_same_in_both_modes`.
@@ -104,7 +104,13 @@ are far smaller than the read limits.
 - A crash becomes an input of `crates/sacm/tests/fuzz_regressions.rs`: `lib_sec_004_*` (5).
 - The workflows are checked by `lib_sec_004_ci_runs_a_fuzz_smoke_on_pull_requests` and
   `lib_sec_004_the_weekly_workflow_fuzzes_both_targets` (`xtask/tests/repo_checks.rs`).
-- Row: `LIB-SEC-004`.
+- Reserved ids and preserved views, `LIB-SEC-039`: the `xmi_read` target walks every preserved
+  view and reserves ids before an edit
+  (`lib_sec_039_the_xmi_fuzz_target_walks_the_preserved_views_and_reserves_ids`,
+  `xtask/tests/repo_checks.rs`), and random edits never create a reserved id
+  (`lib_sec_039_no_create_and_no_avoiding_copy_gives_a_reserved_id`,
+  `crates/sacm/tests/properties.rs`).
+- Rows: `LIB-SEC-004`, `LIB-SEC-039`.
 
 ## XML conformance
 
@@ -128,7 +134,8 @@ measured against the W3C's own suite.
 ## Validation and edit cost
 
 Serves Sn6, under G18 (resource consumption is bounded). It covers what happens after a
-read: validating and editing a document that was within the read limits.
+read: validating and editing a document that was within the read limits. `LIB-SEC-037` is not
+about cost: a preview taken before a caller's iterator panicked is refused, not applied.
 
 | Row | File in `crates/sacm/tests/` | Tests |
 |---|---|---|
@@ -137,6 +144,7 @@ read: validating and editing a document that was within the read limits.
 | `LIB-SEC-013` | `edit_time.rs` | `lib_sec_013_*` (6) |
 | `LIB-SEC-029` | `freed_ids_time.rs` | `lib_sec_029_*` (3) |
 | `LIB-SEC-017` | `delete_memory.rs` | `lib_sec_017_*` (1) |
+| `LIB-SEC-037` | `caller_reserved_ids.rs` | `lib_sec_037_a_panicking_iterator_leaves_a_fresh_revision` |
 
 - Records: [0110](../verification/0110-hostile-input.md) (`LIB-SEC-012`, `LIB-SEC-013`),
   [0111](../verification/0111-cli-hardening.md) (`LIB-SEC-017`),
@@ -483,8 +491,15 @@ dependency; no vulnerability in libSACM itself has been reported.
 
 ## Read budget and time
 
-Serves Sn24, under G29 and G18. It shows that what a read keeps is counted against the size
-limit, and that the read paths found slow in review are linear.
+Serves Sn24, under G29 and G18. It shows that the preserved content and diagnostics a read
+keeps are counted against the size limit before they are copied, and that the read paths found
+slow in review are linear. What the limits leave, both measured in the `xmi::read` docs:
+
+- **Time.** A file at the size limit made of attributes in long namespace URIs, up to 512
+  bytes each, takes about four times as long as plain Claims.
+- **Memory.** The budget does not count SACM elements or lists of ids. The size and node
+  limits alone bound them: 1,000,000 small elements and an id list, 33.6 MB in all, peaked at
+  2,774 MiB, the highest measured.
 
 | Row | File in `crates/sacm/tests/` | Tests |
 |---|---|---|
@@ -493,6 +508,12 @@ limit, and that the read paths found slow in review are linear.
 | `LIB-SEC-022` | `diagnostic_budget.rs`, `diagnostic_budget_memory.rs` | `lib_sec_022_*` (6 and 1) |
 | `LIB-SEC-023` | `preserved_budget.rs`, `preserved_budget_memory.rs` | `lib_sec_023_*` (6 and 1) |
 | `LIB-SEC-027` | `preserved_bindings_time.rs` | `lib_sec_027_preserved_content_under_252_bindings_reads_in_time` |
+| `LIB-SEC-033` | `namespace_uri_limit.rs` | `lib_sec_033_*` (6) |
+| `LIB-SEC-034` | `start_tag_memory.rs` | `lib_sec_034_a_kept_start_tag_is_charged_before_it_is_copied` |
+| `LIB-SEC-035` | `preserved_bindings_time.rs` | `lib_sec_035_*` (2) |
+| `LIB-SEC-036` | `preserved_reads.rs` | `lib_sec_036_a_view_under_100000_bindings_drops_on_an_ordinary_stack` |
+| `LIB-SEC-038` | `parser_reserve_memory.rs` | `lib_sec_038_a_comment_of_8_mb_of_markup_characters_peaks_within_256_mib` |
+| `LIB-SEC-040` | `spelling_time.rs` | `lib_sec_040_*` (4) |
 
 ## References
 
@@ -589,7 +610,7 @@ Serves Sn35, under G11 (one XML parser and a small dependency tree). The lists a
 | `sacm`, all features | 9: those, and `serde`, `serde_core`, `serde_derive`, `proc-macro2`, `quote`, `syn`, `unicode-ident` |
 | `sacm-cli` | 24: `sacm`, `roxmltree`, `memchr`, `clap`, `clap_builder`, `clap_derive`, `clap_lex`, `anstream`, `anstyle`, `anstyle-parse`, `anstyle-query`, `anstyle-wincon`, `colorchoice`, `heck`, `is_terminal_polyfill`, `once_cell_polyfill`, `strsim`, `utf8parse`, `windows-link`, `windows-sys`, `proc-macro2`, `quote`, `syn`, `unicode-ident` |
 
-- `crates/sacm/Cargo.toml`: `roxmltree` 0.21.2 with `default-features = false` and the
+- `crates/sacm/Cargo.toml`: `roxmltree` 0.21.3 with `default-features = false` and the
   features `std` and `positions`; `serde` is optional, behind the `serde` feature.
 - `crates/sacm-cli/Cargo.toml`: `sacm`, and `clap` with the feature `derive`.
 - Where the crates may come from is the [Dependency policy](#dependency-policy).

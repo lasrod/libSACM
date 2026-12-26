@@ -48,13 +48,21 @@
 //!   reaches it, and `docs/security/README.md` links it (slice 0130).
 //! - LIB-QA-045: `codeql.yml` skips the test folders and nothing else, and
 //!   the threat model says so.
+//! - LIB-QA-046: `release.yml`'s CI gate counts only the check runs of a push
+//!   to `main`, and accepts `skipped` only for `MSRV`, which a docs-only
+//!   change skips, and `fuzz (smoke)`, which runs only on pull requests
+//!   (slice 0134).
+//! - LIB-QA-048: `release.yml` installs Rust with the runner's `rustup`.
+//! - LIB-QA-049: every package name in a lockfile is on a reviewed list.
 //!
 //! The checks read the YAML line by line, as `repo_checks.rs` does. The
 //! LIB-QA-020 checks are also pinned by synthetic text; nothing on disk is changed.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 const SECURITY_DIR: &str = "docs/security";
 const SECURITY_INDEX: &str = "docs/security/README.md";
@@ -832,8 +840,9 @@ fn publish_job_problems(jobs: &[(String, Vec<&str>)]) -> Vec<String> {
     require(
         &mut problems,
         permission_entries(job(jobs, "check"))
-            .is_some_and(|e| e == ["checks: read", "contents: read"]),
-        "`check` permissions must be exactly `contents: read` and `checks: read`",
+            .is_some_and(|e| e == ["actions: read", "checks: read", "contents: read"]),
+        "`check` permissions must be exactly `contents: read`, `checks: read` and \
+         `actions: read`",
     );
     let steps = job_steps(publish);
     let auth = step_index(&steps, |step| {
@@ -1605,6 +1614,409 @@ fn lib_qa_042_the_release_checks_ci_on_the_tagged_commit_before_publishing() {
          skipped, and `publish` must need `check`; {GOVERNANCE} counts and names those checks, \
          and {RELEASING} says the workflow checks them. Found: {problems:#?}",
         MAIN_REQUIRED_CHECKS.len()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-046: the required checks of a push to main (slice 0134)
+// ---------------------------------------------------------------------------
+
+/// The script of the `check` job's CI gate, dedented; `None` when `release`
+/// has no such step.
+fn gate_script(release: &str) -> Option<String> {
+    let jobs = workflow_jobs(release);
+    let steps = job_steps(job(&jobs, "check"));
+    let gate = steps
+        .iter()
+        .find(|step| step_run(step).contains("/check-runs"))?;
+    let (_, body) = step_entry(gate, "run")?;
+    let margin = body.iter().map(|line| indent(line)).min()?;
+    let mut script = String::new();
+    for line in &body {
+        script.push_str(&line[margin..]);
+        script.push('\n');
+    }
+    Some(script)
+}
+
+/// A shell function that stands in for `gh`. It answers the gate's two
+/// queries from tab-separated files in `$STUB_DIR`, and fails for any other
+/// path or `--jq` filter.
+///
+/// - `workflow-runs` holds `<check suite> <event> <branch>` for each workflow
+///   run of `$COMMIT`. As GitHub does, the stand-in keeps the runs that the
+///   `event` and `branch` parameters of the URL name, and all without them.
+/// - `check-runs` holds `<check suite> <name> <status> <conclusion>`, all of
+///   GitHub Actions.
+const GATE_STUB: &str = r#"gh() {
+  local path="" filter="" suite event branch
+  if [ "$1" != api ]; then echo "stub gh: unexpected command: $*" >&2; return 97; fi
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --paginate) ;;
+      --jq) filter=$2; shift ;;
+      *) path=$1 ;;
+    esac
+    shift
+  done
+  case "$path" in
+    "repos/$REPO/actions/runs?head_sha=$COMMIT"*)
+      if [ "$filter" != '.workflow_runs[].check_suite_id' ]; then
+        echo "stub gh: unsupported filter: $filter" >&2
+        return 97
+      fi
+      while IFS=$'\t' read -r suite event branch; do
+        case "$path&" in *"&event=$event&"*) ;; *"&event="*) continue ;; esac
+        case "$path&" in *"&branch=$branch&"*) ;; *"&branch="*) continue ;; esac
+        echo "$suite"
+      done < "$STUB_DIR/workflow-runs" ;;
+    "repos/$REPO/commits/$COMMIT/check-runs?per_page=100")
+      if [ "$filter" != '.check_runs[] | select(.app.id == 15368) | [.check_suite.id, .name, .status, .conclusion // "none"] | @tsv' ]; then
+        echo "stub gh: unsupported filter: $filter" >&2
+        return 97
+      fi
+      cat "$STUB_DIR/check-runs" ;;
+    *)
+      echo "stub gh: unexpected path: $path" >&2
+      return 97 ;;
+  esac
+}
+"#;
+
+/// A workflow run of a gate case: its check suite, event and branch.
+type WorkflowRun = (u32, &'static str, &'static str);
+
+/// The three workflow runs a push to `main` starts: CI, `CodeQL`, Scorecard.
+const PUSHED: [WorkflowRun; 3] = [
+    (11, "push", "main"),
+    (12, "push", "main"),
+    (13, "push", "main"),
+];
+
+/// One case of the gate.
+struct GateCase {
+    what: &'static str,
+    /// The workflow runs of the commit. Each has a successful run of every
+    /// required check, except as `changed` says.
+    workflow_runs: &'static [WorkflowRun],
+    /// `(check suite, check, state)`: the state, `<status>/<conclusion>`, a
+    /// check has instead in a suite; empty for no check run.
+    changed: &'static [(u32, &'static str, &'static str)],
+    /// The checks the `::error::` lines name, one line each, in the order of
+    /// the required checks; `None` when the gate passes.
+    refused: Option<&'static [&'static str]>,
+}
+
+/// The cases of LIB-QA-046's gate.
+const GATE_CASES: [GateCase; 9] = [
+    GateCase {
+        what: "a push to main where every check succeeded",
+        workflow_runs: &PUSHED,
+        changed: &[],
+        refused: None,
+    },
+    GateCase {
+        what: "a push to main of a docs-only change",
+        workflow_runs: &[(11, "push", "main")],
+        changed: &[
+            (11, "MSRV", "completed/skipped"),
+            (11, "fuzz (smoke)", "completed/skipped"),
+        ],
+        refused: None,
+    },
+    GateCase {
+        what: "a commit only a pull request's CI tested",
+        workflow_runs: &[(21, "pull_request", "release/1.2.3")],
+        changed: &[],
+        refused: Some(&MAIN_REQUIRED_CHECKS),
+    },
+    GateCase {
+        what: "a pull request from a branch that is also named main",
+        workflow_runs: &[(21, "pull_request", "main")],
+        changed: &[],
+        refused: Some(&MAIN_REQUIRED_CHECKS),
+    },
+    GateCase {
+        what: "a push to another branch",
+        workflow_runs: &[(31, "push", "release/1.2.3")],
+        changed: &[],
+        refused: Some(&MAIN_REQUIRED_CHECKS),
+    },
+    GateCase {
+        what: "a skipped `clippy` on a push to main",
+        workflow_runs: &[(11, "push", "main")],
+        changed: &[(11, "clippy", "completed/skipped")],
+        refused: Some(&["clippy"]),
+    },
+    GateCase {
+        what: "checks unfinished, failed or missing on the push that passed on the pull request",
+        workflow_runs: &[(21, "pull_request", "release/1.2.3"), (11, "push", "main")],
+        changed: &[
+            (11, "rustdoc", "in_progress/none"),
+            (11, "zizmor", "completed/failure"),
+            (11, "fuzz (smoke)", ""),
+        ],
+        refused: Some(&["rustdoc", "zizmor", "fuzz (smoke)"]),
+    },
+    GateCase {
+        what: "a check that failed in one of the push's workflow runs",
+        workflow_runs: &PUSHED,
+        changed: &[(12, "zizmor", "completed/failure")],
+        refused: Some(&["zizmor"]),
+    },
+    GateCase {
+        what: "a check that failed on the pull request and passed on the push",
+        workflow_runs: &[(21, "pull_request", "release/1.2.3"), (11, "push", "main")],
+        changed: &[(21, "clippy", "completed/failure")],
+        refused: None,
+    },
+];
+
+/// Weakened forms of the designed gate: what is weakened, the text replaced
+/// and its replacement, and the case of [`GATE_CASES`] that must then end
+/// wrongly.
+const GATE_WEAKENED: [(&str, &str, &str, usize); 6] = [
+    ("no push filter", "&event=push", "", 3),
+    ("no branch filter", "&branch=main", "", 4),
+    (
+        "the check runs of every workflow run counted",
+        "$1 in pushed'",
+        "1'",
+        2,
+    ),
+    (
+        "`skipped` accepted for every check",
+        r#""MSRV: completed/skipped""#,
+        r#"*": completed/skipped""#,
+        5,
+    ),
+    (
+        "`skipped` accepted for `clippy` too",
+        r#""MSRV: completed/skipped""#,
+        r#""MSRV: completed/skipped" | "clippy: completed/skipped""#,
+        5,
+    ),
+    (
+        "a missing check passed over",
+        "    failed=1\n    continue\n",
+        "    continue\n",
+        2,
+    ),
+];
+
+/// Whether `program --version` runs and succeeds. (Copied from
+/// `repo_checks.rs`.)
+fn runs(program: &Path) -> bool {
+    Command::new(program)
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// A bash to run the workflow's scripts with, as GitHub's runners do. On
+/// Windows, `bash` would resolve to System32's WSL launcher before `PATH`,
+/// so a Git for Windows or MSYS2 bash is looked for on `PATH` and next to
+/// `git`. (Copied from `repo_checks.rs`.)
+fn find_bash() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        let bash = PathBuf::from("bash");
+        return runs(&bash).then_some(bash);
+    }
+    let mut candidates = Vec::new();
+    if let Some(path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path) {
+            let lower = dir.to_string_lossy().to_lowercase();
+            if !lower.contains("system32") && !lower.contains("windowsapps") {
+                candidates.push(dir.join("bash.exe"));
+            }
+        }
+    }
+    if let Ok(output) = Command::new("git").arg("--exec-path").output() {
+        // <root>/mingw64/libexec/git-core, or <root>/ucrt64/libexec/git-core.
+        let exec_path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+        if let Some(root) = exec_path.ancestors().nth(3) {
+            candidates.push(root.join("bin").join("bash.exe"));
+            candidates.push(root.join("usr").join("bin").join("bash.exe"));
+        }
+    }
+    candidates
+        .into_iter()
+        .find(|candidate| candidate.is_file() && runs(candidate))
+}
+
+/// The bash to run the gate with, or `None` to skip because bash is missing
+/// on this machine. On CI, where it always exists, a missing bash fails the
+/// test instead.
+#[expect(
+    clippy::print_stderr,
+    reason = "a skipped LIB-QA-046 check must be seen in the test output"
+)]
+fn gate_script_runner() -> Option<PathBuf> {
+    let bash = find_bash();
+    if bash.is_none() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "LIB-QA-046: bash is not available on CI"
+        );
+        eprintln!("LIB-QA-046: the gate's cases: skipped: bash is not available on this machine");
+    }
+    bash
+}
+
+/// A fresh directory under the system temp directory, removed on drop.
+struct GateScratch(PathBuf);
+
+impl GateScratch {
+    fn new() -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let root =
+            std::env::temp_dir().join(format!("xtask-lib-qa-046-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&root)
+            .unwrap_or_else(|e| panic!("LIB-QA-046: create {}: {e}", root.display()));
+        Self(root)
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        let path = self.0.join(name);
+        fs::write(&path, text)
+            .unwrap_or_else(|e| panic!("LIB-QA-046: write {}: {e}", path.display()));
+    }
+}
+
+impl Drop for GateScratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Runs the gate `script` for `case`, and returns what is wrong with how it
+/// ended; empty when the case ends as it must.
+fn gate_case_problems(
+    bash: &Path,
+    scratch: &GateScratch,
+    script: &str,
+    case: &GateCase,
+) -> Vec<String> {
+    let commit = "c".repeat(40);
+    let mut workflow_runs = String::new();
+    let mut check_runs = String::new();
+    for (suite, event, branch) in case.workflow_runs {
+        let _ = writeln!(workflow_runs, "{suite}\t{event}\t{branch}");
+        for name in MAIN_REQUIRED_CHECKS {
+            let state = case
+                .changed
+                .iter()
+                .find(|(of, check, _)| of == suite && *check == name)
+                .map_or("completed/success", |(_, _, state)| *state);
+            if let Some((status, conclusion)) = state.split_once('/') {
+                let _ = writeln!(check_runs, "{suite}\t{name}\t{status}\t{conclusion}");
+            }
+        }
+    }
+    scratch.write("workflow-runs", &workflow_runs);
+    scratch.write("check-runs", &check_runs);
+    scratch.write("script.sh", &format!("{GATE_STUB}\n{script}"));
+    // GitHub's runners run a `run:` script with `bash --noprofile --norc -eo pipefail`.
+    let output = Command::new(bash)
+        .args(["--noprofile", "--norc", "-eo", "pipefail", "script.sh"])
+        .current_dir(&scratch.0)
+        .env("STUB_DIR", ".")
+        .env("REPO", "owner/repo")
+        .env("COMMIT", &commit)
+        // As the block scalar of the workflow gives it.
+        .env(
+            REQUIRED_CHECKS_ENV,
+            format!("{}\n", MAIN_REQUIRED_CHECKS.join("\n")),
+        )
+        .output()
+        .unwrap_or_else(|e| panic!("LIB-QA-046: run {}: {e}", bash.display()));
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let errors: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.starts_with("::error::"))
+        .collect();
+    let refused = case.refused.unwrap_or_default();
+    let named = errors.len() == refused.len()
+        && errors
+            .iter()
+            .zip(refused)
+            .all(|(line, name)| line.contains(&format!("\"{name}\"")) && line.contains(&commit));
+    let code = i32::from(case.refused.is_some());
+    if named && output.status.code() == Some(code) {
+        return Vec::new();
+    }
+    vec![format!(
+        "{}: must end with status {code} and one `::error::` line for each of {refused:?}, but \
+         ended with {:?}, stdout {stdout:?}, stderr {stderr:?}",
+        case.what,
+        output.status.code()
+    )]
+}
+
+#[test]
+fn lib_qa_046_the_release_counts_only_the_checks_of_a_push_to_main() {
+    let Some(designed) = gate_script(RELEASE_GOLDEN) else {
+        panic!("LIB-QA-046: the designed release.yml has no CI gate");
+    };
+    if let Some(bash) = gate_script_runner() {
+        // First the cases themselves, on the designed script: it passes each,
+        // and each weakened form of it ends one case wrongly.
+        let scratch = GateScratch::new();
+        for case in &GATE_CASES {
+            assert_eq!(
+                gate_case_problems(&bash, &scratch, &designed, case),
+                Vec::<String>::new(),
+                "LIB-QA-046: the designed gate"
+            );
+        }
+        for (what, from, to, case) in GATE_WEAKENED {
+            let case = &GATE_CASES[case];
+            let problems = gate_case_problems(&bash, &scratch, &swap(&designed, from, to), case);
+            assert!(
+                problems.len() == 1 && problems[0].contains("but ended with Some(0)"),
+                "LIB-QA-046: a gate with {what} must wrongly pass the case \"{}\"; found \
+                 {problems:#?}",
+                case.what
+            );
+        }
+    }
+    // The real gate is the designed one, with the token permission it needs;
+    // this holds without bash too.
+    assert_release_is_the_golden("LIB-QA-046");
+}
+
+#[test]
+fn lib_qa_046_the_documents_say_the_checks_are_those_of_a_push_to_main() {
+    let mut problems = Vec::new();
+    for doc in [RELEASING, THREAT_MODEL] {
+        let text = read_for("LIB-QA-046", doc, "it says which check runs count");
+        // A paragraph, or one row of a table.
+        let said = text.split("\n\n").any(|block| {
+            let blocks: Vec<String> = if block.starts_with('|') {
+                block.lines().map(str::to_owned).collect()
+            } else {
+                vec![block.split_whitespace().collect::<Vec<_>>().join(" ")]
+            };
+            blocks
+                .iter()
+                .any(|block| names_id(block, "LIB-QA-046") && block.contains("push to `main`"))
+        });
+        require(
+            &mut problems,
+            said,
+            format!("{doc} has no paragraph or table row with LIB-QA-046 and \"push to `main`\""),
+        );
+    }
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-046: the documents must say that a release needs the required checks of a push \
+         to `main`. Found: {problems:#?}"
     );
 }
 
@@ -6500,6 +6912,7 @@ jobs:
     permissions:
       contents: read
       checks: read # the tagged commit's check runs (LIB-QA-042)
+      actions: read # and the workflow runs they belong to (LIB-QA-046)
     outputs:
       version: ${{ steps.tag.outputs.version }}
       commit: ${{ steps.tag.outputs.commit }}
@@ -6510,9 +6923,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+      - name: Install the pinned toolchain (LIB-QA-048)
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
       - id: tag
         name: The tag is a signed release tag on main (LIB-QA-022)
         env:
@@ -6538,12 +6950,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       # The token cannot read branch protection, so the list is kept here; it is main's
-      # required checks, as GOVERNANCE.md names them. Every run of a check on the commit
-      # counts, so a failed run of a second workflow on it also stops the release. Only
-      # the runs of GitHub Actions (app 15368), the app branch protection binds, count:
-      # a check run of the same name from another app neither passes nor fails a
-      # required check.
-      - name: Each required check passed on the tagged commit (LIB-QA-042)
+      # required checks, as GOVERNANCE.md names them. Only the runs of GitHub Actions (app
+      # 15368), the app branch protection binds, count, and only those of a push to main:
+      # a pull request's CI tested what it proposed, not what main holds. Every such run of
+      # a check counts, so a failed one stops the release. Only MSRV, which a docs-only
+      # change skips, and fuzz (smoke), which runs only on pull requests, may be skipped.
+      - name: Each required check passed on the tagged commit (LIB-QA-042, LIB-QA-046)
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -6568,20 +6980,22 @@ jobs:
             fuzz (smoke)
         run: |
           set -euo pipefail
-          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | select(.app.id == 15368) | [.name, .status, .conclusion // "none"] | @tsv')
+          suites=$(gh api --paginate "repos/$REPO/actions/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100" --jq '.workflow_runs[].check_suite_id')
+          runs=$(gh api --paginate "repos/$REPO/commits/$COMMIT/check-runs?per_page=100" --jq '.check_runs[] | select(.app.id == 15368) | [.check_suite.id, .name, .status, .conclusion // "none"] | @tsv')
+          runs=$(awk -F '\t' 'NR == FNR { pushed[$1]; next } $1 in pushed' <(echo "$suites") <(echo "$runs"))
           failed=0
           while IFS= read -r name; do
             [ -n "$name" ] || continue
-            found=$(awk -F '\t' -v n="$name" '$1 == n { print $2 "/" $3 }' <<< "$runs" | sort -u)
+            found=$(awk -F '\t' -v n="$name" '$2 == n { print $3 "/" $4 }' <<< "$runs" | sort -u)
             if [ -z "$found" ]; then
-              echo "::error::the required check \"$name\" has no check run on $COMMIT"
+              echo "::error::the required check \"$name\" has no check run on $COMMIT from a push to main"
               failed=1
               continue
             fi
             while IFS= read -r state; do
-              case "$state" in
-                completed/success | completed/skipped) ;;
-                *) echo "::error::the required check \"$name\" is $state on $COMMIT, not completed/success or completed/skipped"; failed=1 ;;
+              case "$name: $state" in
+                *": completed/success" | "MSRV: completed/skipped" | "fuzz (smoke): completed/skipped") ;;
+                *) echo "::error::the required check \"$name\" is $state on $COMMIT, not completed/success"; failed=1 ;;
               esac
             done <<< "$found"
           done <<< "$REQUIRED_CHECKS"
@@ -6658,9 +7072,8 @@ jobs:
         with:
           ref: ${{ needs.check.outputs.commit }}
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+      - name: Install the pinned toolchain (LIB-QA-048)
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
       # A version already on crates.io is skipped only if it is, byte for byte, what
@@ -7319,8 +7732,10 @@ fn lib_qa_033_the_check_reports_each_skipped_comparison() {
 // LIB-QA-034: one pinned toolchain, and each SBOM attested to its crate
 // ---------------------------------------------------------------------------
 
-/// How `check` and `publish` name the toolchain they install.
-const TOOLCHAIN_INPUT: &str = "${{ env.RUSTUP_TOOLCHAIN }}";
+/// How `check` and `publish` install the toolchain: with the runner's
+/// `rustup`, at the pinned version (LIB-QA-048).
+const TOOLCHAIN_INSTALL: &str =
+    r#"rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update"#;
 
 /// How a user asks `gh attestation verify` for an SBOM attestation.
 const SBOM_PREDICATE: &str = "--predicate-type https://cyclonedx.org/bom";
@@ -7350,17 +7765,15 @@ fn release_toolchain_problems(release: &str) -> Vec<String> {
     }
     let jobs = workflow_jobs(release);
     for name in ["check", "publish"] {
-        let toolchains: Vec<Option<String>> = job_steps(job(&jobs, name))
-            .iter()
-            .filter(|step| step_action(step) == "dtolnay/rust-toolchain")
-            .map(|step| step_nested(step, "with", "toolchain"))
-            .collect();
+        let steps = job_steps(job(&jobs, name));
+        let installs = step_indexes(&steps, |step| step_run(step) == TOOLCHAIN_INSTALL);
+        let cargo = step_index(&steps, |step| step_run(step).contains("cargo "));
         require(
             &mut problems,
-            matches!(toolchains.as_slice(), [Some(toolchain)] if toolchain == TOOLCHAIN_INPUT),
+            matches!(installs.as_slice(), [install] if cargo.is_none_or(|cargo| *install < cargo)),
             format!(
-                "`{name}` must install the toolchain in one `dtolnay/rust-toolchain` step with \
-                 `toolchain: {TOOLCHAIN_INPUT}`; found {toolchains:?}"
+                "`{name}` must install the toolchain in one step, `run: {TOOLCHAIN_INSTALL}`, \
+                 before it runs cargo; found it at {installs:?}, cargo at {cargo:?}"
             ),
         );
     }
@@ -7471,7 +7884,7 @@ fn lib_qa_034_the_release_jobs_use_one_pinned_toolchain() {
     assert!(
         problems.is_empty(),
         "LIB-QA-034: {RELEASE} must set the top-level `RUSTUP_TOOLCHAIN: \"X.Y.Z\"`, install \
-         `{TOOLCHAIN_INPUT}` in `check` and in `publish`, and name no other toolchain; \
+         it with `{TOOLCHAIN_INSTALL}` in `check` and in `publish`, and name no other; \
          {RELEASING} names `RUSTUP_TOOLCHAIN`. Found: {problems:#?}"
     );
 }
@@ -7516,8 +7929,11 @@ fn assert_designed_release_keeps_the_earlier_rows(good: &str) {
 /// The unpinned forms of the release toolchain: `(what, text, marker)`.
 fn toolchain_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> {
     let pin = r#"RUSTUP_TOOLCHAIN: "1.101.0""#;
-    let in_check = "          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}\n      - id: tag\n";
-    let in_publish = "          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}\n      - uses: rust-lang/crates-io-auth-action";
+    let after_check = "      - id: tag\n";
+    let after_publish = "      - uses: rust-lang/crates-io-auth-action";
+    let in_check = format!("        run: {TOOLCHAIN_INSTALL}\n{after_check}");
+    let in_publish = format!("        run: {TOOLCHAIN_INSTALL}\n{after_publish}");
+    let stable = |text: &str| swap(text, r#""$RUSTUP_TOOLCHAIN""#, "stable");
     // The whole block, from `env:` to the next top-level key.
     let env_block = good
         .split_once("env:\n")
@@ -7561,29 +7977,21 @@ fn toolchain_mutations(good: &str) -> Vec<(&'static str, String, &'static str)> 
             "no top-level `env:` with `RUSTUP_TOOLCHAIN`",
         ),
         (
-            "`toolchain: stable` in `check`",
-            swap(
-                good,
-                in_check,
-                "          toolchain: stable\n      - id: tag\n",
-            ),
+            "`stable` installed in `check`",
+            swap(good, &in_check, &stable(&in_check)),
             "`check` must install the toolchain",
         ),
         (
-            "`toolchain: stable` in `publish`",
-            swap(
-                good,
-                in_publish,
-                "          toolchain: stable\n      - uses: rust-lang/crates-io-auth-action",
-            ),
+            "`stable` installed in `publish`",
+            swap(good, &in_publish, &stable(&in_publish)),
             "`publish` must install the toolchain",
         ),
         (
-            "a toolchain step without `toolchain:` in `publish`",
+            "no install step in `publish`",
             swap(
                 good,
-                &format!("        with:\n{in_publish}"),
-                "      - uses: rust-lang/crates-io-auth-action",
+                &format!("      - name: Install the pinned toolchain (LIB-QA-048)\n{in_publish}"),
+                after_publish,
             ),
             "`publish` must install the toolchain",
         ),
@@ -7784,6 +8192,91 @@ fn lib_qa_034_the_checks_report_an_unpinned_toolchain_or_a_missing_attestation()
              {problems:#?}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-048: the runner's rustup, no toolchain action (slice 0134)
+// ---------------------------------------------------------------------------
+
+/// The problems of how `release.yml` installs Rust: a step with a toolchain
+/// action, and a script line that runs `rustup` in any other form than
+/// [`TOOLCHAIN_INSTALL`]. That `check` and `publish` each install it is
+/// checked by [`release_toolchain_problems`].
+fn toolchain_action_problems(release: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (name, body) in &workflow_jobs(release) {
+        for step in job_steps(body) {
+            let action = step_action(&step).to_lowercase();
+            require(
+                &mut problems,
+                !["toolchain", "setup-rust", "rustup"]
+                    .iter()
+                    .any(|part| action.contains(part)),
+                format!("`{name}` uses the toolchain action `{action}`"),
+            );
+            for line in step_run(&step).lines() {
+                require(
+                    &mut problems,
+                    !line.contains("rustup") || line == TOOLCHAIN_INSTALL,
+                    format!("`{name}` runs `{line}`, not `{TOOLCHAIN_INSTALL}`"),
+                );
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn lib_qa_048_the_release_installs_rust_with_the_runners_rustup() {
+    let good = RELEASE_GOLDEN;
+    assert_eq!(
+        toolchain_action_problems(good),
+        Vec::<String>::new(),
+        "LIB-QA-048: the designed release.yml uses no toolchain action"
+    );
+    let before = "      - uses: rust-lang/crates-io-auth-action";
+    let with_step = |step: &str| swap(good, before, &format!("{step}\n{before}"));
+    let mut mutations = vec![
+        (
+            "a named step with the action",
+            with_step(&format!(
+                "      - name: Rust\n        uses: dtolnay/rust-toolchain@{SHA} # v1"
+            )),
+            "`publish` uses the toolchain action `dtolnay/rust-toolchain`",
+        ),
+        (
+            "another version installed",
+            with_step("      - run: rustup toolchain install 1.99.0 --profile minimal"),
+            "`publish` runs `rustup toolchain install 1.99.0",
+        ),
+        (
+            "another version installed in a script",
+            with_step("      - run: |\n          set -e\n          rustup update stable"),
+            "`publish` runs `rustup update stable`",
+        ),
+    ];
+    for name in [
+        "dtolnay/rust-toolchain",
+        "actions-rs/toolchain",
+        "actions-rust-lang/setup-rust-toolchain",
+        "moonrepo/setup-rust",
+    ] {
+        mutations.push((
+            name,
+            with_step(&format!("      - uses: {name}@{SHA} # v1")),
+            "`publish` uses the toolchain action",
+        ));
+    }
+    assert_each_reported("LIB-QA-048", toolchain_action_problems, good, &mutations);
+
+    let release = read_for("LIB-QA-048", RELEASE, "it installs the pinned toolchain");
+    let mut problems = toolchain_action_problems(&release);
+    problems.extend(release_toolchain_problems(&release));
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-048: {RELEASE} must install Rust with `{TOOLCHAIN_INSTALL}` in `check` and in \
+         `publish`, and with no toolchain action. Found: {problems:#?}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -10796,5 +11289,264 @@ fn lib_qa_044_the_check_reports_each_build_without_overflow_checks() {
                 "fuzz run <target>",
             ),
         ],
+    );
+}
+
+// ---------------------------------------------------------------------------
+// LIB-QA-049: a new dependency is a reviewed change (slice 0134)
+// ---------------------------------------------------------------------------
+
+/// Every package name in `Cargo.lock` and `fuzz/Cargo.lock`, sorted. Before
+/// adding a name, look at the package: who publishes it, what it does and
+/// which dependency brings it.
+const REVIEWED_PACKAGES: [&str; 78] = [
+    "anstream",
+    "anstyle",
+    "anstyle-parse",
+    "anstyle-query",
+    "anstyle-wincon",
+    "arbitrary",
+    "autocfg",
+    "bitflags",
+    "block-buffer",
+    "cap",
+    "cc",
+    "cfg-if",
+    "clap",
+    "clap_builder",
+    "clap_derive",
+    "clap_lex",
+    "colorchoice",
+    "const-oid",
+    "cpufeatures",
+    "crypto-common",
+    "digest",
+    "equivalent",
+    "find-msvc-tools",
+    "getrandom",
+    "hashbrown",
+    "heck",
+    "hybrid-array",
+    "indexmap",
+    "is_terminal_polyfill",
+    "itoa",
+    "jobserver",
+    "libc",
+    "libfuzzer-sys",
+    "memchr",
+    "num-traits",
+    "once_cell_polyfill",
+    "ppv-lite86",
+    "proc-macro2",
+    "proptest",
+    "pulldown-cmark",
+    "quote",
+    "r-efi",
+    "rand",
+    "rand_chacha",
+    "rand_core",
+    "rand_xorshift",
+    "regex-syntax",
+    "roxmltree",
+    "sacm",
+    "sacm-cli",
+    "sacm-fuzz",
+    "serde",
+    "serde_core",
+    "serde_derive",
+    "serde_json",
+    "serde_spanned",
+    "sha2",
+    "shlex",
+    "strsim",
+    "syn",
+    "toml",
+    "toml_datetime",
+    "toml_parser",
+    "toml_writer",
+    "typenum",
+    "unarray",
+    "unicase",
+    "unicode-ident",
+    "utf8parse",
+    "wasip2",
+    "windows-link",
+    "windows-sys",
+    "winnow",
+    "wit-bindgen",
+    "xtask",
+    "zerocopy",
+    "zerocopy-derive",
+    "zmij",
+];
+
+/// The packages of this repository, which have no source in a lockfile. A
+/// published package with one of these names is not ours.
+const OWN_PACKAGES: [&str; 4] = ["sacm", "sacm-cli", "sacm-fuzz", "xtask"];
+
+/// crates.io, as a lockfile writes it.
+const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
+
+/// The problems of `lockfiles`, `(path, text)`: a package whose name is not
+/// in `reviewed`, one of [`OWN_PACKAGES`] that has a source, any other from
+/// elsewhere than crates.io, and a name in `reviewed` that no lockfile has.
+fn lockfile_problems(lockfiles: &[(&str, &str)], reviewed: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut unused: BTreeSet<&str> = reviewed.iter().copied().collect();
+    for (path, text) in lockfiles {
+        let lock: toml::Table = text
+            .parse()
+            .unwrap_or_else(|e| panic!("LIB-QA-049: parse {path}: {e}"));
+        let packages = lock.get("package").and_then(toml::Value::as_array);
+        require(
+            &mut problems,
+            packages.is_some_and(|packages| !packages.is_empty()),
+            format!("{path} lists no package"),
+        );
+        for package in packages.into_iter().flatten() {
+            let field = |key: &str| package.get(key).and_then(toml::Value::as_str);
+            let name = field("name").unwrap_or_default();
+            unused.remove(name);
+            require(
+                &mut problems,
+                reviewed.contains(&name),
+                format!("{path}: `{name}` is not on the reviewed list"),
+            );
+            let source = field("source");
+            if OWN_PACKAGES.contains(&name) {
+                require(
+                    &mut problems,
+                    source.is_none(),
+                    format!(
+                        "{path}: `{name}` is this repository's, but comes from {:?}",
+                        source.unwrap_or_default()
+                    ),
+                );
+            } else {
+                require(
+                    &mut problems,
+                    source == Some(CRATES_IO),
+                    format!("{path}: `{name}` is not from crates.io, but from {source:?}"),
+                );
+            }
+        }
+    }
+    for name in unused {
+        problems.push(format!(
+            "`{name}` is on the reviewed list, but in no lockfile"
+        ));
+    }
+    problems
+}
+
+#[test]
+fn lib_qa_049_every_package_in_a_lockfile_is_on_the_reviewed_list() {
+    let what = "it pins the dependencies";
+    let root = read_for("LIB-QA-049", "Cargo.lock", what);
+    let fuzz = read_for("LIB-QA-049", "fuzz/Cargo.lock", what);
+    let problems = lockfile_problems(
+        &[("Cargo.lock", &root), ("fuzz/Cargo.lock", &fuzz)],
+        &REVIEWED_PACKAGES,
+    );
+    assert!(
+        problems.is_empty(),
+        "LIB-QA-049: a new package is a reviewed change: look at it, then add its name to \
+         `REVIEWED_PACKAGES` in this file; remove a name no lockfile has. Found: {problems:#?}"
+    );
+}
+
+#[test]
+fn lib_qa_049_the_check_reports_a_new_name_an_unused_name_and_another_source() {
+    let package = |name: &str, version: &str| {
+        format!(
+            "[[package]]\nname = \"{name}\"\nversion = \"{version}\"\nsource = \"{CRATES_IO}\"\n\n"
+        )
+    };
+    let own = "version = 4\n\n[[package]]\nname = \"sacm\"\nversion = \"0.8.0\"\n\n";
+    let root = format!("{own}{}", package("serde", "1.0.0"));
+    let fuzz = format!("{own}{}", package("toml", "1.2.0"));
+    let check = |root: &str| {
+        lockfile_problems(
+            &[("a.lock", root), ("b.lock", &fuzz)],
+            &["sacm", "serde", "toml"],
+        )
+    };
+
+    for (what, text) in [
+        ("lockfiles whose names are all listed", root.clone()),
+        (
+            "a version change of a listed package",
+            swap(&root, "1.0.0", "2.3.4"),
+        ),
+        (
+            "two versions of a listed package",
+            format!("{root}{}", package("serde", "2.0.0")),
+        ),
+    ] {
+        assert_eq!(
+            check(&text),
+            Vec::<String>::new(),
+            "LIB-QA-049: {what} must pass"
+        );
+    }
+    assert_each_reported(
+        "LIB-QA-049",
+        check,
+        &root,
+        &[
+            (
+                "a new name",
+                format!("{root}{}", package("serde-json", "1.0.0")),
+                "a.lock: `serde-json` is not on the reviewed list",
+            ),
+            (
+                "a name no longer used",
+                own.to_owned(),
+                "`serde` is on the reviewed list, but in no lockfile",
+            ),
+            (
+                "a git source",
+                swap(&root, CRATES_IO, "git+https://example.invalid/serde#0"),
+                "a.lock: `serde` is not from crates.io, but from Some(\"git+",
+            ),
+            (
+                "another registry",
+                swap(&root, CRATES_IO, "registry+https://example.invalid/index"),
+                "a.lock: `serde` is not from crates.io, but from Some(\"registry+",
+            ),
+            (
+                "a dependency taken from a path",
+                swap(&root, &format!("source = \"{CRATES_IO}\"\n"), ""),
+                "a.lock: `serde` is not from crates.io, but from None",
+            ),
+        ],
+    );
+    // A published package with the name of one of this repository's.
+    for name in OWN_PACKAGES {
+        let problems = lockfile_problems(&[("a.lock", &package(name, "1.0.0"))], &[name]);
+        assert_eq!(
+            problems,
+            [format!(
+                "a.lock: `{name}` is this repository's, but comes from {CRATES_IO:?}"
+            )],
+            "LIB-QA-049: a crates.io package named `{name}` must be reported, and nothing else"
+        );
+    }
+    assert!(
+        check("version = 4\n").contains(&"a.lock lists no package".to_owned()),
+        "LIB-QA-049: a lockfile without packages must be reported"
+    );
+}
+
+#[test]
+fn lib_qa_049_the_threat_model_names_the_control() {
+    let threat_model = read_for("LIB-QA-049", THREAT_MODEL, "it names the control");
+    let table = markdown_section(&threat_model, "## Supply chain").unwrap_or_default();
+    assert!(
+        table
+            .lines()
+            .any(|line| line.starts_with('|') && names_id(line, "LIB-QA-049")),
+        "LIB-QA-049: the table of {THREAT_MODEL}'s `## Supply chain` must name LIB-QA-049: a new \
+         package name in a lockfile is a reviewed change"
     );
 }

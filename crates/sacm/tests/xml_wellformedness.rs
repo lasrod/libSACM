@@ -9,9 +9,8 @@
 //! refused as `ReadError::Unsupported` (SACM-SEC-002) rather than lost
 //! (LIB-SEC-032).
 //!
-//! roxmltree 0.21.3 finds some of these errors itself, and refuses an XML
-//! declaration with a tab or line break after `<?xml`. Every test holds with
-//! 0.21.2 and 0.21.3 (slice 0132).
+//! roxmltree finds some of these errors itself, and refuses an XML
+//! declaration with a tab or line break after `<?xml` (slice 0132).
 //!
 //! Every input is an inline byte string. Most put a readable root after the
 //! construct under test, so an input that is not refused reads `Ok`, and one
@@ -918,7 +917,7 @@ fn lib_sec_005_an_unclosed_character_reference_keeps_the_parsers_refusal() {
 
 // --- LIB-SEC-005. Where an attribute's name and value stand ----------------------
 //
-// roxmltree 0.21.2 stores the length of an attribute's name in 16 bits, and
+// roxmltree 0.21.2 stored the length of an attribute's name in 16 bits, and
 // that of its `=` with the white space around it in 8.
 
 /// The location of byte `offset` of `input`, whose line ends are line feeds.
@@ -1085,8 +1084,8 @@ fn lib_sec_005_a_refused_emf_attribute_with_a_prefix_over_65535_bytes_is_named_i
 // --- LIB-SEC-005. A declaration with other white space after `<?xml` ------------
 //
 // XML 1.0 §2.8 [24] VersionInfo starts with S, any white space. roxmltree
-// 0.21.3 takes only a space for it. The same input with a space is the
-// reference here, which either version reads.
+// takes only a space for it. The same input with a space is the reference
+// here, which it reads.
 
 /// White space after `<?xml`, and whether it ends a line.
 const DECLARATION_SPACES: [(&str, &str, bool); 4] = [
@@ -2546,7 +2545,7 @@ fn generated_element(g: &mut Generator, sweep: Sweep, depth: usize) -> String {
         element.push_str(g.pick(&[" ", "\n", "\t"]));
         element.push_str(attribute);
         // `Eq` is now and then wider than the 255 bytes roxmltree 0.21.2
-        // stores for it.
+        // could store for it.
         let (before, after) = match g.below(16) {
             0 => (300, 0),
             1 => (0, 300),
@@ -2709,9 +2708,8 @@ fn generated_input(g: &mut Generator, kind: Sweep, index: usize) -> String {
 /// Generates `inputs` documents of `kind` from `seed` and reads each one.
 /// Fails the test, citing `row`, when `read` does not refuse as `Malformed`
 /// one that roxmltree refuses, and when it refuses one that roxmltree parses
-/// and the tree oracle does not, or the other way round. Which inputs
-/// roxmltree refuses depends on its version: 0.21.3 finds some of the
-/// constructs itself.
+/// and the tree oracle does not, or the other way round.
+/// roxmltree finds some of the constructs itself.
 fn sweep(row: &str, kind: Sweep, seed: u64, inputs: usize) -> SweepCounts {
     let mut g = Generator(seed);
     let mut counts = SweepCounts::default();

@@ -19,19 +19,17 @@
 //! 5. Invalid UTF-8 is `Malformed`, at the first invalid byte. In UTF-16, an
 //!    unpaired surrogate is `Malformed` at the surrogate, and an odd byte
 //!    count after the last whole character. ISO-8859-1 has no invalid byte.
-//! 6. The scan of `limits` checks the depth, the namespace bindings in scope, the
-//!    namespace copies (LIB-SEC-003) and the attributes of each element (LIB-SEC-007).
-//!    roxmltree then parses with DTDs refused and the node limit: a DOCTYPE is
-//!    `Doctype`, the node limit `LimitExceeded`, and any other error is `Malformed`.
-//! 7. A construct that some supported roxmltree accepts but XML 1.0 or Namespaces 1.0
+//! 6. The scan of `limits` checks each start tag against the per-element limits (see its
+//!    module docs). roxmltree then parses with DTDs refused and the node limit: a DOCTYPE
+//!    is `Doctype`, the node limit `LimitExceeded`, and any other error is `Malformed`.
+//! 7. A construct that roxmltree may accept but XML 1.0 or Namespaces 1.0
 //!    make a fatal error is `Malformed`; the second table lists them. The same scan
 //!    refuses an attribute named `p:xmlns`, which is well-formed, as `Unsupported`:
 //!    roxmltree takes it for a declaration and drops it (LIB-SEC-032).
 //!
 //! Steps 6 and 7 are ordered by position (ADR 0005 amendment 2): when roxmltree refuses
 //! the text, a construct of step 7 before its error is reported instead, or the DOCTYPE
-//! if the prolog has one. roxmltree 0.21.3 finds some of these constructs itself, and
-//! 0.21.2 does not.
+//! if the prolog has one. roxmltree finds some of these constructs itself.
 //!
 //! The declared encoding, in step 3:
 //!
@@ -46,9 +44,9 @@
 //!
 //! | Construct | Detail |
 //! |---|---|
-//! | a character reference to a surrogate or above U+10FFFF | roxmltree 0.21.2 turns it into U+FFFD |
+//! | a character reference to a surrogate or above U+10FFFF | roxmltree refuses it too; reported here if it comes first |
 //! | a declaration of the prefix `xmlns` | `xmlns:xmlns` |
-//! | a namespace declaration repeated in one start tag | `xmlns` or `xmlns:xml` twice; every version refuses other repeated prefixes itself |
+//! | a namespace declaration repeated in one start tag | `xmlns` or `xmlns:xml` twice; of these and other repeated prefixes, roxmltree lets only `xmlns:xml` through |
 //! | a prefix undeclared | `xmlns:p=""` |
 //! | an element or attribute name with an empty prefix | `:c` |
 //! | a processing instruction whose target (the XML Name after `<?`) is not allowed | it is `xml` in any letter case, contains a colon, or is followed by neither white space nor `?>` |
@@ -242,7 +240,7 @@ fn decode_utf16(input: &[u8], big_endian: bool) -> (String, Option<ReadError>) {
 
 /// The text to give roxmltree for `text`: `text` itself, or a copy with a
 /// space after the declaration's `<?xml` where `text` has a tab or a line
-/// end, which roxmltree 0.21.3 refuses there (its issue 182). Byte offsets
+/// end, which roxmltree refuses there (its issue 182). Byte offsets
 /// are the same in both, but lines are not.
 pub(super) fn parser_text(text: &str) -> Cow<'_, str> {
     let Some(start) = declaration_start(text) else {
@@ -742,8 +740,8 @@ pub(super) struct AttributeSpans {
 /// The name and the value of `attribute`, found in `text` from the
 /// attribute's start: the name ends at white space or `=`, and the value is
 /// between the first quote after it and the attribute's last character.
-/// roxmltree's `range_qname` and `range_value` are not used, because 0.21.2
-/// stores the length of the name in 16 bits, and that of `=` with its white
+/// The source text gives every length, however long, where roxmltree before
+/// 0.21.3 stored that of the name in 16 bits and that of `=` with its white
 /// space in 8 (ADR 0005 amendment 2). `None` when `text` is not the text
 /// `attribute` was parsed from.
 pub(super) fn attribute_spans(
@@ -773,8 +771,8 @@ pub(super) fn attribute_written<'t>(
 /// Finds the first construct in `text` that is an attribute with the local name
 /// `xmlns` and a prefix other than `xmlns`, which roxmltree drops
 /// (LIB-SEC-032), or that XML 1.0 or Namespaces 1.0 make a
-/// fatal error but some supported roxmltree lets through (LIB-SEC-005,
-/// LIB-SEC-006; 0.21.3 finds some of them itself):
+/// fatal error but roxmltree may let through (LIB-SEC-005, LIB-SEC-006; it
+/// finds some of them itself):
 /// a character reference to a surrogate or above U+10FFFF, a declaration of
 /// the prefix `xmlns` (`xmlns:xmlns`, Namespaces 1.0 §3), a namespace
 /// declaration repeated in one start tag (XML 1.0 §3.1, LIB-SEC-008), a prefix
@@ -967,8 +965,8 @@ fn start_tag(text: &str, offset: usize) -> Result<Option<usize>, Construct> {
                 reason: details_of(&template::SEC_002_XMLNS_ATTRIBUTE, "attribute", name),
             });
         }
-        // XML 1.0 §3.1 Unique Att Spec: roxmltree refuses a repeated `xmlns:p`,
-        // but not a repeated `xmlns:xml`, nor, in 0.21.2, a repeated `xmlns`.
+        // XML 1.0 §3.1 Unique Att Spec: roxmltree refuses a repeated `xmlns` or
+        // `xmlns:p`, but not a repeated `xmlns:xml`.
         if (name == "xmlns" || name.starts_with("xmlns:")) && !declared.insert(name) {
             let reason = match name.strip_prefix("xmlns:") {
                 Some(prefix) => details_of(&template::XML_001_DUPLICATE_PREFIX, "prefix", prefix),

@@ -14,10 +14,16 @@
 //! `xmi:Extension` (kept in both modes as XMI metadata), or of one element a
 //! tolerant read keeps as preserved content. Fuzzing's small inputs cannot
 //! show the difference.
+//!
+//! LIB-SEC-035 (ADR 0041 amendment 7): nor may that lookup, or the search for a
+//! free `nsN` prefix of a renamed attribute, read the text of the prefixes and
+//! URIs in scope again for each element. Its two shapes have few bindings with
+//! very long names, read with the namespace URI limit raised.
 
 // The time test reports how long the reads took, so a passing run shows it too.
 #![allow(clippy::print_stdout)]
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
@@ -26,6 +32,8 @@ use std::time::{Duration, Instant};
 use sacm::xmi::{self, Limits, Mode, ReadError, ReadOptions, ReadOutput, WriteOptions};
 
 const ROW: &str = "LIB-SEC-027";
+
+const SEC_035: &str = "LIB-SEC-035";
 
 const MIB: usize = 1024 * 1024;
 
@@ -70,25 +78,31 @@ fn bound_root(holder: &str, end: &str) -> String {
 /// return.
 type Timed = (&'static str, Result<ReadOutput, ReadError>, Duration);
 
-/// The reads of `reads`, each an input and a mode under the default limits,
-/// run at once, each on a worker thread of a 2 MiB stack, which must all
-/// return within [`DEADLINE`] of their start. In the order given.
-fn read_at_once(reads: Vec<(&'static str, Arc<[u8]>, Mode)>) -> Vec<Timed> {
+/// The reads of `reads`, each an input and a mode under `limits`, run at
+/// once, each on a worker thread of a 2 MiB stack, which must all return
+/// within [`DEADLINE`] of their start. In the order given. A failure names
+/// `row`.
+fn read_at_once(
+    row: &'static str,
+    limits: Limits,
+    reads: Vec<(&'static str, Arc<[u8]>, Mode)>,
+) -> Vec<Timed> {
     let names: Vec<&'static str> = reads.iter().map(|(name, _, _)| *name).collect();
     let started = Instant::now();
     let (sender, receiver) = mpsc::channel();
     for (name, input, mode) in reads {
         let sender = sender.clone();
         thread::Builder::new()
-            .name(format!("lib_sec_027_{mode:?}"))
+            .name(format!("{row}_{mode:?}"))
             .stack_size(2 * MIB)
             .spawn(move || {
-                let result = xmi::read(&input, &ReadOptions::default().with_mode(mode));
+                let options = ReadOptions::default().with_mode(mode).with_limits(limits);
+                let result = xmi::read(&input, &options);
                 // The receiver is gone only after the deadline has already failed the test.
                 let _ = sender.send((name, result, started.elapsed()));
             })
             .unwrap_or_else(|error| {
-                panic!("{ROW}: {name}: setup: cannot spawn the reader: {error}")
+                panic!("{row}: {name}: setup: cannot spawn the reader: {error}")
             });
     }
     // Only the workers hold a sender now: a worker that panics disconnects.
@@ -103,10 +117,10 @@ fn read_at_once(reads: Vec<(&'static str, Arc<[u8]>, Mode)>) -> Vec<Timed> {
         match receiver.recv_timeout(DEADLINE.saturating_sub(started.elapsed())) {
             Ok(timed) => results.push(timed),
             Err(RecvTimeoutError::Timeout) => {
-                panic!("{ROW}: the reads {pending:?} did not return within {DEADLINE:?}")
+                panic!("{row}: the reads {pending:?} did not return within {DEADLINE:?}")
             }
             Err(RecvTimeoutError::Disconnected) => {
-                panic!("{ROW}: the reads {pending:?} panicked")
+                panic!("{row}: the reads {pending:?} panicked")
             }
         }
     }
@@ -146,7 +160,7 @@ fn lib_sec_027_preserved_content_under_252_bindings_reads_in_time() {
         ("the preserved x, tolerant", preserved, Mode::Tolerant),
     ];
     let modes = [Mode::Strict, Mode::Tolerant, Mode::Tolerant];
-    let results = read_at_once(reads);
+    let results = read_at_once(ROW, Limits::default(), reads);
     for ((what, result, elapsed), mode) in results.into_iter().zip(modes) {
         println!("{ROW}: {what}: read in {elapsed:?}");
         let output = result.unwrap_or_else(|error| {
@@ -161,6 +175,125 @@ fn lib_sec_027_preserved_content_under_252_bindings_reads_in_time() {
             written.matches("<y").count(),
             CHILDREN,
             "{ROW}: {what}: the {mode:?} write holds other than the {CHILDREN} children kept"
+        );
+    }
+}
+
+/// The default limits without a bound on a namespace URI's length.
+fn any_uri() -> Limits {
+    Limits::default().with_max_namespace_uri_bytes(u64::MAX)
+}
+
+/// A root ArgumentPackage `p` that declares 250 bindings besides `sacm` and
+/// `xmi`, each a prefix and a URI of 16,000 bytes, holding `holder` with
+/// `children` empty `<y/>`, `holder` being a start tag and `end` its end tag.
+fn long_bindings(holder: &str, end: &str, children: usize) -> String {
+    let long = "a".repeat(15_997);
+    let mut input = String::from(
+        "<sacm:ArgumentPackage xmlns:sacm=\"http://www.omg.org/spec/SACM/20220301\" \
+         xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\"",
+    );
+    for n in 0..250 {
+        let _ = write!(input, " xmlns:{long}{n:03}=\"{long}{n:03}\"");
+    }
+    input.push_str(" xmi:id=\"p\">");
+    input.push_str(holder);
+    input.push_str(&"<y/>".repeat(children));
+    input.push_str(end);
+    input.push_str("</sacm:ArgumentPackage>");
+    input
+}
+
+#[test]
+fn lib_sec_035_kept_elements_under_long_prefixes_and_uris_read_in_time() {
+    const KEPT: usize = 45_000;
+    let extension = long_bindings("<xmi:Extension extender=\"x\">", "</xmi:Extension>", KEPT);
+    let preserved = long_bindings("<x>", "</x>", KEPT);
+    let modes = [Mode::Strict, Mode::Tolerant];
+    let results = read_at_once(
+        SEC_035,
+        any_uri(),
+        vec![
+            (
+                "the Extension, strict",
+                Arc::from(extension.into_bytes()),
+                modes[0],
+            ),
+            (
+                "the preserved x, tolerant",
+                Arc::from(preserved.into_bytes()),
+                modes[1],
+            ),
+        ],
+    );
+    for ((what, result, elapsed), mode) in results.into_iter().zip(modes) {
+        println!("{SEC_035}: {what}: read in {elapsed:?}");
+        let output = result.unwrap_or_else(|error| {
+            // The message of a refusal may hold a long name.
+            panic!(
+                "{SEC_035}: {what}: the read refuses it after {elapsed:?}: {}",
+                error.template()
+            )
+        });
+        let written = xmi::write(output.document(), &WriteOptions::default().with_mode(mode))
+            .unwrap_or_else(|error| {
+                panic!(
+                    "{SEC_035}: {what}: the {mode:?} write refuses it: {}",
+                    error.code()
+                )
+            });
+        assert_eq!(
+            written.matches("<y").count(),
+            KEPT,
+            "{SEC_035}: {what}: the {mode:?} write holds other than the {KEPT} children kept"
+        );
+    }
+}
+
+/// The root binds `sacm` to `u`, so each Claim's `sacm:a` is written under a
+/// free prefix `nsN`; it also binds one prefix of `ns` and 4,000,001 digits.
+#[test]
+fn lib_sec_035_renamed_attributes_beside_a_long_ns_prefix_read_in_time() {
+    const CLAIMS: usize = 20_000;
+    let mut input = format!(
+        "<s:ArgumentPackage xmlns:s=\"http://www.omg.org/spec/SACM/20220301\" \
+         xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" xmlns:sacm=\"u\" \
+         xmlns:ns{}1=\"w\" xmi:id=\"p\">",
+        "0".repeat(4_000_000)
+    );
+    for n in 0..CLAIMS {
+        let _ = write!(
+            input,
+            "<argumentElement xmi:type=\"s:Claim\" xmi:id=\"c{n}\" sacm:a=\"\"/>"
+        );
+    }
+    input.push_str("</s:ArgumentPackage>");
+    let what = "20,000 renamed attributes, tolerant";
+    let results = read_at_once(
+        SEC_035,
+        any_uri(),
+        vec![(what, Arc::from(input.into_bytes()), Mode::Tolerant)],
+    );
+    for (what, result, elapsed) in results {
+        println!("{SEC_035}: {what}: read in {elapsed:?}");
+        let output = result.unwrap_or_else(|error| {
+            // The message of a refusal may hold the long prefix.
+            panic!(
+                "{SEC_035}: {what}: the read refuses it after {elapsed:?}: {}",
+                error.template()
+            )
+        });
+        let kept = output
+            .document()
+            .elements()
+            .flat_map(sacm::model::SacmElement::preserved_attributes)
+            .filter(|attribute| {
+                (attribute.namespace(), attribute.name(), attribute.value()) == (Some("u"), "a", "")
+            })
+            .count();
+        assert_eq!(
+            kept, CLAIMS,
+            "{SEC_035}: {what}: the document keeps another number of the attributes"
         );
     }
 }

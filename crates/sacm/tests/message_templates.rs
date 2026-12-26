@@ -17,7 +17,7 @@
 //!   `SACM-XMI-015/not-xmi-element`, and on
 //!   `SACM-XMI-008/other-revision-root`, whose `Display` ends with the label
 //!   of their code; and the inputs and the templates no input reaches
-//!   together are the 108 refusal templates, once each.
+//!   together are the 109 refusal templates, once each.
 //! - `lib_api_017_each_refusal_template_has_its_code_template_and_arguments`
 //!   checks that `code()`, `template()` and `arguments()` are the
 //!   table's.
@@ -95,6 +95,10 @@
 //! `SACM-SEC-002/xmlns-attribute`, the one `SACM-SEC-002` template with a
 //! location, which gives 108.
 //!
+//! Slice 0134 limits the length of a namespace URI (LIB-SEC-033, ADR 0041
+//! amendment 7): it adds `SACM-SEC-003/namespace-uri-bytes`, a tenth
+//! `SACM-SEC-003` template, which gives 109.
+//!
 //! Slice 0072 also changes the English of the three `SACM-XML-002` templates, which
 //! name ISO-8859-1 now, and the label of SACM-XMI-002 and SACM-XMI-008 with
 //! a row, `(strict mode never reads it; ROW reads it in tolerant mode)`
@@ -144,8 +148,9 @@ const NS: &str = concat!(
 /// `SACM-SEC-003/kept-content` (LIB-SEC-023, ADR 0041 amendment 5), and 108
 /// once slice 0133 adds `SACM-XMI-008/later-revision` (LIB-COMPAT-004, ADR
 /// 0041 amendment 6) and `SACM-SEC-002/xmlns-attribute` (LIB-SEC-032, ADR
-/// 0005 amendment 3).
-const REFUSAL_TEMPLATES: usize = 108;
+/// 0005 amendment 3), and 109 once slice 0134 adds
+/// `SACM-SEC-003/namespace-uri-bytes` (LIB-SEC-033, ADR 0041 amendment 7).
+const REFUSAL_TEMPLATES: usize = 109;
 
 /// The refusal templates no input reaches through the public API, and why.
 /// A unit test of their crate-private constructors builds each.
@@ -1211,9 +1216,10 @@ fn kept_text() -> Vec<u8> {
     input.into_bytes()
 }
 
-/// The nine `SACM-SEC-003` templates of `ReadError::LimitExceeded` (slice
+/// The ten `SACM-SEC-003` templates of `ReadError::LimitExceeded` (slice
 /// 0072, LIB-SEC-003; `/attributes`, slice 0077, LIB-SEC-007;
-/// `/kept-content`, slice 0121, LIB-SEC-023), each read strictly under the
+/// `/kept-content`, slice 0121, LIB-SEC-023; `/namespace-uri-bytes`, slice
+/// 0134, LIB-SEC-033), each read strictly under the
 /// limits set for it.
 fn limit_cases() -> Vec<Case> {
     use sacm::xmi::Limits;
@@ -1302,6 +1308,14 @@ fn limit_cases() -> Vec<Case> {
             &[("max", n(1))],
             "an element has more attributes than the limit of {max}",
             "an element has more attributes than the limit of 1 at line 1, column 1",
+        ),
+        under(
+            "SACM-SEC-003/namespace-uri-bytes",
+            b"<r xmlns:a=\"urn:1234\"/>",
+            Limits::default().with_max_namespace_uri_bytes(7),
+            &[("max", n(7))],
+            "an element declares a namespace URI longer than the limit of {max} bytes",
+            "an element declares a namespace URI longer than the limit of 7 bytes at line 1, column 1",
         ),
     ]
 }
@@ -1507,7 +1521,7 @@ fn check_row(case: &Case) {
 #[test]
 fn lib_api_017_each_refusal_template_input_gives_its_0_1_0_display() {
     let cases = cases();
-    // The inputs and the templates without one are the 108, once each.
+    // The inputs and the templates without one are the 109, once each.
     let mut ids: Vec<&str> = cases.iter().map(|case| case.template).collect();
     ids.extend(NO_INPUT.iter().map(|(template, _)| *template));
     let count = ids.len();

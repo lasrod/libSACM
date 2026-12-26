@@ -127,13 +127,27 @@ struct Declared<'a> {
     outer: Option<Arc<Declared<'a>>>,
 }
 
+impl Drop for Declared<'_> {
+    /// Drops the bindings around it that nothing else holds without recursion, so a view
+    /// of a deeply nested element cannot exhaust the call stack (LIB-SEC-036).
+    fn drop(&mut self) {
+        let mut outer = self.outer.take();
+        // Stops at the first link another view still holds. Unlike `try_unwrap`, it frees
+        // the link once when two threads drop at once.
+        while let Some(mut declared) = outer.and_then(Arc::into_inner) {
+            outer = declared.outer.take();
+        }
+    }
+}
+
 /// An element a read kept whole, as written, with everything inside it (ADR 0033).
 ///
 /// - **From** [`SacmElement::preserved_children`], [`Document::preserved_elements`] and
 ///   [`Document::preserved_element`]; the elements inside it come from
 ///   [`children`](Self::children), and are `PreservedElement`s too.
 /// - **Borrows the document.** Cloning one is cheap; it is not `Copy`, as it carries the
-///   namespace bindings around it, which [`class`](Self::class) resolves in.
+///   namespace bindings around it, which [`class`](Self::class) resolves in. Declare it
+///   after the document: a variable declared before it is refused (`error[E0597]`).
 /// - **`Debug`** shows its name, id and holder, not its content.
 ///
 /// [`Document::preserved_elements`]: super::Document::preserved_elements

@@ -139,6 +139,12 @@ attributes would need the source text, for a name no real file is likely to use.
 
 *Amendment 3 status: accepted (the maintainer, 2026-12-25).*
 
+## Amendment 4 (2026-12-26): roxmltree 0.21.3 is required (LIB-SEC-038, slice 0134)
+
+roxmltree 0.21.2 reserves a node or attribute for every `<` or `=` in the input, about 2.2 GiB for 32 MB of them. 0.21.3 caps the reservation by the input's size, compares local names before URIs in its duplicate check, and refuses an element of more than 65,535 attributes. The requirement becomes `>= 0.21.3`. This ends amendment 2's support for 0.21.2 and its second CI run. Its rules for which error is reported stay, because they also order our own checks with the parser's. Amendment 2 rejected `< 0.21.3`; this is the opposite bound and conflicts with no dependency that accepts 0.21.3.
+
+*Amendment 4 status: accepted (the maintainer, 2026-12-26).*
+
 ## Consequences
 
 The backend stays private to the `xmi` module, so it can be replaced without a breaking

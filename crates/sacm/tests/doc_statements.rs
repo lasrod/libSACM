@@ -1,10 +1,11 @@
 //! Statements the docs must make, read from the source files (LIB-DOC-022,
 //! LIB-DOC-023).
 //!
-//! - **The read-peak table** in `xmi`'s rustdoc gives the worst input known, a
-//!   reference end listing one id 16,000,000 times, strict and tolerant, as
-//!   its last two rows, and a bullet says why it is the worst (LIB-DOC-022;
-//!   security review 2026-12-10, R3).
+//! - **The read-peak table** in `xmi`'s rustdoc gives a reference end listing
+//!   one id 16,000,000 times, strict and tolerant, as its last two rows, and a
+//!   bullet says that the budget counts neither ids nor small elements,
+//!   together the worst input known (LIB-DOC-022; security reviews 2026-12-10, R3, and
+//!   2026-12-26, R8).
 //! - **Freeing an id** checks only typed references and XMI metadata: the
 //!   rustdoc of `DeleteElement` and `DiscardPreservedContent`, and the
 //!   guide's "Edit" section, say that a reference inside another element's
@@ -77,9 +78,10 @@ const STRICT_ID_LIST: &str =
 const TOLERANT_ID_LIST: &str = "tolerant: the same input";
 
 /// The bullet after "Preserved content", up to its factor.
-const ID_LISTS_BULLET: &str = "- **Id lists.** Each id a reference end lists is held on its own \
-                               and the budget does not count it, so the last two, the worst \
-                               inputs known, take about ";
+const ID_LISTS_BULLET: &str = "- **Small elements and id lists.** The budget counts neither. Together, \
+    up to the node and size limits, they are the worst input known, at 2,774 MiB. Small elements \
+    alone take up to about 110 times their bytes. Each id a reference end lists is held on its \
+    own, so the last two take about ";
 
 /// `row`, a table row `| a | b | c |`, as its cells.
 fn cells(row: &str) -> Vec<&str> {
@@ -173,9 +175,9 @@ fn lib_doc_022_the_read_peak_table_gives_the_id_list_rows() {
     // and at most four lines (LIB-DOC-015).
     let Some(bullet) = lines
         .iter()
-        .position(|line| line.starts_with("- **Id lists.**"))
+        .position(|line| line.starts_with("- **Small elements and id lists.**"))
     else {
-        panic!("{ROW_022}: src/xmi.rs has no bullet \"- **Id lists.**\"");
+        panic!("{ROW_022}: src/xmi.rs has no bullet \"- **Small elements and id lists.**\"");
     };
     let previous = lines
         .get(..bullet)
