@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sacm:AssuranceCasePackage xmlns:sacm="http://www.omg.org/spec/SACM/20220301" xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmi:id="case">
+  <name lang="en" content="Pump shutdown" />
+  <argumentPackage xmi:id="arguments" interface="api">
+    <name lang="en" content="Shutdown paths" />
+    <argumentElement xmi:type="sacm:Claim" xmi:id="shutdown">
+      <name content="Both paths stop the pump" />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="primary">
+      <name content="The primary path stops the pump" />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="backup" assertionDeclaration="needsSupport">
+      <name content="The backup path stops the pump" />
+      <taggedValue xmi:id="review">
+        <content>
+          <value content="open" />
+        </content>
+        <key>
+          <value content="review.status" />
+        </key>
+      </taggedValue>
+    </argumentElement>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="obsolete" assertionDeclaration="defeated">
+      <name content="The primary path alone suffices" />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:Claim" xmi:id="independent">
+      <name content="An independent team verified the test results" />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:ArgumentReasoning" xmi:id="strategy">
+      <name content="Check each path separately" />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedInference" xmi:id="inference" reasoning="strategy" source="primary backup" target="shutdown">
+      <name content="Both paths are covered" />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:ArtifactReference" xmi:id="reference" referencedArtifactElement="report">
+      <name content="Primary shutdown test" />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:AssertedEvidence" xmi:id="evidence" metaClaim="independent" source="reference" target="primary">
+      <name content="Measured stopping time meets the limit" />
+    </argumentElement>
+    <argumentElement xmi:type="sacm:ArgumentPackageInterface" xmi:id="api" implements="arguments">
+      <name content="Published claims" />
+      <argumentElement xmi:type="sacm:Claim" xmi:id="published" isCitation="true" citedElement="backup" assertionDeclaration="asCited">
+        <name content="The backup path stops the pump" />
+      </argumentElement>
+    </argumentElement>
+  </argumentPackage>
+  <artifactPackage xmi:id="artifacts">
+    <name content="Shutdown tests" />
+    <artifactElement xmi:type="sacm:Artifact" xmi:id="report" gid="TR-17" date="2025-03-01">
+      <name content="Primary test report" />
+    </artifactElement>
+    <artifactElement xmi:type="sacm:Event" xmi:id="release" date="2025-03-04T10:00:00+01:00">
+      <name content="Report released" />
+    </artifactElement>
+    <artifactElement xmi:type="sacm:Resource" xmi:id="pdf">
+      <name lang="de" content="Prüfbericht" />
+      <location>
+        <value lang="en" content="reports/en/test.pdf" />
+        <value lang="de" content="reports/de/test.pdf" />
+      </location>
+    </artifactElement>
+    <artifactElement xmi:type="sacm:ArtifactAssetRelationship" xmi:id="files" source="report" target="pdf">
+      <name content="Available as" />
+    </artifactElement>
+  </artifactPackage>
+</sacm:AssuranceCasePackage>

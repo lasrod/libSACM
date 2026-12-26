@@ -126,10 +126,10 @@ it is the entire content of a class.
 
 **Suggested resolution.** Add it to the machine-readable model.
 
-**Addendum (libSACM, slice 0055).** The text also gives `location` no multiplicity
-(§12.10), so its absence is not reported (D-SEV). **This crate** reads and writes
-`location` as a `Resource`'s MultiLangString role, and validates a present one as every
-MultiLangString (ADR 0034 amendment 1).
+**Addendum (libSACM, slice 0055).** §12.10 gives no multiplicity. libSACM interprets
+`location` as `[0..1]` (ADR 0034 amendment 1). A Resource can omit it, and one
+MultiLangString holds the translations of the path or URL (§8.5). A strict read
+refuses a second `location` with SACM-MULT-001 even though the generated XSD admits it.
 
 ## D6 — Six further prose/model divergences
 
@@ -162,19 +162,18 @@ specification is the text. Implementers currently have to choose per attribute.
 
 ## D7 — No instance-document namespace is determined
 
-The normative MOF model declares no `nsURI` on any package, and the PDF prints
-none. Under XMI 2.5.1 an instance document's namespace derives from the
-`org.omg.xmi.nsURI` tag, so nothing in SACM 2.3 determines one.
+XMI 2.5.1 §7.8.1 specifies the “namespace URI specified by the Package::URI property”
+and allows an override by the `org.omg.xmi.nsURI` tag. The SACM 2.3 model provides
+neither, and the PDF specifies no instance URI.
 
-**Consequence, observed.** Every producer invents one and no two agree. The EMF
+**Consequence, observed.** Producers can choose different namespaces. The EMF
 reference implementation ([github.com/wrwei/SACM](https://github.com/wrwei/SACM))
 declares one namespace *per metamodel package* (`http://omg.sacm/2.2/base`,
-`/argumentation`, …); this project pins a single document namespace. Both are
-conformant, and neither can read the other without dialect-specific code. That is
-the interoperability failure clause 2 exists to prevent.
+`/argumentation`, …). libSACM writes a single namespace and needs tolerant mode
+to read that family of namespaces.
 
-**Suggested resolution.** Determine a namespace in 2.4, and say whether it is
-per-document or per-package.
+**Suggested resolution.** Publish the instance namespace URI or URIs for SACM 2.3
+and specify whether the packages share one namespace.
 
 ## D8 — The Base properties have no names
 
@@ -367,9 +366,14 @@ Schema the XMI rules produce types all four `xsd:string` (XMI 2.5.1 §8.2.1 rule
 beside it is read instead, and the `occurece` is the repeat. A strict read keeps
 `occurece` as preserved content with a SACM-XMI-013 Error (SACM23-XMI-009).
 
+**Figure 12.1** (p. 45) gives a third spelling, `occurence`. In a SACM 2.3 document
+both modes preserve that spelling with SACM-XMI-003 (Error in strict mode, Warning in
+tolerant mode). A strict save refuses it. This differs from the treatment of the same
+spelling in a document from an earlier SACM revision.
+
 **Suggested resolution.** Add a `Date` datatype to the model, tagged
 `org.omg.xmi.schemaType` `xsd:date` or `xsd:dateTime`, type the four attributes by it,
-and correct the spelling `occurece` to `date`.
+and use `date` consistently in the diagram and model.
 
 ## D18 — Informative Semantics name classes SACM 2.3 does not define (editorial)
 
@@ -524,6 +528,9 @@ Rule 4f (p. 51) says, for a Class-typed property: "Otherwise the list of candida
 
 **This crate** replaces rule 4f's list with a *candidate type*: the property's element takes one generated type, `<Type>.candidates`, holding the attributes and children of every class in the list, in the list's order (ADR 0043 S4). It accepts the form production 2a writes, and checks names, enumeration values, ids and structure.
 
+[ADR 0043 compares both forms with `xmi:Any`](../../adr/0043-the-sacm-xml-schema.md#two-forms-of-a-package-name)
+and gives a counterexample to schema equivalence in each direction.
+
 **Suggested resolution.** Align rule 4f with production 2a: give the property element a type that admits each candidate's content under the property's name, with `xmi:type` choosing the class.
 
 > **Note (editorial).** Rule 4e (p. 48) writes `"<xsd:attributeGroup ref='linkAttribs' />"`; XMI.xsd names the group `LinkAttribs`, in the XMI namespace. Rule 4c (p. 48) writes `"<xsd:element ref='xmi:extension'/>"`, while §7.8.3 (pp. 17-18) writes `<xsd:element ref="xmi:Extension"/>`. XMI.xsd declares both elements; this crate admits both (ADR 0043 S6).
@@ -542,7 +549,10 @@ XMI.xsd declares Documentation's fields as unqualified local elements (`<xsd:ele
 
 *Found by libSACM (M6 design, 2026-11-22).*
 
-Rule 7 (p. 53) declares an Association as `"<xsd:element name='" 7a:AssnElmtName "'>"`, holding "the names of its AssociationEnd XML elements", with "7a. The use of the name of the XML element representing the Association." In ptc/22-03-13 every one of the 46 Associations has an Association-owned end with no name, and 35 of the 46 have no name themselves (11 are named, which D8 uses). No AssociationDef element can be named. This extends D8.
+Rule 7 (p. 53) requires "the names of its AssociationEnd XML elements". In ptc/22-03-13
+each of the 46 Associations has one private, unnamed `ownedEnd` and one class-owned
+`ownedAttribute`. Only 11 Associations have names (the ones D8 uses). Even for those
+11, a complete AssociationDef would require inventing an end name.
 
 **This crate** does not apply rule 7. Every class-owned end is a property of its class and is declared there (ADR 0043 S5).
 

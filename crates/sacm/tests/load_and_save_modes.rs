@@ -84,7 +84,9 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sacm23/x
 /// The golden files, under [`FIXTURES`].
 const GOLDEN_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sacm23/xmi/golden");
 /// The golden files the reader reads in this release.
-const READABLE_GOLDEN: [&str; 24] = [
+const READABLE_GOLDEN: [&str; 25] = [
+    // The 2.3 migration baseline (SACM23-CP-001).
+    "migration-source.golden.sacm.xmi",
     // The golden file of slice 0088 (SACM23-XMI-031).
     "difference-target-ids.golden.sacm.xmi",
     // The golden file of slice 0073b (SACM23-XMI-029).

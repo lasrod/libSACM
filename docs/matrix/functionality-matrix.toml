@@ -6680,9 +6680,10 @@ title = "Assurance Case Model compliance point (mandatory)"
 requirement = "The mandatory Assurance Case Model compliance point of SACM 2.3 §2.4 is claimed: the same four properties as SACM23-CP-002 to -004 (strict import without loss, schema-valid strict export, lossless round trip, constraints reported by `validate`) for every document whose root is an AssuranceCasePackage (or its interface or binding), with nested assurance case packages and the argument, artifact and terminology packages in them. `assurance-case-unit.sacm.xmi` holds every concrete class (41) and every property (60 in ptc/22-03-13, plus `Resource.location`) of the whole model. The limits are those of docs/sacm/compliance-points.md."
 source = "formal/23-05-08 clause 2 (pp. 4-5), quoted in docs/sacm/compliance-points.md; XMI 2.5.1 §2.2.1, clause 8; M6 decisions Q1 (the maintainer, 2026-11-19); ADR 0043; design brief target/slice-0074-design.md sections 2 and 5"
 kind = "compliance"
-code = ["docs/sacm/compliance-points.md", "crates/sacm/tests/data/sacm23/cp/assurance-case-unit.sacm.xmi", "README.md", "crates/sacm/README.md", "crates/sacm/src/lib.rs"]
+code = ["docs/sacm/compliance-points.md", "crates/sacm/tests/data/sacm23/cp/assurance-case-unit.sacm.xmi", "crates/sacm/tests/data/sacm23/xmi/golden/migration-source.golden.sacm.xmi", "README.md", "crates/sacm/README.md", "crates/sacm/src/lib.rs"]
 tests = [
   "crates/sacm/tests/compliance_points.rs::sacm23_cp_001_the_assurance_case_unit_document_reads_validates_and_is_its_own_strict_output",
+  "crates/sacm/tests/compliance_points.rs::sacm23_cp_001_migration_source_keeps_assertion_states_and_evidence_links",
   "xtask/tests/compliance.rs::sacm23_cp_001_the_assurance_case_unit_document_holds_every_class_and_property_of_the_model",
 ]
 notes = "Slices 0075a to 0079 changed the strict read (EMF names, the attribute limit, repeated declarations, typed-root proxies); the unit documents and compliance tests are unchanged and pass; the statement gained the attribute limit (slice 0077) and the Difference-target limit (slice 0080); re-checked at the M6 close."
@@ -6702,6 +6703,7 @@ acceptance = [
   "`crates/sacm/tests/compliance_points.rs::sacm23_cp_001_the_assurance_case_unit_document_reads_validates_and_is_its_own_strict_output`: a strict `xmi::read` of `crates/sacm/tests/data/sacm23/cp/assurance-case-unit.sacm.xmi` gives no diagnostic and `has_preserved_content() == false`; `validate` returns none; a default `xmi::write` returns the fixture's bytes exactly; a tolerant read gives a `semantic_compare`-equal document; the root is an `AssuranceCasePackage`.",
   "`xtask/tests/compliance.rs::sacm23_cp_001_the_assurance_case_unit_document_holds_every_class_and_property_of_the_model`: the completeness walk of the design brief over packages {Base, AssuranceCase, Artifact, Argumentation, Terminology}: 41 concrete classes seen; every property declared by a class of those packages seen. Skipped without the spec, as the corpus test is.",
   "CI's `SACM XML Schema` job prints `ok outputs/cp__assurance-case-unit.sacm.xmi`.",
+  "`sacm23_cp_001_migration_source_keeps_assertion_states_and_evidence_links` checks the 2.3 migration source as its own strict output and verifies the assertion declarations, citation, inference, evidence chain, review tag, dates and multilingual location.",
   "`docs/sacm/compliance-points.md` is the conformance statement of section 5 of the design brief.",
   "README.md's first paragraph, crates/sacm/README.md and the crate documentation (crates/sacm/src/lib.rs) carry the \"after\" wording of section 5 of the design brief; CHANGELOG.md has the `### Added` entry of section 6.",
 ]
@@ -8968,10 +8970,11 @@ requirement = "`cargo xtask schema [--out DIR]` generates `DIR/SACM-2.3.xsd` (de
 source = "formal/23-05-08 §2.2-2.5; XMI 2.5.1 §2.2.1, §7.2, §7.8, §7.11.1, clause 8, §9.5.2 rule 2a; M6 decisions Q1 (the maintainer, 2026-11-19); Q-A and Q-B of the slice 0074 design (the maintainer, 2026-11-22); ADR 0043; OMG's SACM 2.3 page lists no XML Schema (2026-11-21); design brief target/slice-0074-design.md section 3"
 kind = "tooling"
 acceptance = [
-  "In `xtask/tests/schema.rs` (tests 6 and 7 need the spec, with the same SKIPPED rule as LIB-TOOL-004): `lib_tool_023_the_sample_model_gives_the_sample_schema`: `generate(&parse(SAMPLE_MODEL)?)? == SAMPLE_SCHEMA`, byte for byte, with the design brief's `SAMPLE_MODEL` and `SAMPLE_SCHEMA`.",
+  "In `xtask/tests/schema.rs` (the hash, package name and schema file tests need the spec, with the same SKIPPED rule as LIB-TOOL-004): `lib_tool_023_the_sample_model_gives_the_sample_schema`: `generate(&parse(SAMPLE_MODEL)?)? == SAMPLE_SCHEMA`, byte for byte, with the design brief's `SAMPLE_MODEL` and `SAMPLE_SCHEMA`.",
   "`lib_tool_023_generation_is_deterministic_text`: two calls are equal; LF only; no tab; no trailing space; one final newline; the four header lines exactly.",
   "`lib_tool_023_a_composition_is_typed_by_its_one_candidate_or_by_a_candidate_type`: `tag` is `sacm:Tag`, `item` is `sacm:Item.candidates`, and the output contains no `<xsd:element ref=\"sacm:` (rule 4f's child-element form is never generated).",
   "`lib_tool_023_a_candidate_type_merges_properties_of_one_name`: in `Item.candidates`, `item` has the composition element and an `IDREF` attribute, and `next` is `IDREFS`.",
+  "`lib_tool_023_package_names_use_the_property_form_on_all_four_roots` checks the generated name type, strict read and write of a direct name, and the diagnostic and strict write refusal for a nested class element (ADR 0043 S4).",
   "`lib_tool_023_conflicting_properties_in_a_candidate_type_are_an_error`: two candidates declaring `x` as Data and as Enumeration give `schema: property x of <T>.candidates is declared as <kind> and <kind>`.",
   "`lib_tool_023_the_schema_of_the_pinned_model_has_the_pinned_hash`: `sha256_hex(generate(&load(dir)?.corrected()?)?) == GENERATED_SHA256` (`2dde06a5d97d8c855873092b5a0d37bb8be79ea738412673d55fce56637792cc`, 2,589 lines, 145,742 bytes); exactly 62 `<xsd:complexType name=`; the eight candidate type names.",
   "`lib_tool_023_cmd_schema_writes_the_schema_and_the_xmi_xsd_copy`: in a temporary out dir, both report lines (`wrote <DIR>/SACM-2.3.xsd (54 classes, 1 enumeration, 8 candidate types)`, `wrote <DIR>/XMI.xsd`); the `XMI.xsd` hash equals its pin.",
@@ -8991,6 +8994,7 @@ tests = [
   "xtask/tests/schema.rs::lib_tool_023_a_candidate_type_merges_properties_of_one_name",
   "xtask/tests/schema.rs::lib_tool_023_conflicting_properties_in_a_candidate_type_are_an_error",
   "xtask/tests/schema.rs::lib_tool_023_the_schema_of_the_pinned_model_has_the_pinned_hash",
+  "xtask/tests/schema.rs::lib_tool_023_package_names_use_the_property_form_on_all_four_roots",
   "xtask/tests/schema.rs::lib_tool_023_cmd_schema_writes_the_schema_and_the_xmi_xsd_copy",
   "xtask/tests/schema.rs::lib_tool_023_cmd_schema_names_fetch_spec_when_the_model_is_missing_or_changed",
   "xtask/tests/schema.rs::lib_tool_023_judge_reads_xmllint_exit_codes",
