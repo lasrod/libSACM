@@ -1498,6 +1498,10 @@ mod tests {
     /// deadline: a scan that stops advancing fails the test quickly instead
     /// of hanging it (LIB-QA-012).
     fn check(text: &str) -> Result<(), ReadError> {
+        check_with_deadline(text, 5)
+    }
+
+    fn check_with_deadline(text: &str, seconds: u64) -> Result<(), ReadError> {
         use std::sync::mpsc::{RecvTimeoutError, channel};
 
         let (sender, receiver) = channel();
@@ -1506,13 +1510,16 @@ mod tests {
             // The receiver is gone only after a timeout, which already panics.
             let _ = sender.send(check_unrepaired(&owned).map_err(|found| found.refusal(&owned)));
         });
-        match receiver.recv_timeout(std::time::Duration::from_secs(5)) {
+        match receiver.recv_timeout(std::time::Duration::from_secs(seconds)) {
             Ok(result) => result,
             Err(RecvTimeoutError::Timeout) => {
-                panic!("check_unrepaired did not return within 5 s on {text:?}")
+                panic!(
+                    "check_unrepaired did not return within {seconds} s on {} bytes",
+                    text.len()
+                )
             }
             Err(RecvTimeoutError::Disconnected) => {
-                panic!("check_unrepaired panicked on {text:?}")
+                panic!("check_unrepaired panicked on {} bytes", text.len())
             }
         }
     }
@@ -1849,9 +1856,17 @@ mod tests {
         ] {
             assert_eq!(at(input), Ok(()), "{input:?}");
         }
-        // Each declaration is looked up in constant time: a tag of 300,000
-        // declarations and a repeat of the first is refused within the
-        // deadline of `check`.
+    }
+
+    #[test]
+    fn check_unrepaired_refuses_a_repeated_namespace_declaration_after_300000() {
+        // The parallel suite needs headroom for scheduling delays. CI also
+        // measures the scan alone with the original five-second deadline.
+        let seconds = if std::env::var_os("SACM_ISOLATED_NAMESPACE_SCAN").is_some() {
+            5
+        } else {
+            30
+        };
         let mut text = String::from("<r");
         text.extend((0..300_000).map(|k| format!(" xmlns:p{k}='u'")));
         text.push_str(" xmlns:p0='u'/>");
@@ -1861,7 +1876,7 @@ mod tests {
             .and_then(|column| SourceLocation::at(1, column));
         assert!(repeat.is_some(), "the repeat is in the text");
         assert_eq!(
-            at(&text),
+            check_with_deadline(&text, seconds).map_err(|error| error.location()),
             Err(repeat),
             "a repeat after 300,000 declarations"
         );
