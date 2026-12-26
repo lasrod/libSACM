@@ -32,11 +32,17 @@ The other three points say the same of their own unit:
 
 ## What the claim means
 
+All four claims use [libSACM's interpretation of the XML Schema rules](#the-sacm-xml-schema).
+XMI §2.2.1 requires equivalent schemas to accept and reject the same documents. The
+[package name examples](../adr/0043-the-sacm-xml-schema.md#two-forms-of-a-package-name)
+show where the interpretations differ. Equivalence to an OMG schema remains unconfirmed.
+
 For each claimed point, with the unit's package (or its interface or binding) as root:
 
 - **Import.** A strict read reads without loss every document that is valid against the
   SACM XML Schema, except as the limits below say.
-- **Export.** A strict write gives a document that is valid against the SACM XML Schema.
+- **Export.** A strict write targets the generated schema. It can carry forward invalid
+  XMI metadata as described [below](#limits-of-the-claim).
 - **Round trip.** Read, write, read gives an equal document, and writing the same document
   always gives the same bytes.
 - **Constraints.** `validate` reports the constraints of the governing clauses as
@@ -51,35 +57,59 @@ values ([ADR 0043](../adr/0043-the-sacm-xml-schema.md)). It is generated, not di
 It differs from a literal application of the rules in these ways, each needed because the
 standard leaves a gap:
 
-- **Namespace.** The model names none. The schema uses
-  `http://www.omg.org/spec/SACM/20220301`, a project choice (D-NS-PIN).
+- **Namespace.** XMI §7.8.1 uses the package URI or the `org.omg.xmi.nsURI` tag.
+  The model supplies neither. The schema uses `http://www.omg.org/spec/SACM/20220301`,
+  a project choice (D-NS-PIN).
 - **Five model corrections,** where the model and the specification text disagree and the
   text is followed:
   - unnamed Base properties take their association's name;
   - `ArtifactAssertedRelationship` is `ArtifactAssetRelationship`, an ArtifactAsset;
-  - an Event's `occurece` is `date`;
-  - a Resource has `location`;
+  - an Event uses `date` (§12.9), spelled `occurece` in the model and `occurence` in
+    Figure 12.1;
+  - a Resource has a `location` composition (§12.10). The text gives no bounds.
+    libSACM allows zero or one location, with translations inside its MultiLangString;
   - `ArgumentationElement` is abstract.
-- **Contained objects, by rule 4f.** It declares a contained object whose class has
-  subclasses as a wrapper around an element named after the class. The document rules name
-  it after its property (rule 2a), so that schema would reject every XMI document.
+- **Contained objects, by rule 4f.** The choice of class elements illustrated in XMI
+  §7.8.6 wraps a class element inside the property. It rejects a direct property such
+  as `<name lang="en" content="P"/>` (document rule 2a).
 - **Contained objects, as generated.** The schema instead accepts, under the property's
   name, the attributes and children of any class the property admits.
-- **Associations** (rule 7) get no elements: the model does not name their ends.
+- **Associations** have no standalone elements (rule 7). Each lacks a name for at
+  least one end. The schema declares the class-owned properties.
 - **Extensions.** Every class admits both `xmi:Extension` (§7.8.3) and `xmi:extension`
   (rule 4c), as XMI.xsd declares both.
 - **XMI metadata.** XMI.xsd is imported unmodified (see the limits below).
 
 ## How it is checked
 
-- CI generates the schema and validates, with xmllint, every strict golden file and every
-  strict output the `sacm` tool writes from the test fixtures and the corpus
-  (LIB-TOOL-023).
+- CI checks each fixture and corpus file against its expected strict output or refusal.
+  It validates every strict golden file and every required output from that run against
+  the generated schema with xmllint (LIB-TOOL-023).
 - Four unit documents, one per point, hold every concrete class and every property of the
   point's packages (the Assurance Case one, of the whole model), read and validate with no
   diagnostic, and are their own strict output (SACM23-CP-001 to -004).
 - A test compares the model, class by class and property by property, with the library
   (LIB-TOOL-004).
+
+### A 2.3 baseline for migration
+
+The [golden files](../../crates/sacm/tests/data/sacm23/xmi/golden/) include
+`migration-source.golden.sacm.xmi`, a hand-written pump shutdown case.
+It combines features used in Assurance Forge files.
+
+The published claim cites the backup claim, which still needs support.
+Redirecting the citation to the primary claim would pass schema validation.
+The [test](../../crates/sacm/tests/compliance_points.rs) checks the target directly.
+
+Run `cargo test -p sacm --test compliance_points migration_source` to check the case.
+
+A future conversion test should reopen the case and check the same facts, including
+the direction of the inference, the claim about the evidence, the review tag and
+both report paths. The converter should flag any loss before saving.
+
+[SACM 2.4 Beta 1, Annex G](https://www.omg.org/spec/SACM/2.4/Beta1/PDF#page=160)
+outlines changes to the model. The fixture uses 2.3 throughout. Support for reading
+2.4 remains [planned](../roadmap.md).
 
 ## Limits of the claim
 

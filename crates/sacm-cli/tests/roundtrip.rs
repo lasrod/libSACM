@@ -362,3 +362,60 @@ fn lib_cli_003_strict_changes_neither_the_exit_code_nor_the_output() {
         );
     }
 }
+
+/// The schema job supplies the generated XSD. Other jobs still exercise
+/// strict round trips and check that the exporter keeps its namespace.
+#[test]
+fn lib_cli_003_metadata_round_trips_even_when_xmi_xsd_rejects_the_exporter() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../sacm/tests/data/sacm23/xmi");
+    for (file, exporter, schema_valid) in [
+        (
+            "xmi-metadata-valid.sacm.xmi",
+            "<xmi:exporter>Tool</xmi:exporter>",
+            false,
+        ),
+        (
+            "xmi-metadata-schema-valid.sacm.xmi",
+            "<exporter>Tool</exporter>",
+            true,
+        ),
+    ] {
+        let input = dir.join(file);
+        let output = out_path("metadata", file);
+        let run = roundtrip(&["--strict", as_arg(&input), "-o", as_arg(&output)]);
+        assert_eq!(run.code, Some(0), "{ROW}: {file}: {}", run.stderr);
+        assert!(run.stdout.ends_with(": round trip ok\n"));
+        assert_eq!(run.stderr, "", "{ROW}: {file}");
+        assert!(fs::read_to_string(&output).unwrap().contains(exporter));
+
+        if let Some(schema) = std::env::var_os("SACM_TEST_XSD") {
+            let lint = Command::new("xmllint")
+                .args(["--noout", "--nonet", "--schema"])
+                .arg(schema)
+                .arg(&output)
+                .output()
+                .expect("SACM_TEST_XSD requires xmllint");
+            let errors = String::from_utf8_lossy(&lint.stderr);
+            if schema_valid {
+                assert!(lint.status.success(), "{ROW}: {file}: {errors}");
+            } else {
+                assert!(
+                    matches!(lint.status.code(), Some(3 | 4)),
+                    "{ROW}: {file}: {errors}"
+                );
+                assert!(
+                    errors.contains("{http://www.omg.org/spec/XMI/20131001}exporter"),
+                    "{ROW}: {file}: {errors}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn lib_cli_003_help_distinguishes_semantic_comparison_from_xsd_validation() {
+    let help = roundtrip(&["--help"]);
+    assert_eq!(help.code, Some(0));
+    assert!(help.stdout.contains("SACM content"));
+    assert!(help.stdout.contains("does not run XML Schema validation"));
+}

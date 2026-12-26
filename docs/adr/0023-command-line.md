@@ -69,8 +69,14 @@
 
 ## Amendment 1 (the maintainer, 2026-11-16; LIB-CLI-002, slice 0054)
 
-`sacm validate` is a conformance check, so it reads strictly by default (D-STRICT:
-tolerant acceptance is never presented as conformance).
+`sacm validate` checks the SACM model and reads strictly by default (D-STRICT).
+The human summary and JSON format 1 report the read and model diagnostics.
+Neither `validate` nor `roundtrip` runs an XSD validator.
+
+Keep XSD validation as a separate opt-in step. The caller can choose the schema
+and check the input, the serialized output or both. This keeps the CLI independent
+of an external validator and preserves XMI metadata as read, including the
+`xmi:exporter` case in [ADR 0043 S7](0043-the-sacm-xml-schema.md).
 
 - **Flags.** `--tolerant` reads in tolerant mode. `--strict` stays and names the default.
   Giving both is a usage error.
@@ -102,8 +108,8 @@ when that would lose content (ADR 0044).
 - **Exit codes.** 0 converted; 1 refused, reloaded with an Error, or different, with `<OUT>`
   neither created nor changed; 2 for an unreadable or refused input, an unwritable output or
   invalid arguments, on stderr in `roundtrip`'s form.
-- **Flags.** `-o` is required. There is no `--strict` and no `--format`. `convert` never
-  reports conformance; that is `validate`'s job.
+- **Flags.** `-o` is required. There is no `--strict` and no `--format`. Use
+  `validate` for the model diagnostics.
 - **Kept content** that SACM 2.3 lacks is refused, not discarded. A later explicit discard
   (LIB-EDIT-016, deferred) can add an opt-in flag without a break (the maintainer,
   2026-11-23).

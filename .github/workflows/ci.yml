@@ -310,19 +310,11 @@ jobs:
       - run: cargo xtask fetch-spec
       - run: cargo xtask fetch-corpus
       - run: cargo build -p sacm-cli
-      - name: Strict outputs (tolerant read, strict save) of every fixture and corpus file
-        run: |
-          set -u
-          mkdir -p target/schema/outputs
-          made=0
-          while IFS= read -r f; do
-            out="target/schema/outputs/$(printf '%s' "$f" | sed -e 's#^crates/sacm/tests/data/sacm23/##' -e 's#^third_party/##' -e 's#/#__#g')"
-            rc=0; target/debug/sacm roundtrip "$f" -o "$out" >/dev/null 2>&1 || rc=$?
-            case "$rc" in 0|1|2) ;; *) echo "sacm roundtrip crashed on $f (exit $rc)"; exit 1 ;; esac
-            if [ -f "$out" ]; then made=$((made+1)); else echo "no strict output (exit $rc): $f"; fi
-          done < <( { find crates/sacm/tests/data/sacm23 crates/sacm/tests/data/compat -type f -name '*.xmi'; find third_party/corpus -type f; } | LC_ALL=C sort )
-          echo "strict outputs written: $made"
       - run: cargo xtask schema validate
+      - name: Check CLI results and XSD verdicts for both XMI metadata forms
+        env:
+          SACM_TEST_XSD: ${{ github.workspace }}/target/schema/SACM-2.3.xsd
+        run: cargo test -p sacm-cli --test validate --test roundtrip metadata_
       - run: cargo test -p xtask --test metamodel --test schema --test compliance
 
   # LIB-QA-006 (ADR 0046 D4): sacm's public API, with the `serde` feature only, against the

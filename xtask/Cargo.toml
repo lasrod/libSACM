@@ -24,9 +24,7 @@ serde_json = "1.0.128"
 sha2 = "0.11"
 toml = "1.2"
 
-[dev-dependencies]
-# The corpus test reads real SACM files through the library's public API
-# (LIB-COMPAT-015); a workspace path crate, not a third-party dependency.
+# Check typed read and write refusal codes in the schema job (LIB-TOOL-023).
 sacm.workspace = true
 
 [lints]
