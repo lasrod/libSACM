@@ -8964,7 +8964,7 @@ id = "LIB-TOOL-023"
 area = "TOOL"
 milestone = "M6"
 title = "The SACM XML Schema is generated and strict output is validated against it"
-requirement = "`cargo xtask schema [--out DIR]` generates `DIR/SACM-2.3.xsd` (default `target/schema`, git-ignored, never committed) from the pinned ptc/22-03-13 by the XMI 2.5.1 clause 8 rules with the default tag values, in the pinned namespace, with the five recorded model corrections, with rule 4f's candidate list replaced by a candidate type and rule 7 not applied (ADR 0043), and copies the pinned XMI.xsd beside it. Its output is deterministic; its SHA-256 is pinned. `cargo xtask schema validate [--out DIR]` then runs `xmllint --noout --nonet --schema` on every strict golden file and every file in `DIR/outputs`, and fails unless each is valid or is a listed file that fails in XMI metadata only. CI's `SACM XML Schema` job produces the outputs with `sacm roundtrip` from every fixture and corpus file and runs the check, on Linux only; it is a required check and not part of the local gate."
+requirement = "`cargo xtask schema [--out DIR]` generates `DIR/SACM-2.3.xsd` (default `target/schema`, git-ignored, never committed) from the pinned ptc/22-03-13 by the XMI 2.5.1 clause 8 rules with the default tag values, in the pinned namespace, with the five recorded model corrections, with rule 4f's candidate list replaced by a candidate type and rule 7 not applied (ADR 0043), and copies the pinned XMI.xsd beside it. Its output is deterministic; its SHA-256 is pinned. `cargo xtask schema validate [--out DIR]` runs `sacm roundtrip` for every XMI fixture and corpus file. Each path must have one reviewed expectation. A refusal requires the expected stage and code, a matching CLI report and no output. Success requires a fresh output. The check runs `xmllint --noout --nonet --schema` on every strict golden file and every required output, allowing only the two exact S7 input paths to fail in XMI metadata alone. The required Linux CI job `SACM XML Schema` runs this check separately from the local gate."
 source = "formal/23-05-08 §2.2-2.5; XMI 2.5.1 §2.2.1, §7.2, §7.8, §7.11.1, clause 8, §9.5.2 rule 2a; M6 decisions Q1 (the maintainer, 2026-11-19); Q-A and Q-B of the slice 0074 design (the maintainer, 2026-11-22); ADR 0043; OMG's SACM 2.3 page lists no XML Schema (2026-11-21); design brief target/slice-0074-design.md section 3"
 kind = "tooling"
 acceptance = [
@@ -8979,11 +8979,20 @@ acceptance = [
   "`lib_tool_023_judge_reads_xmllint_exit_codes`: 0 is `Valid`; 3 with two validity lines is `Invalid` with both; 1 and `None` are `Err`.",
   "`lib_tool_023_a_metadata_only_file_must_fail_and_only_on_xmi_elements`: the three cases of `judge` for a listed name (valid is an error naming the list, XMI-namespace errors only is `MetadataOnly`, any other error is `Invalid`), and an unlisted name with the same stderr is `Invalid`.",
   "`lib_tool_023_validate_checks_goldens_then_outputs_in_name_order`: in a temporary root with a fake `lint`, the report text is exact, ending `schema: <G> golden files and <O> outputs checked: <V> valid, <M> invalid in XMI metadata only`.",
-  "`lib_tool_023_validate_fails_on_an_invalid_file_on_too_few_outputs_and_without_goldens`: the three error texts; every file is still checked.",
+  "`lib_tool_023_validate_fails_on_an_invalid_file_and_without_goldens`: check every file and report invalid documents or missing goldens.",
+  "`lib_tool_023_a_missing_required_output_names_its_input_even_above_the_old_minimum`: a missing output names its input even with more outputs than goldens, and an unrelated extra file fails too.",
+  "`lib_tool_023_inventory_rejects_missing_extra_duplicate_and_unknown_expectations`: require one reviewed outcome per discovered input and exactly the S7 exceptions.",
+  "`lib_tool_023_only_the_expected_refusal_can_replace_an_output`: reject I/O failures, crashes, unexpected success and output after refusal.",
+  "`lib_tool_023_save_refusal_requires_the_expected_code_and_report`: reject a different refusal code or a semantic difference with the same exit status.",
+  "`lib_tool_023_a_previous_run_cannot_supply_a_missing_output`: ignore stale outputs and fail on an unsuccessful command even if it writes a file.",
+  "`lib_tool_023_rejects_linked_inputs_and_output_ancestors`: reject links at the manifest, fixture roots, and their descendants and in output paths.",
+  "`lib_tool_023_conversions_require_fixture_paths_and_unique_output_names`: reject invalid paths and colliding output names before invoking the CLI.",
+  "`lib_tool_023_validation_uses_the_cli_beside_xtask_and_single_path_arguments`: use the CLI beside xtask even with XTASK_ROOT, pass unusual paths intact and reject linked executables and schema destinations.",
+  "`lib_tool_023_refusal_check_enforces_the_input_limit`: check a file at the read limit and reject one byte over it.",
   "`xtask/tests/run.rs::lib_tool_023_run_dispatches_schema_and_the_usage_lists_it`: `[\"schema\"]`, `[\"schema\",\"--out\",d]`, `[\"schema\",\"validate\"]`, `[\"schema\",\"validate\",\"--out\",d]`; the two usage entries.",
   "The fixture `crates/sacm/tests/data/sacm23/xmi/xmi-metadata-schema-valid.sacm.xmi` (lowercase `xmi:documentation` with unqualified children) has a strict output that is `ok`. On the PR, the `SACM XML Schema` job's log shows every golden and output checked, and only the two `METADATA_ONLY` files and their strict outputs reported `metadata`.",
 ]
-code = ["xtask/src/schema.rs", "xtask/src/lib.rs", "xtask/Cargo.toml", ".github/workflows/ci.yml", "docs/adr/0043-the-sacm-xml-schema.md"]
+code = ["xtask/src/schema.rs", "xtask/src/schema/fixtures.rs", "xtask/schema-expectations.toml", "xtask/src/lib.rs", "xtask/Cargo.toml", ".github/workflows/ci.yml", "docs/adr/0043-the-sacm-xml-schema.md"]
 tests = [
   "xtask/tests/schema.rs::lib_tool_023_the_sample_model_gives_the_sample_schema",
   "xtask/tests/schema.rs::lib_tool_023_generation_is_deterministic_text",
@@ -8996,7 +9005,16 @@ tests = [
   "xtask/tests/schema.rs::lib_tool_023_judge_reads_xmllint_exit_codes",
   "xtask/tests/schema.rs::lib_tool_023_a_metadata_only_file_must_fail_and_only_on_xmi_elements",
   "xtask/tests/schema.rs::lib_tool_023_validate_checks_goldens_then_outputs_in_name_order",
-  "xtask/tests/schema.rs::lib_tool_023_validate_fails_on_an_invalid_file_on_too_few_outputs_and_without_goldens",
+  "xtask/tests/schema.rs::lib_tool_023_validate_fails_on_an_invalid_file_and_without_goldens",
+  "xtask/tests/schema.rs::lib_tool_023_a_missing_required_output_names_its_input_even_above_the_old_minimum",
+  "xtask/tests/schema.rs::lib_tool_023_inventory_rejects_missing_extra_duplicate_and_unknown_expectations",
+  "xtask/tests/schema.rs::lib_tool_023_only_the_expected_refusal_can_replace_an_output",
+  "xtask/tests/schema.rs::lib_tool_023_save_refusal_requires_the_expected_code_and_report",
+  "xtask/tests/schema.rs::lib_tool_023_a_previous_run_cannot_supply_a_missing_output",
+  "xtask/tests/schema.rs::lib_tool_023_rejects_linked_inputs_and_output_ancestors",
+  "xtask/tests/schema.rs::lib_tool_023_conversions_require_fixture_paths_and_unique_output_names",
+  "xtask/tests/schema.rs::lib_tool_023_validation_uses_the_cli_beside_xtask_and_single_path_arguments",
+  "xtask/tests/schema.rs::lib_tool_023_refusal_check_enforces_the_input_limit",
   "xtask/tests/run.rs::lib_tool_023_run_dispatches_schema_and_the_usage_lists_it",
   "xtask/tests/schema.rs::lib_tool_023_generate_refuses_a_name_that_is_not_an_xml_name",
   "xtask/tests/schema.rs::lib_tool_023_generate_refuses_a_model_it_cannot_write",

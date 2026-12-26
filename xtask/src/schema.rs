@@ -11,11 +11,9 @@
 //! corrected model, with a copy of the pinned XMI.xsd beside it. It is never
 //! committed or distributed: only its SHA-256, [`GENERATED_SHA256`], is.
 //!
-//! [`cmd_validate`] then runs `xmllint --schema` on every strict golden file
-//! and on every strict output in `<DIR>/outputs`, which CI's `SACM XML Schema`
-//! job writes with `sacm roundtrip`. [`judge`] reads one xmllint run, and
-//! [`validate_with`] takes the lint as a parameter, so both can be exercised
-//! without xmllint.
+//! [`cmd_validate`] runs `sacm roundtrip` on each reviewed fixture and corpus
+//! file. [`validate_with`] checks the exact set of fresh outputs and lints
+//! them and the strict golden files. [`judge`] reads one xmllint run.
 //!
 //! ```
 //! use xtask::metamodel::parse;
@@ -32,6 +30,8 @@
 //! assert!(schema.contains(r#"  <xsd:element name="Tag" type="sacm:Tag"/>"#));
 //! # Ok::<(), String>(())
 //! ```
+
+pub mod fixtures;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -67,13 +67,11 @@ pub const GOLDEN_DIR: &str = "crates/sacm/tests/data/sacm23/xmi/golden";
 pub const GENERATED_SHA256: &str =
     "2dde06a5d97d8c855873092b5a0d37bb8be79ea738412673d55fce56637792cc";
 
-/// The fixtures whose XMI metadata is not valid against XMI.xsd and is
-/// written back as read (ADR 0043 S7). A file whose name is one of these, or
-/// ends with `__` and one of these (its strict output), may fail validation,
-/// but only on XMI-namespace elements; see [`judge`].
+/// Exact repository-relative inputs covered by ADR 0043 S7. The golden
+/// file is checked both as written and after its strict round trip.
 pub const METADATA_ONLY: &[&str] = &[
-    "xmi-metadata-valid.sacm.xmi",
-    "xmi-metadata.golden.sacm.xmi",
+    "crates/sacm/tests/data/sacm23/xmi/xmi-metadata-valid.sacm.xmi",
+    "crates/sacm/tests/data/sacm23/xmi/golden/xmi-metadata.golden.sacm.xmi",
 ];
 
 /// The pinned XMI.xsd, as `cargo xtask fetch-spec` names it.
@@ -540,7 +538,7 @@ pub enum Verdict {
     Invalid(Vec<String>),
 }
 
-/// Reads the xmllint run `lint` on the file named `file_name`.
+/// Reads `lint` for the repository-relative source path `file_name`.
 ///
 /// - Exit status 0 is [`Verdict::Valid`], except for a [`METADATA_ONLY`]
 ///   file, which must fail: then the list entry is stale.
@@ -565,9 +563,7 @@ pub enum Verdict {
 /// `xmllint failed on <file> (exit <status>): <first stderr line>` for any
 /// other status, no status, or status 3 or 4 without a validity error.
 pub fn judge(file_name: &str, lint: &Lint) -> Result<Verdict, String> {
-    let listed = METADATA_ONLY
-        .iter()
-        .any(|m| file_name == *m || file_name.ends_with(&format!("__{m}")));
+    let listed = METADATA_ONLY.contains(&file_name);
     match lint.status {
         Some(0) if listed => Err(format!(
             "{file_name} is listed in METADATA_ONLY but is valid; remove it from the list"
@@ -602,7 +598,7 @@ fn lint_failure(file_name: &str, lint: &Lint) -> String {
 }
 
 /// Checks every strict golden file in `root/GOLDEN_DIR` and then every file
-/// in `out_dir/outputs`, each set in byte order of file name, by calling
+/// in this run’s `outputs_dir`, each set in byte order of file name, by calling
 /// `lint(out_dir/SACM-2.3.xsd, file)` and [`judge`] on each.
 ///
 /// Writes one line per file, `ok golden/<name>`, `ok outputs/<name>` or
@@ -615,39 +611,50 @@ fn lint_failure(file_name: &str, lint: &Lint) -> String {
 /// Every file is checked first. Then the error holds every problem, one per
 /// line: `<N> of <T> files are not valid against the SACM XML Schema`
 /// followed by `<label>: <xmllint line>` for each error; each error of
-/// [`judge`]; `no golden files in <GOLDEN_DIR>`; and
-/// `fewer outputs (<O>) than golden files (<G>) in <out_dir>/outputs; run the strict-output step first`,
-/// so the check cannot pass on missing outputs. A `lint` error (xmllint
+/// [`judge`], missing golden files or any difference from `required`
+/// (output name to input path). A lint error (xmllint
 /// cannot run), a directory that cannot be read, or a failed write to `out`
 /// stops the check at once.
 pub fn validate_with(
     root: &Path,
     out_dir: &Path,
+    outputs_dir: &Path,
+    required: &BTreeMap<String, String>,
     lint: &mut dyn FnMut(&Path, &Path) -> Result<Lint, String>,
     out: &mut dyn Write,
 ) -> Result<(), String> {
     let goldens = files_in(&root.join(GOLDEN_DIR), |name| {
         name.ends_with(".golden.sacm.xmi")
     })?;
-    let outputs_dir = out_dir.join(OUTPUTS_DIR);
-    let outputs = files_in(&outputs_dir, |_| true)?;
+    let outputs = files_in(outputs_dir, |_| true)?;
     let schema = out_dir.join(SCHEMA_FILE);
 
     let (mut valid, mut metadata) = (0_usize, 0_usize);
     let mut invalid: Vec<String> = Vec::new();
     let mut invalid_files = 0_usize;
     let mut problems: Vec<String> = Vec::new();
-    let files = goldens
+    let mut missing = required.clone();
+    let mut files: Vec<_> = goldens
         .iter()
-        .map(|(name, path)| (format!("golden/{name}"), name, path))
-        .chain(
-            outputs
-                .iter()
-                .map(|(name, path)| (format!("outputs/{name}"), name, path)),
-        );
-    for (label, name, path) in files {
+        .map(|(name, path)| {
+            (
+                format!("golden/{name}"),
+                format!("{GOLDEN_DIR}/{name}"),
+                path,
+            )
+        })
+        .collect();
+    for (name, path) in &outputs {
+        if let Some(input) = missing.remove(name) {
+            files.push((format!("outputs/{name}"), input, path));
+        } else {
+            problems.push(format!("unexpected strict output {name}"));
+        }
+    }
+    let checked = files.len();
+    for (label, input, path) in files {
         let result = lint(&schema, path)?;
-        let report = match judge(name, &result) {
+        let report = match judge(&input, &result) {
             Ok(Verdict::Valid) => {
                 valid += 1;
                 format!("ok {label}")
@@ -672,22 +679,19 @@ pub fn validate_with(
     let mut errors = Vec::new();
     if invalid_files > 0 {
         errors.push(format!(
-            "{invalid_files} of {} files are not valid against the SACM XML Schema",
-            goldens.len() + outputs.len()
+            "{invalid_files} of {checked} files are not valid against the SACM XML Schema"
         ));
         errors.append(&mut invalid);
     }
     errors.append(&mut problems);
     if goldens.is_empty() {
         errors.push(format!("no golden files in {GOLDEN_DIR}"));
-    } else if outputs.len() < goldens.len() {
-        errors.push(format!(
-            "fewer outputs ({}) than golden files ({}) in {}; run the strict-output step first",
-            outputs.len(),
-            goldens.len(),
-            outputs_dir.display()
-        ));
     }
+    errors.extend(
+        missing
+            .values()
+            .map(|name| format!("missing strict output for {name}")),
+    );
     if !errors.is_empty() {
         return Err(errors.join("\n"));
     }
@@ -712,9 +716,18 @@ fn files_in(dir: &Path, keep: impl Fn(&str) -> bool) -> Result<Vec<(String, Path
     let mut files = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| format!("read {}: {e}", dir.display()))?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let path = dir.join(&name);
-        if path.is_file() && keep(&name) {
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| format!("non-UTF-8 name in {}", dir.display()))?;
+        if keep(&name) {
+            let path = entry.path();
+            let kind = entry
+                .file_type()
+                .map_err(|e| format!("read {}: {e}", path.display()))?;
+            if !kind.is_file() {
+                return Err(format!("expected a regular file: {}", path.display()));
+            }
             files.push((name, path));
         }
     }
@@ -750,12 +763,18 @@ fn spawn_error(error: std::io::Error) -> String {
 
 /// `cargo xtask schema validate [--out DIR]`: [`cmd_schema`], then the first
 /// line of `xmllint --version` as xmllint writes it (it names the tool and
-/// the libxml2 version), then [`validate_with`] with [`xmllint`].
+/// the libxml2 version), then run the reviewed conversions with `sacm`
+/// beside this binary and check their outputs with [`validate_with`] and [`xmllint`].
+/// The caller controls the checkout and output tree throughout the run.
 ///
 /// # Errors
 ///
-/// As [`cmd_schema`] and [`validate_with`], and when xmllint cannot be run.
+/// As [`cmd_schema`], [`fixtures::inventory`], [`fixtures::produce_with`] and
+/// [`validate_with`], and when xmllint cannot be run.
 pub fn cmd_validate(root: &Path, out_dir: &Path, out: &mut dyn Write) -> Result<(), String> {
+    for file in [SCHEMA_FILE, XMI_SCHEMA_FILE] {
+        fixtures::checked_path(root, &out_dir.join(file))?;
+    }
     cmd_schema(root, out_dir, out)?;
     let version = Command::new("xmllint")
         .arg("--version")
@@ -768,5 +787,32 @@ pub fn cmd_validate(root: &Path, out_dir: &Path, out: &mut dyn Write) -> Result<
     };
     let text = String::from_utf8_lossy(&text);
     writeln!(out, "{}", text.lines().next().unwrap_or("").trim_end()).map_err(output_error)?;
-    validate_with(root, out_dir, &mut xmllint, out)
+    let cases = fixtures::inventory(root)?;
+    // XTASK_ROOT selects data, never a program. Use the same Cargo target
+    // directory and profile as this xtask, including shared target dirs.
+    let cli = std::env::current_exe()
+        .map_err(|e| format!("locate xtask: {e}"))?
+        .with_file_name(format!("sacm{}", std::env::consts::EXE_SUFFIX));
+    let metadata = fs::symlink_metadata(&cli).map_err(|e| {
+        format!(
+            "locate {}: {e}; run `cargo build -p sacm-cli`",
+            cli.display()
+        )
+    })?;
+    if !metadata.is_file() {
+        return Err(format!(
+            "expected a regular sacm executable: {}",
+            cli.display()
+        ));
+    }
+    let mut convert = |name: &str, path: &Path| {
+        Command::new(&cli)
+            .current_dir(root)
+            .args(["roundtrip", name, "-o"])
+            .arg(path)
+            .output()
+    };
+    let (outputs, required) =
+        fixtures::produce_with(root, &out_dir.join(OUTPUTS_DIR), &cases, &mut convert, out)?;
+    validate_with(root, out_dir, &outputs, &required, &mut xmllint, out)
 }
