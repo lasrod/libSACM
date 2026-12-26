@@ -26,13 +26,18 @@ All notable changes to this project are documented here. The format follows
   could give a preserved element another namespace. To read such a file, rename or remove the
   attribute [LIB-SEC-032].
 
+## [0.7.4] - 2026-12-26
+
 ### Changed
 
 - An input with two XML errors usually reports the earlier one. Before, an error the XML
   parser finds hid an earlier one that only `sacm` checks for. The `xmi::read` docs give the
   exact order [LIB-SEC-005, LIB-SEC-008].
-- `Cargo.lock` now holds roxmltree 0.21.3, so `cargo install sacm-cli --locked` uses it. An
-  install without `--locked` may already use it [LIB-SEC-005].
+- `Cargo.lock` now holds roxmltree 0.21.3, so `cargo install sacm-cli --locked` uses it. Known
+  issue: with 0.21.3, a start tag with an attribute named `p:xmlns` beside `xmlns`, or beside
+  another such attribute, is refused as malformed, though it is valid XML. With 0.21.2 it is
+  read, but the attribute is lost without a diagnostic, as a single `p:xmlns` is with both
+  versions. An install without `--locked` may already use 0.21.3 [LIB-SEC-032].
 
 ### Fixed
 
