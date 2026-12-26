@@ -17,8 +17,8 @@ sacm 0.7.4 (SACM 2.3)
 | Command | What it does |
 |---|---|
 | `sacm version` | Prints the tool version and the SACM revision. |
-| `sacm validate <file> [--strict \| --tolerant] [--format human\|json]` | Checks that a file conforms to SACM 2.3. |
-| `sacm roundtrip <file> [--strict] [-o <out>]` | Checks that a file survives a strict save and reload unchanged. |
+| `sacm validate <file> [--strict \| --tolerant] [--format human\|json]` | Checks the SACM 2.3 model and reports read and validation diagnostics. |
+| `sacm roundtrip <file> [--strict] [-o <out>]` | Checks that a strict save and reload preserve the SACM content. |
 | `sacm convert <in> -o <out>` | Converts a readable file to strict SACM 2.3, or refuses if that would lose content. |
 
 The CLI reads with the default `Limits` and no subclass declarations; use the library to
@@ -28,6 +28,37 @@ limit.
 File names are printed with every character Rust's `char::escape_debug` escapes, except
 `"`, `'` and `\`, written escaped: controls, format characters, separators other than the
 space, combining marks and unassigned code points.
+
+## Checking XML Schema separately
+
+The CLI does not run XML Schema validation (XSD). Exit 0 from `validate` or
+`roundtrip` can occur even when an XSD validator rejects the file.
+
+For example, the [OMG SACM 2.3 metamodel](https://www.omg.org/spec/SACM/20220301/SACM.xml)
+uses `<xmi:exporter>` inside `<xmi:documentation>`. libSACM preserves that spelling.
+The pinned XMI.xsd expects an unqualified `<exporter>` there. Both forms pass the
+model check and round trip. Only the unqualified form passes this schema check.
+
+To require both checks, use a libSACM source checkout matching your CLI version
+and install `xmllint` (Debian package `libxml2-utils`). From the repository root,
+run the following with your file in place of `case.sacm.xmi`.
+
+```sh
+set -e
+cargo xtask fetch-spec
+cargo xtask schema
+sacm validate --strict case.sacm.xmi
+xmllint --nonet --noout --schema target/schema/SACM-2.3.xsd case.sacm.xmi
+```
+
+Keep the generated schema and its imported `XMI.xsd` together. To check a saved
+file, pass the path written by `roundtrip -o` or `convert -o` to `xmllint`.
+
+The generated XSD reflects
+[libSACM's interpretation of the interchange rules](https://github.com/lasrod/libSACM/blob/main/docs/adr/0043-the-sacm-xml-schema.md).
+
+The repository's `cargo xtask schema validate` checks its own fixtures and allows
+specific metadata exceptions. Use `xmllint` directly to check your file.
 
 ## Exit codes
 
@@ -71,6 +102,10 @@ case.sacm.xmi: invalid (1 error, 0 warnings, 0 info)
 - **Both flags together** are a usage error.
 
 ### JSON output
+
+In format 1, `"result":"valid"` means the strict read succeeded and the read and
+model checks reported no errors. Warnings are allowed. The JSON object contains
+no XSD verdict, even when `"diagnostics":[]` and `"refusal":null`.
 
 `--format json` prints one object on one line:
 
@@ -126,6 +161,9 @@ The contract (ADR 0023):
   same string.
 
 ## `sacm roundtrip`
+
+The comparison is semantic. Formatting and XML comments may change. A successful
+round trip gives no XSD verdict for either file.
 
 It prints `<file>: round trip ok`, or each problem and then
 `<file>: round trip failed: …`.

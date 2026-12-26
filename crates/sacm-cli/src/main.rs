@@ -64,20 +64,26 @@ struct Cli {
 enum Command {
     /// Print the tool version and the SACM revision it implements.
     Version,
-    /// Read a SACM XMI file (strictly by default), validate it and report
-    /// every diagnostic.
+    /// Check the SACM 2.3 model and report read and validation diagnostics.
+    ///
+    /// "valid" means the strict read succeeded and neither reading nor model
+    /// validation reported errors. This command does not run XML Schema
+    /// validation (XSD). XMI metadata can fail XSD validation even when
+    /// the model passes. Use a separate XSD validator to check the file.
     ///
     /// Exits 0 when the check passes (`valid`, or `readable` with
     /// `--tolerant`), 1 when it fails (an Error diagnostic, or a strict
     /// refusal of a file a tolerant read opens), and 2 when the file cannot be
     /// read from disk or neither a strict nor a tolerant read opens it.
     Validate(ValidateArgs),
-    /// Check that a SACM XMI file survives a strict save and reload unchanged.
+    /// Check that a strict save and reload preserve the SACM content.
     ///
     /// Reads the file, writes it in strict mode to memory, reads that back in
-    /// strict mode and compares the two documents. Exits 0 when the round
-    /// trip is faithful, 1 when it is not, and 2 when the file cannot be read,
-    /// or the output cannot be checked or written.
+    /// strict mode and compares the two models. This command does not run
+    /// XML Schema validation (XSD). Formatting and XML comments can change.
+    ///
+    /// Exits 0 for a faithful round trip, 1 for a failed check, and 2 when
+    /// the file cannot be read or the output cannot be checked or written.
     Roundtrip(RoundtripArgs),
     /// Convert a SACM XMI file to strict SACM 2.3, refusing when that would
     /// lose content.
@@ -94,8 +100,8 @@ enum Command {
 struct ValidateArgs {
     /// The SACM XMI file to check.
     file: PathBuf,
-    /// Read in strict mode, the default: SACM 2.3 as specified; a file a
-    /// strict read refuses is invalid.
+    /// Read in strict mode (the default). A file only the tolerant reader
+    /// can open is invalid in this mode.
     #[arg(long)]
     strict: bool,
     /// Read in tolerant mode, which also opens a file a strict read refuses
@@ -107,7 +113,8 @@ struct ValidateArgs {
     /// "readable", never "valid".
     #[arg(long, conflicts_with = "strict")]
     tolerant: bool,
-    /// How to report.
+    /// How to report the model check. JSON "result" has the same scope as
+    /// the human summary.
     #[arg(long, value_enum, default_value_t = Format::Human)]
     format: Format,
 }

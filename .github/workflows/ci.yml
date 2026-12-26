@@ -323,6 +323,10 @@ jobs:
           done < <( { find crates/sacm/tests/data/sacm23 crates/sacm/tests/data/compat -type f -name '*.xmi'; find third_party/corpus -type f; } | LC_ALL=C sort )
           echo "strict outputs written: $made"
       - run: cargo xtask schema validate
+      - name: Check CLI results and XSD verdicts for both XMI metadata forms
+        env:
+          SACM_TEST_XSD: ${{ github.workspace }}/target/schema/SACM-2.3.xsd
+        run: cargo test -p sacm-cli --test validate --test roundtrip metadata_
       - run: cargo test -p xtask --test metamodel --test schema --test compliance
 
   # LIB-QA-006 (ADR 0046 D4): sacm's public API, with the `serde` feature only, against the

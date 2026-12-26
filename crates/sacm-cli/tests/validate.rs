@@ -1036,3 +1036,42 @@ fn lib_api_017_sacm_validate_json_writes_the_codes_of_unsupported_refusals() {
         );
     }
 }
+
+/// XMI.xsd accepts only the second spelling. Both carry the same SACM model.
+#[test]
+fn lib_cli_002_metadata_results_report_the_model_check_in_both_formats() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../sacm/tests/data/sacm23/xmi");
+    for file in [
+        "xmi-metadata-valid.sacm.xmi",
+        "xmi-metadata-schema-valid.sacm.xmi",
+    ] {
+        let args = ["validate", "--strict", file];
+        assert_report(
+            &args,
+            &sacm_in(&dir, &args),
+            0,
+            &[],
+            &format!("{file}: valid (0 errors, 0 warnings, 0 info)"),
+        );
+
+        let run = sacm_in(&dir, &["validate", "--strict", "--format", "json", file]);
+        assert_eq!(run.code, Some(0), "{ROW}: {file}: {}", run.stderr);
+        assert_eq!(run.stderr, "", "{ROW}: {file}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&run.stdout).unwrap(),
+            serde_json::json!({
+                "format": 1, "file": file, "mode": "strict", "result": "valid",
+                "refusal": null, "diagnostics": []
+            }),
+            "{ROW}: {file}"
+        );
+    }
+}
+
+#[test]
+fn lib_cli_002_help_distinguishes_model_checks_from_xsd_validation() {
+    let help = validate(&["--help"]);
+    assert_eq!(help.code, Some(0));
+    assert!(help.stdout.contains("SACM 2.3 model"));
+    assert!(help.stdout.contains("does not run XML Schema validation"));
+}
